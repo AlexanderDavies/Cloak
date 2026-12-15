@@ -1,0 +1,60 @@
+## Purpose
+A device's Signal key material: generated on the device, private parts kept only in the device's encrypted store, the public bundle published to the server's registry and fetched by others to start a session.
+
+## ADDED Requirements
+### Requirement: Publish a key bundle
+The server SHALL store the calling device's public key bundle from `PUT /v1/keys`, replacing any earlier bundle of that device, and SHALL reject a malformed bundle.
+
+#### Scenario: Bundle is published
+- **WHEN** an authenticated device publishes a valid bundle
+- **THEN** the device and its prekeys are stored
+
+#### Scenario: Republishing does not duplicate the device
+- **WHEN** the same device publishes again
+- **THEN** there is still one device row
+
+#### Scenario: Malformed bundle is rejected
+- **WHEN** a bundle has a wrong-length key
+- **THEN** the response is 400 and nothing is stored
+
+#### Scenario: Unauthenticated publish is rejected
+- **WHEN** a bundle is published without a token
+- **THEN** the response is 401
+
+### Requirement: Keys generated on the device
+On first sign-in the app SHALL generate an identity key, a signed prekey and 100 one-time prekeys, persist them, publish the public bundle and mark the device registered; it SHALL NOT register again once registered.
+
+#### Scenario: First run generates and publishes keys
+- **WHEN** a signed-in device has no keys
+- **THEN** it generates, persists and publishes them and is marked registered
+
+#### Scenario: Registered device does not register again
+- **WHEN** a registered device relaunches
+- **THEN** no keys are generated or published
+
+#### Scenario: Failed publish keeps the keys for a retry
+- **WHEN** publishing fails
+- **THEN** the generated keys are kept, the device stays unregistered and the error surfaces
+
+#### Scenario: Generator makes 100 one-time prekeys
+- **WHEN** keys are generated
+- **THEN** there is one identity key, one signed prekey and 100 one-time prekeys
+
+### Requirement: Private keys never leave the device
+The app SHALL upload only public key material and SHALL keep private keys in its encrypted store.
+
+#### Scenario: Upload holds only public fields
+- **WHEN** the app builds the bundle to upload
+- **THEN** it contains only public fields
+
+#### Scenario: Private key bytes are absent from the upload
+- **WHEN** the upload JSON is inspected
+- **THEN** no private key bytes appear in it
+
+#### Scenario: Encrypted store round-trips
+- **WHEN** the app writes to and reads from its SQLCipher database
+- **THEN** the data round-trips
+
+#### Scenario: Private keys survive a relaunch
+- **WHEN** the key stores are rebuilt from the encrypted database
+- **THEN** the private keys are restored
