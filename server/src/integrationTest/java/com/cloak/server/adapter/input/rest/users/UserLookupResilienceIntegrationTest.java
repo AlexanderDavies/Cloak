@@ -27,7 +27,7 @@ import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.utility.DockerImageName;
 
 /**
- * Real-transport coverage of the Keycloak Admin API failure paths (ARCHITECTURE_GUIDE §7.4, §12.4).
+ * Real-transport coverage of the Keycloak Admin API failure paths (keel-spring-boot:resilience, keel-spring-boot:testing).
  * A {@code wiremock/wiremock} container stands in for the Admin API — the adapter's outbound calls
  * go over real HTTP through the {@code @Retry}/{@code @CircuitBreaker}-annotated client — while the
  * caller's bearer token is still validated by the real Keycloak container. It proves, on the wire,

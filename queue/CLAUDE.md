@@ -49,8 +49,19 @@ Keep this table current as topics and consumers are added.
 
 | Topic | Producer | Consumers (group) | Key |
 |-------|----------|-------------------|-----|
-| | | | |
+| `cloak.messages.outbound` | server (`KafkaMessagePublisherAdapter`, after persisting) | server (`cloak-server`, `OutboundMessageConsumer`) | recipient `sub` |
+| `cloak.messages.receipts` | — (Slice 8) | — | recipient `sub` |
+| `cloak.messages.dlq` | — (failed deliveries, Slice 4) | — | original key |
 
 ## Project notes
 
-<!-- Project-owned: anything specific to this project's events (environments, retention decisions). -->
+- **Adopted, not scaffolded.** Topics are created by `create-topics.sh` (12 partitions for message topics, 1 for the
+  DLQ, replication 1 locally), not Keel's `topics.sh`; the Avro schemas live in `server/src/main/avro/`, not
+  `queue/schemas/`. The Schema Registry is on host port **8085** (8081 is Keycloak). Moving to Keel's topics-as-code
+  and schema-history check is a roadmap row.
+- **Ciphertext only.** Record values are Avro envelopes whose `ciphertext` is opaque bytes. Keys and headers carry
+  only what delivery needs (recipient `sub`, message id); nothing derived from plaintext in values, keys, headers,
+  topic names or schemas, and no record values in logs.
+- **Partition by recipient `sub`:** per-recipient ordering; multi-device fan-out resolves devices downstream.
+- **At-least-once:** consumers dedupe on message id; failures go to `cloak.messages.dlq` once retries are exhausted
+  (Slice 4), never dropped.

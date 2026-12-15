@@ -27,7 +27,7 @@ who is `sender` and who is `recipient` in a given message.
 
 This is a pure function of the two participant `sub`s (both of which the server already
 sees on every message), so both client and server can compute it independently — see
-`docs/superpowers/plans/2026-07-29-slice-3-double-ratchet-history.md` (Global Constraints)
+`docs/plans/2026-07-29-slice-3-double-ratchet-history.md` (Global Constraints)
 for the shared source-of-truth statement of this algorithm.
 
 ## Inbound frame (client → server, over `/ws`)

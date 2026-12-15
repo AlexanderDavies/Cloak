@@ -97,7 +97,9 @@ entry, and platform-edge adapters (the real WebSocket/AppAuth, verified by manua
 
 ## Architecture
 
-Layered SwiftPM modules — **App → Feature → Data → Foundation** — with the dependency direction
-**compile-enforced** by the package graph, SwiftUI + `@Observable`, GRDB + SQLCipher encrypted-at-rest
-storage, and a mock-based (no-backend) test suite. The full, opinionated guide is
-**[`docs/ARCHITECTURE_GUIDE.md`](docs/ARCHITECTURE_GUIDE.md)**; `CLAUDE.md` is the short pointer into it.
+Today one XcodeGen target (`Cloak/`, with `Feature/` and `Foundation/` folders) plus `CloakTests`, SwiftUI +
+`@Observable`, GRDB + SQLCipher encrypted-at-rest storage, libsignal and GRDB through CocoaPods, and a mock-based
+(no-backend) test suite. Keel's `keel-ios` skills are the architecture guide; they load on their own when Claude edits
+this folder. Splitting into Keel's layered SwiftPM packages (App → Feature → Data → Foundation, compile-enforced) is
+on the roadmap. `CLAUDE.md` adds Cloak's encryption, transport and on-device AI boundaries; the visual language is in
+[`docs/DESIGN_SYSTEM.md`](docs/DESIGN_SYSTEM.md).

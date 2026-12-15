@@ -14,7 +14,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
  * Makes the API correlation id the OTel trace id, so a client-reported {@code X-Trace-Id} resolves
- * to the exact trace in Grafana/Tempo (ARCHITECTURE_GUIDE §10.1).
+ * to the exact trace in Grafana/Tempo (keel-spring-boot:observability).
  *
  * <p>When an OTel span is active (every traced HTTP request), its trace id <em>is</em> the
  * correlation id: Micrometer's MDC bridge already exposes it under {@code traceId} for the response

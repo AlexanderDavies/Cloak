@@ -49,14 +49,14 @@ The server exports **metrics, traces, and logs over OTLP** to a local `grafana/o
 - **Fail-open:** the OTLP exporters are non-blocking — if the stack is down the server keeps serving.
 
 Endpoints are overridable per environment via `OTLP_HTTP_URL`; in production the same OTLP target is a
-standalone OpenTelemetry Collector (no app change). See `ARCHITECTURE_GUIDE.md` §10.5 and `obs/README.md`.
+standalone OpenTelemetry Collector (no app change). See `keel-spring-boot:observability` and `obs/README.md`.
 
 ## API
 
 ### Response envelope
 
 Every REST response — success or failure — is a `WrappedResponse`:
-`{ "data": …, "errors": …, "traceId": … }` (ARCHITECTURE_GUIDE §9). On success `data`
+`{ "data": …, "errors": …, "traceId": … }` (keel-spring-boot:api-and-errors). On success `data`
 carries the resource and `errors` is `null`; on failure `data` is `null` and `errors` is a
 non-empty array of `{ code, message, field? }`, one element per distinct problem (bean
 validation yields one per field). `traceId` is on every body and also returned as the
@@ -139,7 +139,7 @@ Authorization: Bearer <Keycloak access token>
 
 Outbound calls to the Keycloak Admin API carry idempotent retries and a circuit breaker
 (Resilience4j `@Retry`/`@CircuitBreaker`, tuned under `resilience4j.*` in `application.yml`,
-ARCHITECTURE_GUIDE §7.4). Transient failures (5xx, connect/read timeouts, 429) are retried and, if
+keel-spring-boot:resilience). Transient failures (5xx, connect/read timeouts, 429) are retried and, if
 they persist or the breaker opens, surface as **503**; a definitive 4xx surfaces as **502**. The
 upstream response body is never logged or returned (privacy: root CLAUDE.md §0.6).
 
@@ -231,4 +231,6 @@ value hits the `device_id → device(id)` FK, and no devices are registered yet)
 
 ## Architecture
 
-The engineering guide (Hexagonal + DDD + BDD under mandatory TDD) lives in [`docs/ARCHITECTURE_GUIDE.md`](docs/ARCHITECTURE_GUIDE.md). `CLAUDE.md` carries a summary and the every-cycle operating principles; read the full guide before feature work.
+Hexagonal + DDD under mandatory TDD, as Keel's `keel-spring-boot` skills teach it (architecture, domain model,
+use cases and adapters, persistence, events, resilience, observability, testing, …); they load on their own when
+Claude edits this folder. `CLAUDE.md` lists them and adds Cloak's domain map and privacy guardrails.

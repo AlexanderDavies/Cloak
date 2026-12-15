@@ -24,7 +24,7 @@ import org.springframework.web.socket.handler.TextWebSocketHandler;
  * Asserts the message round-trip produces one connected distributed trace exported over OTLP and
  * visible in Tempo: the manual {@code cloak.ws.ingest} WebSocket-ingest span, with the Kafka
  * producer/consumer hop on the same trace (context propagated through the delivery backbone). This
- * is the end-to-end "follow one message" capability from ARCHITECTURE_GUIDE §10.
+ * is the end-to-end "follow one message" capability from keel-spring-boot:observability.
  */
 class TracingIntegrationTest extends IntegrationTestBase {
 

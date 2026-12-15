@@ -46,8 +46,22 @@ Keep this table current as tables are added.
 
 | Table | Owner aggregate | Retention | Partitioned |
 |-------|-----------------|-----------|-------------|
-| | | | |
+| `device` | Device (owner `sub`, identity key, registration id, device number) | Until the account or device is removed | No |
+| `signed_prekey` | Device | Replaced on each bundle publish | No |
+| `one_time_prekey` | Device (consumed one per session start) | Replaced on each bundle publish; consumed rows kept | No |
+| `kyber_prekey` | Device (PQXDH last-resort Kyber prekey) | Replaced on each bundle publish | No |
+| `encrypted_message` | Message (ciphertext + routing fields) | No expiry yet (Slice 4 decides delivery retention) | No |
 
 ## Project notes
 
-<!-- Project-owned: anything specific to this database (data classes, retention decisions, environments). -->
+- **Adopted, not scaffolded.** This database runs Postgres 16 with one local role, `cloak` (owner and app), and
+  no `initdb/`: Keel's role split (owner runs Flyway, app has DML only, a monitor role for `obs`) and its timeouts
+  are an adoption-audit finding. `stacks.db` in `.keel/project.json` records what is really here.
+- **Ciphertext only.** Message bodies are `bytea` ciphertext. Never add a column, index or generated value derived
+  from plaintext. Users are referenced by Keycloak `sub` only; no emails, names or credentials.
+- **Cleartext metadata is minimal** (root invariant 3): `encrypted_message` keeps only routing fields (sender and
+  recipient `sub` and device ids, conversation id, message type, server receive time). Send time, content type and
+  anything else live inside the encrypted payload. A new cleartext column needs a justification in its change.
+- **No plaintext in logs:** `log_statement` never captures payloads; query logging stays off for message tables.
+- The server's Flyway consumes `db/migrations` directly (`filesystem:../db/migrations`); never duplicate DDL under
+  `server/`.

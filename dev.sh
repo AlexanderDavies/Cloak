@@ -52,3 +52,10 @@ case "${1:-}" in
   *) echo "usage: ./dev.sh up|down|status" >&2; exit 1 ;;
 esac
 # keel:end dev-logic
+
+# Project-owned: Cloak's Kafka topics come from queue/create-topics.sh (idempotent) until queue/ moves to Keel's
+# topics.sh (roadmap).
+if [ "${1:-}" = up ] && [ -x "$ROOT/queue/create-topics.sh" ]; then
+  echo "▶ queue topics"
+  "$ROOT/queue/create-topics.sh"
+fi

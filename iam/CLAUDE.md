@@ -52,8 +52,22 @@ Keep this table current as servers and apps join the realm.
 
 | Client | Kind (server, app, service) | Flow | Audience it receives or requests |
 |--------|-----------------------------|------|----------------------------------|
-| | | | |
+| `cloak-ios` | app | Authorization code + PKCE (S256), public | adds `cloak-api` via an audience mapper |
+| `cloak-api` | server (resource server) | bearer-only | `cloak-api` (what the server validates) |
+| `cloak-server-admin` | service (server → Admin API, user lookup) | client credentials | Keycloak Admin API |
+| `cloak-test` | local tests only (public) | direct access grants | `cloak-api` |
 
 ## Project notes
 
-<!-- Project-owned: anything specific to this project's identity setup (environments, providers, decisions). -->
+- **Adopted, not scaffolded.** Keycloak 26.0 runs in dev mode on host port **8081** with the realm imported from
+  `realm/cloak-realm.json` and a branded login theme in `themes/cloak/` (`loginTheme: cloak`, self-registration on).
+  Issuer: `http://localhost:8081/realms/cloak`.
+- `lib/realm-check.py` (Keel's) reports nine findings on the realm today (brute-force protection, refresh-token
+  revocation, the admin client's literal secret, the iOS wildcard redirect, full-scope clients, the test client's
+  direct grants, users in the realm file). They are adoption-audit **fix now** item 1; CI runs the check once they
+  are fixed.
+- **Identity only:** Keycloak never sees message content. `sub` is the stable user key everywhere downstream; never
+  key off email or username. Changing the realm name, client ids, the redirect scheme or the audience mapper is a
+  contract change for the app and server.
+- The server validates tokens locally through JWKS (issuer, signature, `aud: cloak-api`, expiry), never through
+  introspection. Access tokens are short-lived; revocation waits for expiry.

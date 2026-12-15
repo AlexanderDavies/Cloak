@@ -1,16 +1,46 @@
 # Cloak
 
-<!-- Project-owned: replace with a 2–3 sentence product summary. Keel never edits outside keel:begin/end blocks. -->
+A privacy-first, end-to-end encrypted 1:1 messaging app: an iOS client, a Spring Boot server, Keycloak identity,
+Postgres, Kafka and a local observability stack. Messages are encrypted and decrypted only on the device (Signal
+PQXDH + Double Ratchet via libsignal), so the server never holds plaintext. AI assistance, when it comes, runs on the
+device (Gemma 3N or similar), never on a hosted model.
 
 ## 1. Product invariants
 
 These sit above every other instruction. When a request would break one, say so before doing anything else.
 
-1. **<Invariant>.** <Rule and why it matters.>
+1. **E2EE is non-negotiable.** Encryption and decryption happen on the client only. The server, database, queue,
+   identity provider and telemetry are untrusted with message content: they hold ciphertext, never plaintext.
+2. **Private keys never leave the device.** Public key material is distributed through the server; private keys and
+   session state stay on the device, encrypted at rest (SQLCipher, passphrase in the Keychain).
+3. **Minimal cleartext metadata.** Only the metadata strictly required to route and deliver a message may travel or
+   be stored outside the encryption envelope. Anything else (send time, content type, …) is encrypted with the body.
+   Every cleartext field is justified in its change's Privacy & security gate; when in doubt, encrypt it or ask.
+4. **On-device AI only.** Inference that touches message content or user data runs on the device. No SDK call to a
+   hosted AI provider for anything that touches message content, ever.
+5. **No custom crypto.** Audited libraries only (libsignal on iOS; standard JCA / Bouncy Castle on the server).
+6. **Never silently drop a message.** Transport and delivery failures surface to the user; a message that cannot be
+   decrypted is skipped and reported, never allowed to block the rest.
+7. **Graceful degradation.** WebSocket is primary; a long-poll fallback (roadmap) must be transparent and keep the
+   same delivery semantics.
+8. **Minimal footprint.** Prefer lightweight dependencies; the app must stay lean enough to bundle a local model.
 
 ## 2. Project notes
 
-<!-- Project-owned: anything specific to this product (domain terms, constraints, people, environments). -->
+- **Components:** `app/` (iOS, Swift 6 / SwiftUI, iOS 17), `server/` (Java 25, Spring Boot 4), `db/` (Postgres 16 +
+  Flyway), `queue/` (Kafka + Schema Registry), `iam/` (Keycloak, realm `cloak`, branded login theme), `obs/`
+  (`grafana/otel-lgtm`). `./dev.sh up` starts the infrastructure; the server runs with `./gradlew bootRun`; the app
+  from `app/Cloak.xcworkspace` after `xcodegen generate && pod install`.
+- **Testing split:** the server tests against real infrastructure (Testcontainers: Postgres, Kafka, Keycloak,
+  otel-lgtm; no mocked sockets). The app mocks its dependencies (protocol seams, in-memory fakes) so its suite needs no
+  backend. Contract fixtures in `docs/contracts/fixtures/` keep the two aligned.
+- **Identity:** Keycloak owns accounts and credentials; the server validates JWTs locally (JWKS) for audience
+  `cloak-api` and never sees passwords. A user is their token `sub`.
+- **Cryptography:** [`docs/ENCRYPTION.md`](docs/ENCRYPTION.md) explains the whole scheme from first principles.
+- **Terms:** *bundle* — a device's public prekey bundle; *OTP* — a one-time prekey; *envelope* — the routing
+  wrapper around a ciphertext; *backlog* — messages fetched over REST after the thread was closed.
+- **Adoption audit:** Cloak moved onto Keel on 2026-12-15; the findings it left are in `docs/specs/product.md`
+  ("Adoption audit").
 
 <!-- keel:begin workflow -->
 ## 3. Workflow — Keel on top of Superpowers

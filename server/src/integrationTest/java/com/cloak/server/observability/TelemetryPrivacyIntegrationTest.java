@@ -25,7 +25,7 @@ import org.springframework.web.socket.client.standard.StandardWebSocketClient;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
 
 /**
- * The privacy guard for telemetry (root CLAUDE.md §1/§2/§6, ARCHITECTURE_GUIDE §0.6.4): no
+ * The privacy guard for telemetry (root CLAUDE.md §1/§2/§6, server/CLAUDE.md, Project notes): no
  * ciphertext, message body, or PII may appear in any exported signal, and the recipient {@code sub}
  * is never a metric label. Routes a message carrying a recognisable ciphertext sentinel, then
  * asserts the sentinel is absent from Loki logs and the trace's spans, and that no metric carries a

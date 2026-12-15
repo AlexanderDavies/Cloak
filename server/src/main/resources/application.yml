@@ -17,7 +17,7 @@ spring:
     name: server
   threads:
     virtual:
-      enabled: true          # ARCHITECTURE_GUIDE §3.1
+      enabled: true          # keel-spring-boot:tooling-and-release
   kafka:
     # Record keys are plain strings (recipient sub); values are Avro via Confluent serdes
     # (queue/CLAUDE.md → Serialization). The registry URL is overridden per-environment.
@@ -57,7 +57,7 @@ spring:
     hibernate:
       ddl-auto: validate     # Flyway owns the schema; JPA only validates
 
-# Observability (ARCHITECTURE_GUIDE §10): app-level metrics, traces, and logs exported over OTLP to
+# Observability (keel-spring-boot:observability): app-level metrics, traces, and logs exported over OTLP to
 # the local grafana/otel-lgtm stack (the OTel Collector seam). Endpoints are overridable per
 # environment via OTLP_HTTP_URL; in production they re-point at a standalone Collector with no code
 # change. Logs OTLP export is added in Task 6.
@@ -95,7 +95,7 @@ management:
       percentiles-histogram:
         http.server.requests: true
 
-# Outbound-HTTP resilience for the Keycloak Admin API (ARCHITECTURE_GUIDE §7.4). The
+# Outbound-HTTP resilience for the Keycloak Admin API (keel-spring-boot:resilience). The
 # KeycloakAdminClient's calls carry @Retry + @CircuitBreaker for this "keycloak-admin" instance.
 #
 # Aspect order: CircuitBreaker is placed OUTSIDE Retry (lower order value = outer) — inverting

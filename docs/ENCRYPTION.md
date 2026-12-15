@@ -570,13 +570,13 @@ flowchart TB
 | Capability | Slice | Status |
 |------------|-------|--------|
 | Identity + signed + one-time EC prekey generation, publish, registry | Slice 1 | ✅ Done |
-| Recipient lookup, bundle fetch (atomic OTP claim), X3DH session, first real encrypted message | Slice 2 | 🔜 In progress |
-| Last-resort Kyber prekey (PQXDH) end-to-end | PQXDH amendment (within Slice 2) | 🔜 Planned |
-| Double Ratchet, persisted/restored history, out-of-order tolerance | Slice 3 | ⬜ Upcoming |
+| Recipient lookup, bundle fetch (atomic OTP claim), X3DH session, first real encrypted message | Slice 2 | ✅ Done |
+| Last-resort Kyber prekey (PQXDH) end-to-end | PQXDH amendment (within Slice 2) | ✅ Done |
+| Double Ratchet, persisted/restored history, out-of-order tolerance | Slice 3 | ✅ Done |
 | Offline delivery, multi-device fan-out | Slices 4–5 | ⬜ Upcoming |
 | One-time Kyber prekeys, prekey replenishment, key rotation, revocation | Slice 9 | ⬜ Upcoming |
 
-See `docs/superpowers/specs/` for the per-slice designs, and the contract artifacts in
+See `docs/specs/changes/archive/` for the per-slice designs, and the contract artifacts in
 `docs/contracts/` for the exact wire shapes.
 
 ---

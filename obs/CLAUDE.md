@@ -50,9 +50,13 @@ Keep this table current as services, SLOs and dashboards are added.
 
 | Service | SLO | Dashboard | Alerts |
 |---------|-----|-----------|--------|
-| (every service) | 99.5% of requests without a 5xx, 30 days (example) | RED: requests, errors, duration | `availability-fast-burn`, `availability-slow-burn` |
-| (every service) | 99% of requests within 0.5 s, 30 days (example) | RED: requests, errors, duration | `latency-fast-burn`, `latency-slow-burn` |
+| server | none set yet (roadmap: the first SLOs) | `dashboards/cloak-server-overview.json`: request rate, latency, errors, messages routed, Kafka lag, Hikari pool, JVM | none yet |
 
 ## Project notes
 
-<!-- Project-owned: anything specific to this project's telemetry (extra receivers, processors, environments). -->
+- **Adopted, not scaffolded.** `obs/` is `grafana/otel-lgtm` 0.28.0 alone (embedded Collector, Prometheus, Loki,
+  Tempo, Grafana on 3000), with the server exporting OTLP to 4317/4318. Keel's own Collector in front, its receivers
+  for Postgres, Kafka and Keycloak, burn-rate alerts and runbooks are a roadmap row; until then `keel wiring record`
+  reports `missing file obs/collector.yaml`, which is expected.
+- **Privacy:** no ciphertext, message bodies, tokens or PII in any signal; `sub` may be a trace or log attribute but
+  never a metric label. `TelemetryPrivacyIntegrationTest` checks all three signals.
