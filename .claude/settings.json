@@ -1,7 +1,13 @@
 {
   "enabledPlugins": {
     "superpowers@claude-plugins-official": true,
-    "keel-core@keel": true
+    "keel-core@keel": true,
+    "keel-postgres@keel": true,
+    "keel-spring-boot@keel": true,
+    "keel-otel@keel": true,
+    "keel-kafka@keel": true,
+    "keel-keycloak@keel": true,
+    "keel-ios@keel": true
   },
   "extraKnownMarketplaces": {
     "keel": {

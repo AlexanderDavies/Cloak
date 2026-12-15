@@ -107,4 +107,29 @@ jobs:
           fi
 # keel:end specs-job
 # keel:begin components
+  db:
+    # Adopted: Cloak's database runs Postgres 16 with one local role, `cloak` (no initdb role split yet; see the
+    # adoption audit in docs/specs/product.md).
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: cloak
+          POSTGRES_USER: cloak
+          POSTGRES_PASSWORD: cloak
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U cloak -d cloak"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Flyway migrate and validate
+        run: |
+          for command in migrate validate; do
+            docker run --rm --network host -v "$PWD/db/migrations:/flyway/sql:ro" \
+              -e FLYWAY_URL=jdbc:postgresql://localhost:5432/cloak -e FLYWAY_USER=cloak -e FLYWAY_PASSWORD=cloak \
+              flyway/flyway:10-alpine "$command"
+          done
 # keel:end components

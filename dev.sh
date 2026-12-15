@@ -5,6 +5,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 COMPONENTS=(
 # keel:begin components
+  db
 # keel:end components
 )
 

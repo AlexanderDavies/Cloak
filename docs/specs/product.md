@@ -19,6 +19,7 @@ The authoritative list is root `CLAUDE.md` §1.
 <!-- keel:begin component-map -->
 | Component | Stack | Plugin |
 |-----------|-------|--------|
+| db | Postgres 18 | keel-postgres |
 <!-- keel:end component-map -->
 
 ## Capabilities
