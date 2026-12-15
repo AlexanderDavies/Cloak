@@ -171,4 +171,38 @@ jobs:
         run: |
           docker compose -f iam/docker-compose.yml config -q
           python3 -m json.tool iam/realm/cloak-realm.json >/dev/null
+  app:
+    runs-on: macos-26
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      # Pinned release zips with SHA-256 checks: Homebrew can't install a pinned XcodeGen or SwiftLint.
+      - name: Install XcodeGen 2.45.4 and SwiftLint 0.63.3
+        run: |
+          curl -fsSL -o /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.45.4/xcodegen.zip
+          echo "090ec29491aad50aec10631bf6e62253fed733c50f3aab0f5ffc86bc170bdbef  /tmp/xcodegen.zip" | shasum -a 256 -c
+          unzip -q /tmp/xcodegen.zip -d "$HOME/tools" && echo "$HOME/tools/xcodegen/bin" >> "$GITHUB_PATH"
+          curl -fsSL -o /tmp/swiftlint.zip https://github.com/realm/SwiftLint/releases/download/0.63.3/portable_swiftlint.zip
+          echo "fb045e85e7cb3374f42a4840b6b85a0106302afa69035c0c6f29af4a44c810b6  /tmp/swiftlint.zip" | shasum -a 256 -c
+          unzip -q /tmp/swiftlint.zip -d "$HOME/tools/swiftlint" && echo "$HOME/tools/swiftlint" >> "$GITHUB_PATH"
+      # Adopted: Cloak's app is one XcodeGen target with CocoaPods (libsignal, GRDB/SQLCipher), not Keel's package
+      # graph, so there is no layering check yet (a roadmap row). Its own gate is lint, then scripts/coverage.sh.
+      - name: Install CocoaPods if the runner lacks it
+        run: command -v pod >/dev/null || sudo gem install cocoapods
+      - name: Generate the project and install pods
+        run: xcodegen generate && pod install
+      - name: Lint
+        run: swiftlint lint --strict
+      - name: Test and coverage
+        run: ./scripts/coverage.sh
+      - name: Test results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-xcresult
+          path: app/build/derived/TestResults.xcresult
+          if-no-files-found: ignore
 # keel:end components

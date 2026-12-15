@@ -1,81 +1,74 @@
-# CLAUDE.md — Cloak iOS App
+# App (iOS)
 
-Swift 6 / SwiftUI iOS client (iOS 17+): end-to-end encrypted messaging over WebSocket (with long-poll
-fallback), with **all AI assistance running on-device**. Encryption/decryption happen here — the server is
-**untrusted with message content** and holds ciphertext only (see root `Cloak/CLAUDE.md` for the
-E2EE / on-device-AI / privacy invariants).
+<!-- keel:begin ios -->
+Swift 6 / SwiftUI iOS client (iOS 17+), built as **layered SwiftPM packages under mandatory TDD**: it renders
+offline-first from a local GRDB store, talks to the server through one `Client` per API and the
+`{data, errors, traceId}` envelope, and signs in with OIDC + PKCE (AppAuth) once `iam` is wired.
+Root `CLAUDE.md` owns the invariants, workflow, Definition of Done and shared principles; this file adds the app.
 
-## Architecture guide — read before feature work
+## Rules — loaded as skills
 
-The full engineering guide (modernized layered modules under mandatory TDD, mechanically enforced by the
-SwiftPM package graph) lives in **[`docs/ARCHITECTURE_GUIDE.md`](docs/ARCHITECTURE_GUIDE.md)**.
+The `keel-ios` skills load automatically when working on files in `app/`. Tasks touching `app/` are
+dispatched to the `keel-ios:implementer` agent.
 
-**Before scaffolding a package, building a feature, or changing any boundary (repository, transport, crypto,
-auth, view model), read `docs/ARCHITECTURE_GUIDE.md` end-to-end.** It is the source of truth for the layering,
-file-suffix conventions, the crypto/transport/AI boundaries, the testing strategy, and the anti-patterns list.
-The summary below does not replace it.
+| Need | Skill |
+|------|-------|
+| Principles applied to the app, layering, package graph, naming, suffixes, injection, composition root, anti-patterns, checklists | `keel-ios:architecture` |
+| Swift 6 concurrency, actors, stateful-SDK serialisation | `keel-ios:concurrency` |
+| Views, view models, display models, navigation, previews, the design system (`CloakUI`) | `keel-ios:screens-and-design-system` |
+| Accessibility and localization | `keel-ios:accessibility-and-localization` |
+| Repositories, local store, migrations, retention, outbox, backlog sync | `keel-ios:data-and-sync` |
+| API clients, the envelope, retries, real-time transport, contract fixtures, error handling | `keel-ios:api-and-errors` |
+| Sign-in (OIDC + PKCE via AppAuth), Keychain, encryption at rest, pinning, hardening | `keel-ios:auth-and-security` |
+| Third-party SDKs, capabilities, lifecycle, background work, push, deep links | `keel-ios:sdks-and-lifecycle` |
+| Logging, signposts, crash diagnostics, correlation, performance | `keel-ios:observability` |
+| Swift Testing, fakes, fixtures, snapshots, coverage, scenario tags | `keel-ios:testing` |
+| XcodeGen, SwiftLint, configuration, flags, CI, toolchain gotchas, release | `keel-ios:tooling-and-release` |
 
-## Non-negotiable Cloak invariants (guide §0.6)
+## Non-negotiables
 
-These sit above everything else when they conflict:
+- **Layering is compiled.** `App → Feature → Data → Foundation`; no feature imports another feature or a Foundation
+  primitive. `scripts/check-layers` fails a wrong-way dependency in the gate and in CI.
+- **TDD against fakes.** Swift Testing at protocol seams, no backend; contract fixtures from `docs/contracts/` keep
+  fakes honest; XCUITest for flows; snapshots for every design-system component.
+- **Constructor injection only.** No singletons, globals, `.shared` or service locators; one composition root.
+- **Swift 6 strict concurrency.** Actors own mutable infrastructure state; UI types are `@MainActor`.
+- **Offline-first, never lose user work.** The local store is the source of truth; writes go through a persisted
+  outbox with client ids; no silent drops, no stuck "Sending…".
+- **Secrets in the Keychain, sensitive data encrypted at rest.** No secrets in `Config/*.xcconfig`.
+- **Accessible and localizable from the first screen.**
+- **Privacy-redacted logging.** Ids only; log the server `traceId` on errors; no `print()`.
+- Tests proving a spec scenario carry `// spec:<capability>/<scenario-slug>` above `@Test`, so `keel-specs coverage`
+  finds them.
 
-- **E2EE is the client's job.** Encryption/decryption happen on-device; plaintext never crosses the
-  encryption boundary outward (only ciphertext reaches the transport, logs, or anywhere off-device).
-- **On-device AI only.** No prompt or response ever leaves the device. There is no hosted-LLM code path, and
-  one must never be added.
-- **Graceful degradation.** Messaging behaves identically over WebSocket and long-poll.
-- **Privacy by design + minimal cleartext metadata.** Default to the most restrictive option; encrypt at rest
-  (GRDB + SQLCipher); never log content, keys, tokens, or PII.
+## Commands
 
-## Operating principles — apply on every cycle (guide §0)
-
-Behaviours, not architecture. They govern every task regardless of whether the full guide is open.
-
-1. **Ask, never assume (§0.1).** Ambiguous contract shape, navigation flow, optionality, or which layer owns
-   a responsibility → stop and ask via `AskUserQuestion`. Don't guess envelope shapes, token formats, or
-   error states.
-2. **Validate every assumption (§0.2).** Read the type/protocol, run the test, launch the simulator before
-   *and* after. Memory describes the world when written; confirm it still holds.
-3. **Every change updates the README (§0.3).** Any change to how the app is built, run, configured, or tested
-   updates `README.md` in the same change set.
-4. **DRY · KISS · SOLID, Swift-idiomatically (§0.4).** Single source of truth; simplest design; rule of three
-   before abstracting; **constructor injection only** (no singletons/globals); value types + composition.
-5. **Runnable + testable locally, no backend (§0.5).** The suite mocks its dependencies and runs on any
-   Mac/CI with no server, no Docker. If a change breaks that, add the protocol seam + fake alongside it.
-
-## TDD is mandatory (guide §14)
-
-Red → green → refactor on every feature, fix, and behaviour-affecting change. The inner loop is **Swift
-Testing against mocks** — fast, hermetic, no backend (the deliberate inverse of the server's
-Testcontainers approach). XCUITest covers flows; snapshot tests cover OneUI. ≥90% coverage gate
-(views/app-entry/generated excluded).
-
-## Where to find it in the guide
-
-| Need | Section |
+| Task | Command |
 |------|---------|
-| **Cloak invariants + the privacy boundary mapped onto every section** | **§0.6** |
-| Layered modules, the SwiftPM package graph, naming, file-suffix conventions | §1–§2 |
-| Presentation — dumb views, `@Observable` view models, navigation | §3 |
-| Concurrency — Swift 6 strict, actors, `@MainActor` | §4 |
-| Dependency injection + the composition root | §5 |
-| Data layer — repositories, GRDB + SQLCipher, encryption-at-rest | §6 |
-| Cryptography & the Signal boundary (libsignal, key storage, "decrypt once") | §7 |
-| Transport & delivery — WebSocket, long-poll fallback, offline outbox | §8 |
-| On-device AI boundary | §9 |
-| Auth — OIDC-PKCE via AppAuth | §10 |
-| Error handling + the message-status lifecycle | §11 |
-| Client observability (OSLog, privacy redaction) | §12 |
-| Design system (OneUI) | §13 |
-| TDD & testing strategy (Swift Testing, mocks, contract fixtures, coverage) | §14 |
-| Tooling, build & quality gates (XcodeGen, SwiftLint, CI) | §15 |
-| Security hardening | §16 |
-| Anti-patterns to refuse | §17 |
-| New-feature bootstrap checklist | §18 |
+| Generate the project | `xcodegen generate` (then `pod install` if a `Podfile` exists → open `.xcworkspace`) |
+| **Full gate — before "done"** | `./scripts/coverage.sh` (lint → layers → generate → build → test → coverage ≥ 90%) |
+| Lint only | `swiftlint --strict` |
+| Layering only | `scripts/check-layers` |
+| Run against the local stack | `../dev.sh up`, then run the `Cloak` scheme (Debug-Local) on a simulator |
 
-## Module naming
+## Environment notes
+
+- If `xcode-select` points at CommandLineTools, prefix builds with
+  `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`.
+- Automated tests run on a dedicated simulator, `Cloak-Tests`, created by `coverage.sh` from the device and
+  runtime pinned in `.test-simulator`; keep manual acceptance on other simulators. Warn before `xcodegen generate` or
+  `pod install` while Xcode is open.
+- The UI-test target is `CloakAppUITests` (the `CloakUI` package owns `CloakUITests`).
+- Run `coverage.sh` and other long `xcodebuild` commands as background tasks.
+
+## Naming
 
 ```
-Cloak<Layer><Feature>
-e.g. CloakFeatureConversation, CloakDataMessaging, CloakFoundationEncryption, CloakOneUI
+Packages: Cloak<Layer><Feature>   e.g. CloakFeatureHome, CloakDataHome, CloakFoundationNetwork, CloakUI
+Suffixes: …View, …ViewModel, …Route, …Router, …Repository, …Client, …Transport, …Sync, …Store, …Mapper, …DisplayModel, Fake…
 ```
+<!-- keel:end ios -->
+
+## Project notes
+
+<!-- Project-owned: anything specific to this app (screens, simulators for manual acceptance, SDK quirks). -->

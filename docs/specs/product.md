@@ -24,6 +24,7 @@ The authoritative list is root `CLAUDE.md` §1.
 | obs | OpenTelemetry (Collector + Grafana LGTM) | keel-otel |
 | queue | Kafka (broker + Schema Registry) | keel-kafka |
 | iam | Keycloak (identity) | keel-keycloak |
+| app | iOS app | keel-ios |
 <!-- keel:end component-map -->
 
 ## Capabilities

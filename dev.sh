@@ -10,6 +10,7 @@ COMPONENTS=(
   obs
   queue
   iam
+  app
 # keel:end components
 )
 

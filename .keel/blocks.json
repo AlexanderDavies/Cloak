@@ -1,5 +1,8 @@
 {
   "delivered": {
+    ".claude/rules/app/ios.md": [
+      "ios-rules"
+    ],
     ".claude/rules/db/postgres.md": [
       "postgres-rules"
     ],
@@ -30,6 +33,9 @@
       "contracts",
       "memory",
       "failure-modes"
+    ],
+    "app/CLAUDE.md": [
+      "ios"
     ],
     "db/CLAUDE.md": [
       "postgres"
