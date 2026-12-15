@@ -24,10 +24,14 @@ approved change spec, starting from keel-core's plan header template (used by `/
 
 ## Index
 
-<!-- TEMPLATE: keep current. -->
-
 | Plan | Change | Status |
 |------|--------|--------|
-| | | |
+| [`2026-06-10-phase-0-server-foundation`](2026-06-10-phase-0-server-foundation.md) | `changes/archive/2026-06-10-walking-skeleton` | ✅ (pre-Keel, converted at adoption) |
+| [`2026-06-10-phase-0-server-skeleton`](2026-06-10-phase-0-server-skeleton.md) | `changes/archive/2026-06-10-walking-skeleton` | ✅ (pre-Keel, converted at adoption) |
+| [`2026-06-10-phase-0-ios-skeleton`](2026-06-10-phase-0-ios-skeleton.md) | `changes/archive/2026-06-10-walking-skeleton` | ✅ (pre-Keel, converted at adoption) |
+| [`2026-06-11-observability-foundation`](2026-06-11-observability-foundation.md) | `changes/archive/2026-06-11-observability-foundation` | ✅ (pre-Keel, converted at adoption) |
+| [`2026-06-20-slice-1-onboarding-keys`](2026-06-20-slice-1-onboarding-keys.md) | `changes/archive/2026-06-20-slice-1-onboarding-keys` | ✅ (pre-Keel, converted at adoption) |
+| [`2026-06-27-slice-2-x3dh`](2026-06-27-slice-2-x3dh.md) | `changes/archive/2026-06-27-slice-2-x3dh` | ✅ (pre-Keel, converted at adoption) |
+| [`2026-07-29-slice-3-double-ratchet-history`](2026-07-29-slice-3-double-ratchet-history.md) | `changes/archive/2026-07-29-slice-3-double-ratchet-history` | ✅ (pre-Keel, converted at adoption) |
 
 Status: ⬜ not started · 🟨 in progress · ✅ done (definition of done passed)
