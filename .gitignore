@@ -28,3 +28,4 @@ app/*.xcodeproj
 app/build/
 DerivedData/
 .swiftpm/
+.worktrees/

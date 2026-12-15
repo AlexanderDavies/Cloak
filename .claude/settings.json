@@ -1,5 +1,16 @@
 {
   "enabledPlugins": {
-    "superpowers@claude-plugins-official": true
+    "superpowers@claude-plugins-official": true,
+    "keel-core@keel": true
+  },
+  "extraKnownMarketplaces": {
+    "keel": {
+      "source": {
+        "source": "github",
+        "repo": "AlexanderDavies/keel",
+        "ref": "stable"
+      },
+      "autoUpdate": true
+    }
   }
 }

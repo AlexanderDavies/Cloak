@@ -1,34 +1,48 @@
 #!/usr/bin/env bash
-# Cloak local infrastructure orchestrator.
-# Brings the per-component Docker stacks (db, queue, iam, obs) up/down together.
-# Each component owns its own docker-compose.yml; the server (run via Gradle)
-# reaches them over published localhost ports, so no shared network is needed.
+# Brings every local dependency up or down. Components are added by `keel add-component`.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-COMPONENTS=(db queue iam obs)
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+COMPONENTS=(
+# keel:begin components
+# keel:end components
+)
 
-usage() { echo "usage: $0 {up|down|ps}"; exit 1; }
+# keel:begin dev-logic
+# Skips a component without a compose file; otherwise gives it its `.env` and returns docker compose's own exit code.
+compose() {
+  [ -f "$ROOT/$1/docker-compose.yml" ] || return 0
+  local_env "$1"
+  docker compose -f "$ROOT/$1/docker-compose.yml" "${@:2}"
+}
 
-cmd="${1:-}"
-[ -n "$cmd" ] || usage
+# After a failed `up`: the logs of the component's containers that exited with an error, such as a one-shot that
+# applies migrations or topics, so the reason shows here.
+failed_logs() {
+  local services
+  services="$(compose "$1" ps --all --status exited --format '{{.Service}} {{.ExitCode}}' | awk '$2 != 0 { print $1 }')" || true
+  [ -z "$services" ] || compose "$1" logs --no-color --tail 50 $services >&2 || true
+}
 
-for c in "${COMPONENTS[@]}"; do
-  compose="$ROOT/$c/docker-compose.yml"
-  if [ ! -f "$compose" ]; then
-    echo "skip $c (no docker-compose.yml yet)"
-    continue
+# A component whose compose file reads local-only settings from `.env` ships `.env.example`; the first command run on
+# it (up, down or status) copies it. An existing `.env` is never overwritten.
+local_env() {
+  if [ -f "$ROOT/$1/.env.example" ] && [ ! -f "$ROOT/$1/.env" ]; then
+    cp "$ROOT/$1/.env.example" "$ROOT/$1/.env"
   fi
-  case "$cmd" in
-    up)   echo "==> $c up";   docker compose -f "$compose" up -d ;;
-    down) echo "==> $c down"; docker compose -f "$compose" down ;;
-    ps)   echo "==> $c";      docker compose -f "$compose" ps ;;
-    *) usage ;;
-  esac
-done
+}
 
-# After infra is up, ensure Kafka topics exist.
-if [ "$cmd" = "up" ] && [ -x "$ROOT/queue/create-topics.sh" ]; then
-  echo "==> creating Kafka topics"
-  "$ROOT/queue/create-topics.sh"
-fi
+case "${1:-}" in
+  up) for c in ${COMPONENTS[@]+"${COMPONENTS[@]}"}; do
+        echo "▶ $c"
+        compose "$c" up -d --wait || { code=$?; failed_logs "$c"; exit "$code"; }
+      done
+      # A component that runs outside Docker (an app on a simulator) says how to run it in `dev-hint.txt`.
+      for c in ${COMPONENTS[@]+"${COMPONENTS[@]}"}; do
+        if [ -f "$ROOT/$c/dev-hint.txt" ]; then cat "$ROOT/$c/dev-hint.txt"; fi
+      done ;;
+  down) for (( i=${#COMPONENTS[@]}-1; i>=0; i-- )); do compose "${COMPONENTS[$i]}" down; done ;;
+  status) for c in ${COMPONENTS[@]+"${COMPONENTS[@]}"}; do echo "— $c"; compose "$c" ps; done ;;
+  *) echo "usage: ./dev.sh up|down|status" >&2; exit 1 ;;
+esac
+# keel:end dev-logic
