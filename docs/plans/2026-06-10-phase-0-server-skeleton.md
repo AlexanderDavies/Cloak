@@ -1,5 +1,56 @@
 # Server Skeleton (Auth + Messaging Round-Trip) Implementation Plan
 
+> **Converted at Keel adoption (2026-12-15).** This plan was written and executed before Cloak used Keel; its
+> tasks below are unchanged. The header, pins and scenario coverage were added so the change is traceable.
+
+**Goal:** Prove the server half of the walking skeleton: an authenticated WebSocket accepts an opaque ciphertext envelope, persists it (byte-for-byte), publishes it to Kafka keyed by recipient, and a consumer delivers it to the recipient's connected session — all verified on Testcontainers.
+
+**Architecture:** Hexagonal + DDD per `server/docs/ARCHITECTURE_GUIDE.md`, built on Plan 1's foundation. The domain `Message` carries ciphertext as opaque bytes (no plaintext field, no decrypt) per §0.6.3. Inbound WebSocket adapter → `RouteMessageUseCase` → persistence + Kafka publisher ports; a Kafka consumer fans the envelope out to recipient WebSocket sessions. Auth is JWKS-based Spring Security resource server (§ `iam/CLAUDE.md`).
+
+**Tech Stack:** Spring Boot 4, Spring Security (OAuth2 resource server), Spring WebSocket, Spring Kafka, **Avro + Confluent Schema Registry** for Kafka record values (`queue/CLAUDE.md`), JPA/Postgres (Plan 1), Testcontainers (Postgres + Kafka + Schema Registry + Keycloak).
+
+**Spec:** `docs/specs/changes/2026-06-10-walking-skeleton/design.md` (+ its deltas in `specs/`)
+
+**Change:** `docs/specs/changes/2026-06-10-walking-skeleton/`
+
+## Pinned inputs
+
+| Input | Version | Commit |
+|-------|---------|--------|
+| `docs/specs/changes/2026-06-10-walking-skeleton/design.md` | 1.0 | `d4197c7d6292` |
+| `docs/specs/changes/2026-06-10-walking-skeleton/specs/platform/spec.md` | — | `d4197c7d6292` |
+| `docs/specs/capabilities/platform/spec.md` | — | `new` |
+| `docs/specs/changes/2026-06-10-walking-skeleton/specs/messaging/spec.md` | — | `d4197c7d6292` |
+| `docs/specs/capabilities/messaging/spec.md` | — | `new` |
+| `docs/contracts/README.md` | — | `d4197c7d6292` |
+| `docs/contracts/slice2-message-envelope.md` | — | `d4197c7d6292` |
+
+## Scenario coverage
+
+| Capability / Scenario | Task | Test | Tag |
+|-----------------------|------|------|-----|
+| `platform` / Valid token identifies the caller | pre-Keel | `WhoAmIIntegrationTest.validToken_returnsSubEnvelope` | `spec:platform/valid-token-identifies-the-caller` |
+| `platform` / Missing token is unauthorized | pre-Keel | `WhoAmIIntegrationTest.noToken_returns401Envelope` | `spec:platform/missing-token-is-unauthorized` |
+| `platform` / Unknown path returns a not-found envelope | pre-Keel | `WhoAmIIntegrationTest.authenticatedRequest_toUnknownPath_returns404Envelope` | `spec:platform/unknown-path-returns-a-not-found-envelope` |
+| `messaging` / Authenticated client's message is persisted | pre-Keel | `WebSocketIngestIntegrationTest.authenticatedClient_sendsEnvelope_serverPersists` | `spec:messaging/authenticated-client-s-message-is-persisted` |
+| `messaging` / Unauthenticated client is rejected | pre-Keel | `WebSocketIngestIntegrationTest.unauthenticatedClient_isRejected` | `spec:messaging/unauthenticated-client-is-rejected` |
+| `messaging` / Stored ciphertext reloads unchanged | pre-Keel | `MessagePersistenceIntegrationTest.savedMessage_reloadsCiphertextUnchanged` | `spec:messaging/stored-ciphertext-reloads-unchanged` |
+| `messaging` / Ciphertext never prints its bytes | pre-Keel | `MessageTest.ciphertextToString_neverLeaksBytes` | `spec:messaging/ciphertext-never-prints-its-bytes` |
+| `messaging` / Published record is keyed by recipient | pre-Keel | `MessagePublishIntegrationTest.publishedMessage_isAvroEnvelope_keyedByRecipient` | `spec:messaging/published-record-is-keyed-by-recipient` |
+| `messaging` / Recipient's open session receives the message | pre-Keel | `RoundTripIntegrationTest.aliceToBob_deliveredOverWebSocket_envelopeFieldsCorrect` | `spec:messaging/recipient-s-open-session-receives-the-message` |
+| `messaging` / Closed session is skipped | pre-Keel | `OutboundMessageConsumerTest.closedSession_isSkipped` | `spec:messaging/closed-session-is-skipped` |
+| `messaging` / Failing session does not block others | pre-Keel | `OutboundMessageConsumerTest.failingSession_doesNotAbortDeliveryToOthers` | `spec:messaging/failing-session-does-not-block-others` |
+
+## Living-plan log
+
+| Date | Type | Note |
+|------|------|------|
+| 2026-12-15 | deviation | Converted at Keel adoption; the scenarios describe the behaviour that still holds, proved by today's tests. |
+
+---
+
+## Pre-Keel plan (as executed)
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Prove the server half of the walking skeleton: an authenticated WebSocket accepts an opaque ciphertext envelope, persists it (byte-for-byte), publishes it to Kafka keyed by recipient, and a consumer delivers it to the recipient's connected session — all verified on Testcontainers.
