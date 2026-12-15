@@ -1,5 +1,51 @@
 # Server Foundation & Quality Gates Implementation Plan
 
+> **Converted at Keel adoption (2026-12-15).** This plan was written and executed before Cloak used Keel; its
+> tasks below are unchanged. The header, pins and scenario coverage were added so the change is traceable.
+
+**Goal:** Stand up the Cloak server's build/quality foundation and integration-test harness so every later slice inherits working quality gates, real-infra tests, and the schema/contract single-sources-of-truth.
+
+**Architecture:** Spring Boot 4 / Java 25 service following the hexagonal + DDD layout in `server/docs/ARCHITECTURE_GUIDE.md`. This plan adds: Checkstyle (Google) + JaCoCo (≥90%) gates wired to `check`; a separate `integrationTest` source set; Flyway pointed at the repo-level `db/migrations` (single source of truth); a singleton-Testcontainers `IntegrationTestBase` (Postgres + Kafka + Keycloak); an ArchUnit boundary test; and the `docs/contracts/` seam. It produces a green end-to-end context test that boots the app against real containers and applies the baseline migration.
+
+**Tech Stack:** Spring Boot 4.0.6, Java 25, Gradle, Flyway, PostgreSQL, Spring Kafka, Testcontainers (Postgres/Kafka/Keycloak), JUnit 5 + AssertJ, ArchUnit, Checkstyle, JaCoCo.
+
+**Spec:** `docs/specs/changes/2026-06-10-walking-skeleton/design.md` (+ its deltas in `specs/`)
+
+**Change:** `docs/specs/changes/2026-06-10-walking-skeleton/`
+
+## Pinned inputs
+
+| Input | Version | Commit |
+|-------|---------|--------|
+| `docs/specs/changes/2026-06-10-walking-skeleton/design.md` | 1.0 | `d4197c7d6292` |
+| `docs/specs/changes/2026-06-10-walking-skeleton/specs/platform/spec.md` | — | `d4197c7d6292` |
+| `docs/specs/capabilities/platform/spec.md` | — | `new` |
+| `docs/specs/changes/2026-06-10-walking-skeleton/specs/messaging/spec.md` | — | `d4197c7d6292` |
+| `docs/specs/capabilities/messaging/spec.md` | — | `new` |
+| `docs/contracts/README.md` | — | `d4197c7d6292` |
+| `docs/contracts/slice2-message-envelope.md` | — | `d4197c7d6292` |
+
+## Scenario coverage
+
+| Capability / Scenario | Task | Test | Tag |
+|-----------------------|------|------|-----|
+| `platform` / Forbidden request gets a forbidden envelope | pre-Keel | `ApiAccessDeniedHandlerTest.accessDenied_returns403_forbiddenEnvelope` | `spec:platform/forbidden-request-gets-a-forbidden-envelope` |
+| `platform` / Success carries data and no errors | pre-Keel | `WrappedResponseTest.ok_setsData_nullErrors_traceIdFromMdc` | `spec:platform/success-carries-data-and-no-errors` |
+| `platform` / Invalid field is reported per field | pre-Keel | `GlobalExceptionHandlerTest.methodArgumentNotValid_returns400_oneErrorPerField` | `spec:platform/invalid-field-is-reported-per-field` |
+| `platform` / Malformed body is rejected | pre-Keel | `GlobalExceptionHandlerTest.malformedBody_returns400_malformedRequest` | `spec:platform/malformed-body-is-rejected` |
+| `platform` / Unsupported method is rejected | pre-Keel | `GlobalExceptionHandlerTest.unsupportedMethod_returns405_methodNotAllowed` | `spec:platform/unsupported-method-is-rejected` |
+| `platform` / Unexpected failure hides its details | pre-Keel | `GlobalExceptionHandlerTest.unexpectedException_returns500_safeGenericMessage` | `spec:platform/unexpected-failure-hides-its-details` |
+
+## Living-plan log
+
+| Date | Type | Note |
+|------|------|------|
+| 2026-12-15 | deviation | Converted at Keel adoption; the scenarios describe the behaviour that still holds, proved by today's tests. |
+
+---
+
+## Pre-Keel plan (as executed)
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Stand up the Cloak server's build/quality foundation and integration-test harness so every later slice inherits working quality gates, real-infra tests, and the schema/contract single-sources-of-truth.
