@@ -3,6 +3,9 @@
   "adopted": true,
   "app_name": "cloak",
   "base_pkg": "com.cloak.server",
+  "calls": {
+    "app": "server"
+  },
   "components": {
     "app": "keel-ios@keel",
     "db": "keel-postgres@keel",
@@ -36,6 +39,18 @@
     "server": {
       "http": 8080
     }
+  },
+  "shared": {
+    "iam": [
+      "server",
+      "app"
+    ],
+    "obs": [
+      "server"
+    ],
+    "queue": [
+      "server"
+    ]
   },
   "stacks": {
     "app": {
@@ -127,5 +142,8 @@
         "postgres": "keel-spring-boot:wire-postgres"
       }
     }
+  },
+  "wiring": {
+    "db": "server"
   }
 }
