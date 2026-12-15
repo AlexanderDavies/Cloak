@@ -1,5 +1,68 @@
 # Slice 3 — Double Ratchet conversation + history — Implementation Plan
 
+> **Converted at Keel adoption (2026-12-15).** This plan was written and executed before Cloak used Keel; its
+> tasks below are unchanged. The header, pins and scenario coverage were added so the change is traceable.
+
+**Goal:** Turn Slice 2's single encrypted round-trip into a persistent 1:1 conversation — local encrypted history that survives relaunch, a populated conversation list, out-of-order tolerance, and a stateless server backlog-pull endpoint.
+
+**Architecture:** Local plaintext in SQLCipher is the authoritative history (decrypt-once). The server persists complete ciphertext rows (real device numbers, `messageType`, `conversationId`) and serves a keyset-paginated `GET /v1/messages` backlog. A deterministic `conversationId = sha256_hex(sort(member_subs))` is carried in the envelope and validated server-side. Display order comes from a sender-authoritative `sentAt` carried *inside* the encrypted payload.
+
+**Tech Stack:** Server — Java 25, Spring Boot 4, Hexagonal + DDD, Flyway, JPA + JdbcClient, Avro/Kafka, Testcontainers. iOS — Swift 6, SwiftUI, `@Observable`, GRDB + SQLCipher, libsignal, Swift Testing.
+
+**Spec:** `docs/specs/changes/2026-07-29-slice-3-double-ratchet-history/design.md` (+ its deltas in `specs/`)
+
+**Change:** `docs/specs/changes/2026-07-29-slice-3-double-ratchet-history/`
+
+## Pinned inputs
+
+| Input | Version | Commit |
+|-------|---------|--------|
+| `docs/specs/changes/2026-07-29-slice-3-double-ratchet-history/design.md` | 1.0 | `7fb062ad57cb` |
+| `docs/specs/changes/2026-07-29-slice-3-double-ratchet-history/specs/messaging/spec.md` | — | `7fb062ad57cb` |
+| `docs/specs/capabilities/messaging/spec.md` | — | `7fb062ad57cb` |
+| `docs/specs/changes/2026-07-29-slice-3-double-ratchet-history/specs/message-history/spec.md` | — | `7fb062ad57cb` |
+| `docs/specs/capabilities/message-history/spec.md` | — | `new` |
+| `docs/contracts/slice3-message-envelope.md` | — | `7fb062ad57cb` |
+| `docs/contracts/slice3-message-history.md` | — | `7fb062ad57cb` |
+
+## Scenario coverage
+
+| Capability / Scenario | Task | Test | Tag |
+|-----------------------|------|------|-----|
+| `messaging` / Server derives an order-independent id | pre-Keel | `ConversationIdTest.canonicalIsOrderIndependentAndMatchesSha256` | `spec:messaging/server-derives-an-order-independent-id` |
+| `messaging` / App derives the same id | pre-Keel | `ConversationKeyTests.matchesCanonicalSha256AndIsOrderIndependent` | `spec:messaging/app-derives-the-same-id` |
+| `messaging` / Mismatched conversation id is dropped | pre-Keel | `RoundTripIntegrationTest.mismatchedConversationId_frameIsDropped_noDeliveryAndNoPersistence` | `spec:messaging/mismatched-conversation-id-is-dropped` |
+| `messaging` / Unsupported message type is dropped | pre-Keel | `RoundTripIntegrationTest.unsupportedMessageType_frameIsDropped_noDeliveryAndNoPersistence` | `spec:messaging/unsupported-message-type-is-dropped` |
+| `messaging` / Routing fields read back | pre-Keel | `MessageRepositoryAdapterIntegrationTest.persistsAndReadsBackRealRoutingFields` | `spec:messaging/routing-fields-read-back` |
+| `message-history` / Backlog pages in order | pre-Keel | `MessageHistoryControllerIntegrationTest.paginatesBacklogInOrderWithKeysetCursor` | `spec:message-history/backlog-pages-in-order` |
+| `message-history` / Unsettled rows are withheld | pre-Keel | `MessageHistoryControllerIntegrationTest.withholdsRowsThatHaveNotYetSettled` | `spec:message-history/unsettled-rows-are-withheld` |
+| `message-history` / Tied rows are returned once | pre-Keel | `MessageHistoryControllerIntegrationTest.keysetPredicateReturnsBothTiedRowsExactlyOnceWhenPagingAcrossTheTie` | `spec:message-history/tied-rows-are-returned-once` |
+| `message-history` / Only the caller's messages are returned | pre-Keel | `MessageHistoryControllerIntegrationTest.returnsOnlyMessagesAddressedToCaller` | `spec:message-history/only-the-caller-s-messages-are-returned` |
+| `message-history` / Malformed cursor is rejected | pre-Keel | `MessageHistoryControllerIntegrationTest.malformedCursor_returns400` | `spec:message-history/malformed-cursor-is-rejected` |
+| `message-history` / Page size is capped | pre-Keel | `FetchMessageHistoryUseCaseTest.overMaxLimit_isCappedAt200` | `spec:message-history/page-size-is-capped` |
+| `message-history` / Backlog is decrypted, persisted and the cursor advanced | pre-Keel | `BacklogSyncTests.decryptsPersistsAndAdvancesCursor` | `spec:message-history/backlog-is-decrypted-persisted-and-the-cursor-advanced` |
+| `message-history` / Stored message is not decrypted again | pre-Keel | `BacklogSyncTests.skipsAlreadyStoredMessageWithoutDecryptingAndStillAdvances` | `spec:message-history/stored-message-is-not-decrypted-again` |
+| `message-history` / Undecryptable message is skipped | pre-Keel | `BacklogSyncTests.skipsAnUndecryptableMessageAndKeepsGoing` | `spec:message-history/undecryptable-message-is-skipped` |
+| `message-history` / Persist failure stops sync | pre-Keel | `BacklogSyncTests.stopsAndDoesNotAdvanceWhenPersistingFails` | `spec:message-history/persist-failure-stops-sync` |
+| `message-history` / User is told how many were skipped | pre-Keel | `ConversationListViewModelTests.refreshTellsTheUserHowManyMessagesWereSkipped` | `spec:message-history/user-is-told-how-many-were-skipped` |
+| `message-history` / Thread is restored from the store | pre-Keel | `ChatThreadViewModelPersistenceTests.loadsExistingThreadFromRepositoryOnLoad` | `spec:message-history/thread-is-restored-from-the-store` |
+| `message-history` / Thread is ordered by send time | pre-Keel | `GRDBMessageRepositoryTests.savesAndLoadsThreadInSentAtOrder` | `spec:message-history/thread-is-ordered-by-send-time` |
+| `message-history` / Late arrival slots into place | pre-Keel | `ChatThreadViewModelPersistenceTests.lateArrivalInsertsInSentAtOrderNotAppended` | `spec:message-history/late-arrival-slots-into-place` |
+| `message-history` / Failed send is marked failed | pre-Keel | `ChatThreadViewModelPersistenceTests.sendMarksFailedInBothUiAndRepositoryWhenTransportFails` | `spec:message-history/failed-send-is-marked-failed` |
+| `message-history` / Interrupted sends are failed on relaunch | pre-Keel | `GRDBMessageRepositoryTests.failInterruptedSendsMarksOnlySendingRowsFailed` | `spec:message-history/interrupted-sends-are-failed-on-relaunch` |
+| `message-history` / Conversations are newest first | pre-Keel | `ConversationListViewModelTests.loadOrdersConversationsNewestConversationFirst` | `spec:message-history/conversations-are-newest-first` |
+| `message-history` / Read failure is surfaced | pre-Keel | `ConversationListViewModelTests.loadSurfacesRepositoryErrorInsteadOfEmptyingSilently` | `spec:message-history/read-failure-is-surfaced` |
+
+## Living-plan log
+
+| Date | Type | Note |
+|------|------|------|
+| 2026-12-15 | deviation | Converted at Keel adoption; the scenarios describe the behaviour that still holds, proved by today's tests. |
+
+---
+
+## Pre-Keel plan (as executed)
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Turn Slice 2's single encrypted round-trip into a persistent 1:1 conversation — local encrypted history that survives relaunch, a populated conversation list, out-of-order tolerance, and a stateless server backlog-pull endpoint.
