@@ -132,4 +132,23 @@ jobs:
               -e FLYWAY_URL=jdbc:postgresql://localhost:5432/cloak -e FLYWAY_USER=cloak -e FLYWAY_PASSWORD=cloak \
               flyway/flyway:10-alpine "$command"
           done
+  server:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "25" }
+      - run: ./gradlew check
+  obs:
+    # Adopted: Cloak's obs is grafana/otel-lgtm on its own (no Keel Collector in front yet; a roadmap row).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compose file and dashboards are valid
+        run: |
+          docker compose -f obs/docker-compose.yml config -q
+          for f in obs/dashboards/*.json; do python3 -m json.tool "$f" >/dev/null; done
 # keel:end components
