@@ -13,7 +13,7 @@ enum UserLookupError: Error, Equatable {
 }
 
 /// Resolves a handle (exact email or username) to a `ResolvedRecipient`.
-/// Mockable fetch boundary (guide §8).
+/// Mockable fetch boundary (keel-ios:api-and-errors).
 protocol UserLookupClient: Sendable {
     func lookup(handle: String, accessToken: String) async throws -> ResolvedRecipient
 }

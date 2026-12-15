@@ -69,8 +69,8 @@ extension MessageEnvelope {
     }
 }
 
-/// The network/WebSocket boundary (guide §8.1). Tests mock this; the app never talks
-/// to a live backend in tests (guide §0.5 / §14).
+/// The network/WebSocket boundary (keel-ios:api-and-errors). Tests mock this; the app never talks
+/// to a live backend in tests (keel-ios:testing).
 protocol MessageTransport: Sendable {
     func connect(accessToken: String) async throws
     func send(_ envelope: MessageEnvelope) async throws

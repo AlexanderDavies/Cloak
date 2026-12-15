@@ -9,18 +9,18 @@
 
 **Tech Stack:** Server — Java 25, Spring Boot 4, Hexagonal + DDD, Flyway, JPA + JdbcClient, Avro/Kafka, Testcontainers. iOS — Swift 6, SwiftUI, `@Observable`, GRDB + SQLCipher, libsignal, Swift Testing.
 
-**Spec:** `docs/specs/changes/2026-07-29-slice-3-double-ratchet-history/design.md` (+ its deltas in `specs/`)
+**Spec:** `docs/specs/changes/archive/2026-07-29-slice-3-double-ratchet-history/design.md` (+ its deltas in `specs/`)
 
-**Change:** `docs/specs/changes/2026-07-29-slice-3-double-ratchet-history/`
+**Change:** `docs/specs/changes/archive/2026-07-29-slice-3-double-ratchet-history/`
 
 ## Pinned inputs
 
 | Input | Version | Commit |
 |-------|---------|--------|
-| `docs/specs/changes/2026-07-29-slice-3-double-ratchet-history/design.md` | 1.0 | `7fb062ad57cb` |
-| `docs/specs/changes/2026-07-29-slice-3-double-ratchet-history/specs/messaging/spec.md` | — | `7fb062ad57cb` |
+| `docs/specs/changes/archive/2026-07-29-slice-3-double-ratchet-history/design.md` | 1.0 | `7fb062ad57cb` |
+| `docs/specs/changes/archive/2026-07-29-slice-3-double-ratchet-history/specs/messaging/spec.md` | — | `7fb062ad57cb` |
 | `docs/specs/capabilities/messaging/spec.md` | — | `7fb062ad57cb` |
-| `docs/specs/changes/2026-07-29-slice-3-double-ratchet-history/specs/message-history/spec.md` | — | `7fb062ad57cb` |
+| `docs/specs/changes/archive/2026-07-29-slice-3-double-ratchet-history/specs/message-history/spec.md` | — | `7fb062ad57cb` |
 | `docs/specs/capabilities/message-history/spec.md` | — | `new` |
 | `docs/contracts/slice3-message-envelope.md` | — | `7fb062ad57cb` |
 | `docs/contracts/slice3-message-history.md` | — | `7fb062ad57cb` |
@@ -73,7 +73,7 @@
 
 ## Global Constraints
 
-- **Spec:** `docs/superpowers/specs/2026-07-29-slice-3-double-ratchet-history-design.md` — authoritative.
+- **Spec:** `docs/specs/changes/archive/2026-07-29-slice-3-double-ratchet-history/design.md` — authoritative.
 - **Canonical conversation id (both sides, byte-identical):** `conversationId = lowercaseHex( SHA-256( UTF8( members.sorted().joined(separator: ":") ) ) )`. For 1:1, `members = [senderSub, recipientSub]`; sort lexicographically by Unicode scalar (ascending); join with a single `:`; SHA-256; lowercase hex.
 - **Privacy (root principle 6):** cleartext on wire/DB limited to routing metadata (`conversationId`, device numbers, `messageType`, `created_at`). `sentAt` + message text stay encrypted (inside the payload on the wire, inside SQLCipher at rest). Never log ciphertext, plaintext, keys, tokens, or `sub` as a metric label.
 - **Ordering:** display sorts by inner-payload `sentAt`; backlog cursor is keyset on `(created_at, id)`. **No global `bigserial` exposed to clients.**

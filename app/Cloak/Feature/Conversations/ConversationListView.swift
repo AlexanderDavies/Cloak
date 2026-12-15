@@ -5,7 +5,7 @@ import SwiftUI
 /// is owned here so the three screens form a single self-contained unit inside a `NavigationStack`.
 /// Pure UI wiring — excluded from coverage; behaviour lives in `ConversationListViewModel`.
 struct ConversationListView: View {
-    // Messaging dependencies injected from the composition root (guide §5).
+    // Messaging dependencies injected from the composition root (keel-ios:architecture).
     let lookup: any UserLookupClient
     let bundleClient: any PreKeyBundleClient
     let establisher: any SessionEstablishing
@@ -14,7 +14,7 @@ struct ConversationListView: View {
     let mySub: String
     let wsURL: URL
     /// Supplies a fresh access token for each network call. `@Sendable` so it can be forwarded
-    /// into async view-model token-provider closures (guide §4 / §10).
+    /// into async view-model token-provider closures (keel-ios:concurrency, keel-ios:auth-and-security).
     let tokenProvider: @Sendable () async throws -> String
 
     @State private var model: ConversationListViewModel

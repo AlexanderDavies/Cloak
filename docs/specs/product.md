@@ -61,25 +61,41 @@ The authoritative list is root `CLAUDE.md` §1.
 
 ## Adoption audit (2026-12-15)
 
-Cloak was built before Keel and adopted on 2026-12-15. Each component was checked against its stack's skills.
-**Fix now** items are contained and change no behaviour; each is its own no-behaviour-change PR. **Roadmap** items
-are restructures, tracked in `roadmap.md`. The db findings (one role, no `lock_timeout`, Postgres 16) were fixed during
-the adoption itself, on the user's call: Postgres 18 with Keel's owner, app and monitor roles.
+Cloak was built before Keel and adopted on 2026-12-15. Each stack's reviewer agent checked its whole folder against
+the stack's skills; every finding is below. **Fix now** items are contained and change no behaviour the specs
+describe; each is its own `no-behaviour-change` PR. **Roadmap** items are restructures (R) or behaviour changes (H)
+with their own design, tracked in `roadmap.md`. The db roles finding (one role, no timeouts, Postgres 16) was fixed
+during the adoption itself, on the user's call (ADR 0006).
 
 ### Fix now
 
 | # | Component | Finding | Skill |
 |---|-----------|---------|-------|
 | 1 | iam | `realm-check.py` reports 9 findings: brute-force protection off, refresh tokens not revoked on use, `cloak-server-admin`'s secret is a literal, a `*` redirect URI on `cloak-ios`, three clients with full scope, the test client's direct grants and test users in the realm file. Harden the realm, move the test client and users to a test-only import, then run the check in CI. | `keel-keycloak:realm` |
-| 2 | app | No `PrivacyInfo.xcprivacy` in the app target. | `keel-ios:tooling-and-release` |
-| 3 | server | No `Dockerfile`; add Keel's layered, non-root image. | `keel-spring-boot:tooling-and-release` |
+| 2 | iam | The admin console listens on every interface with `admin` / `admin`; the image is the floating `26.0` tag with no healthcheck. Bind `127.0.0.1:8081`, move the admin credentials to `.env` (with `.env.example`), pin the patch version, add a healthcheck. | `keel-keycloak:realm` |
+| 3 | iam | No password policy, `verifyEmail` or login events in the realm. | `keel-keycloak:realm` |
+| 4 | obs | Ports 4317, 4318 and 3000 are published on every interface, and Grafana gives anonymous users Admin. Bind them to `127.0.0.1`. | `keel-otel:telemetry` |
+| 5 | queue | Kafka (9092) and the Schema Registry (8085) are published on every interface. Bind them to `127.0.0.1`. | `keel-kafka:producers-and-consumers` |
+| 6 | server | The Kafka producer may register schemas (`auto.register.schemas` and `use.latest.version` unset) and has no `delivery.timeout.ms` / `request.timeout.ms`; `KafkaTopicsConfig` creates `cloak.messages.outbound` from code, duplicating `create-topics.sh`. | `keel-kafka:topics-and-schemas` |
+| 7 | server | No OTLP export timeout and no test that the server keeps serving with the telemetry backend unreachable. | `keel-otel:telemetry` |
+| 8 | server | No tests that an expired, wrongly signed or wrong-audience token is refused. | `keel-keycloak:tokens-and-clients` |
+| 9 | server | No `Dockerfile`; add Keel's layered, non-root image, with migrations on the classpath (`processResources`) instead of `filesystem:../db/migrations`. | `keel-spring-boot:tooling-and-release` |
+| 10 | db | No length `CHECK` on unbounded `text` columns (`device.owner_sub`, `device.algorithm`, `encrypted_message.sender_sub`, `recipient_sub`, `conversation_id`); no closed-set `CHECK` on `message_type`; no range `CHECK` on `device_number` and `registration_id`. A fix-forward migration (`NOT VALID`, then `VALIDATE`). | `keel-postgres:schema-and-data` |
+| 11 | app | Errors swallowed with `try?` (`ChatThreadViewModel`, `GRDBBacklogCursor`, `GRDBRegistrationState`, `CloakApp`); `PreKeyBundleClient` ignores the envelope's `traceId` and `errors`. Surface or log them by code. | `keel-ios:api-and-errors` |
+| 12 | app | Server and Keycloak URLs are hard-coded; move them to `.xcconfig` per configuration. | `keel-ios:tooling-and-release` |
+| 13 | app | No `PrivacyInfo.xcprivacy` in the app target. | `keel-ios:tooling-and-release` |
 
 ### Roadmap
 
-| Component | Finding | Skill |
-|-----------|---------|-------|
-| app | One XcodeGen target with `Feature/` and `Foundation/` folders, not the layered SwiftPM package graph with `check-layers` (ADR 0005); libsignal stays behind one Foundation package (ADR 0004). | `keel-ios:architecture` |
-| obs | `otel-lgtm` alone: no Keel Collector in front, no receivers for Postgres, Kafka and Keycloak, no SLOs, burn-rate alerts or runbooks. | `keel-otel:telemetry`, `keel-otel:dashboards-and-alerts` |
-| queue | Topics from `create-topics.sh` and Avro schemas in `server/src/main/avro/`; Keel keeps topics as code (`topics.sh`) and schemas in `queue/schemas/` with a compatibility check in CI. | `keel-kafka:topics-and-schemas` |
-| iam | No runbooks; production settings (external database, HTTPS, secrets) not described. | `keel-keycloak:realm` |
-| server | Consumers are not yet idempotent on message id (Slice 4 delivers effectively once); entry class `ServerApplication` rather than Keel's `<Name>Application`. | `keel-spring-boot:events-and-messaging` |
+| Row | Component | Finding | Skill |
+|-----|-----------|---------|-------|
+| R1 | app | One XcodeGen target with `Feature/` and `Foundation/` folders, not the layered SwiftPM package graph with `check-layers` (ADR 0005); libsignal stays behind one Foundation package (ADR 0004). The composition root lives in `RootView`; no String Catalog or accessibility pass; no UI or snapshot tests; app fakes do not read `docs/contracts/fixtures/`; no dedicated test simulator; `os.Logger` not used consistently. | `keel-ios:architecture`, `keel-ios:accessibility-and-localization`, `keel-ios:testing` |
+| R3 | obs | `otel-lgtm` alone: no Keel Collector, no receivers for Postgres (`cloak_monitor` is ready), Kafka and Keycloak, no SLOs, burn-rate alerts or runbooks. Dashboards live in `obs/dashboards/` with `allowUiUpdates: true`. The server reports `service.name` `cloak-server` (not `server`) with no `service.namespace` or `deployment.environment.name`, reads only `OTLP_HTTP_URL` (not `OTEL_EXPORTER_OTLP_ENDPOINT`), and emits Micrometer's `http.server.requests` in ms, not `http.server.request.duration` in seconds, which burn-rate rules need. | `keel-otel:telemetry`, `keel-otel:dashboards-and-alerts` |
+| R4 | queue | Topics from `create-topics.sh` and Avro schemas in `server/src/main/avro/`; Keel keeps topics as code (`topics.sh`) and schemas in `queue/schemas/` with a `history-check` in CI. No retention set; the compatibility level is the registry default (BACKWARD, not `BACKWARD_TRANSITIVE`); the DLQ is one shared `cloak.messages.dlq`, not `<topic>.dlq`; `outbound` is not a past-tense event name. | `keel-kafka:topics-and-schemas` |
+| R5 | iam | No runbooks; production settings (external database, HTTPS, secrets) not described; no `cloak-api` client scope, roles or default roles. | `keel-keycloak:realm` |
+| R6 | server | Entry class `ServerApplication` rather than Keel's `<Name>Application`. | `keel-spring-boot:architecture` |
+| H1 | server, queue | `KafkaMessagePublisherAdapter` sends without awaiting the result and there is no outbox, so a broker failure or a crash after commit loses the live delivery (the message still arrives with the next backlog fetch). Consumers are not idempotent on message id; no `ErrorHandlingDeserializer` or dead-letter recoverer, so failed records are logged and skipped; no test of a dead-letter path or a redelivered duplicate. Folded into Feature 4 (offline delivery, effectively once). | `keel-kafka:producers-and-consumers`, `keel-spring-boot:events-and-messaging` |
+| H2 | server | Startup needs Keycloak (`JwtDecoders.fromIssuerLocation`), and an unreachable Keycloak is not answered with 503. | `keel-keycloak:tokens-and-clients` |
+| H3 | db, server | `device.id` is a random v4 UUID (rule: `bigint` identity or `uuidv7()`); the `device` aggregate has no `version` column or `@Version`; `encrypted_message` has no retention (decide with Feature 4). | `keel-postgres:schema-and-data` |
+| H4 | iam, app | The iOS redirect URI `com.cloak.app://oauth-callback/*` differs from Keel's `com.cloak.app:/oauth2redirect`, and `webOrigins` is `+`: a contract change for both sides. | `keel-keycloak:realm` |
+| H5 | app | Logout does not wipe local state; no `X-App-Version` header or 426 handling for a minimum supported version. | `keel-ios:auth-and-security` |

@@ -1,7 +1,7 @@
 import Foundation
 import LibSignalClient
 
-/// Generates a device's Signal key material on-device (architecture guide §7).
+/// Generates a device's Signal key material on-device (app/CLAUDE.md encryption boundary).
 /// Pure local computation — no network, no backend, no hosted AI.
 enum SignalKeyGenerator {
     /// Generates the identity key pair, one signed prekey, and `oneTimeCount` one-time prekeys.

@@ -6,7 +6,7 @@ protocol RegistrationState: Sendable {
     func markRegistered()
 }
 
-/// Orchestrates first-run device key registration (guide §7). Idempotent + resumable.
+/// Orchestrates first-run device key registration (app/CLAUDE.md encryption boundary). Idempotent + resumable.
 ///
 /// On the first launch `ensureRegistered(accessToken:)` generates key material, builds the public
 /// bundle, publishes it to the server, then marks the device registered. On failure the device

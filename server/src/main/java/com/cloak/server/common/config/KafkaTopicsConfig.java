@@ -7,7 +7,7 @@ import org.springframework.kafka.config.TopicBuilder;
 
 /**
  * Declares Kafka topics so Spring's {@code KafkaAdmin} creates them idempotently on startup. Local
- * defaults per {@code queue/CLAUDE.md}: 12 partitions, replication factor 1.
+ * defaults per {@code queue/create-topics.sh}: 12 partitions, replication factor 1.
  */
 @Configuration
 public class KafkaTopicsConfig {

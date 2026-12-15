@@ -208,17 +208,41 @@ class DeviceKeyRegistryIntegrationTest extends IntegrationTestBase {
 
   @Test
   @Tag("spec:device-keys/malformed-bundle-is-rejected")
-  void malformedBundle_returns400() {
+  void wrongLengthKey_returns400_andStoresNothing() {
     String token = Tokens.accessToken(issuerUri(), "alice");
+    // A complete bundle whose only fault is a 1-byte signed prekey (should be 33 bytes).
+    String wrongLength =
+        """
+        { "registrationId": 12345, "deviceId": 1,
+          "identityKey": "%s",
+          "signedPreKey": { "keyId": 1, "publicKey": "AA==", "signature": "%s" },
+          "kyberPreKey": { "keyId": 1, "publicKey": "%s", "signature": "%s" },
+          "oneTimePreKeys": [ { "keyId": 1, "publicKey": "%s" } ] }
+        """
+            .formatted(
+                uniquePub(70), uniqueSig(70), uniqueKyberPub(70), uniqueSig(71), uniquePub(72));
     client()
         .put()
         .uri("/v1/keys")
         .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
         .contentType(MediaType.APPLICATION_JSON)
-        .body("{ \"registrationId\": 1, \"deviceId\": 1, \"identityKey\": \"AA==\" }")
+        .body(wrongLength)
         .exchange()
         .expectStatus()
         .isEqualTo(HttpStatus.BAD_REQUEST);
+
+    byte[] identityKey = Base64.getDecoder().decode(uniquePub(70));
+    byte[] oneTimeKey = Base64.getDecoder().decode(uniquePub(72));
+    assertThat(
+            jdbc.queryForObject(
+                "select count(*) from device where public_key = ?", Integer.class, identityKey))
+        .isZero();
+    assertThat(
+            jdbc.queryForObject(
+                "select count(*) from one_time_prekey where public_key = ?",
+                Integer.class,
+                oneTimeKey))
+        .isZero();
   }
 
   @Test

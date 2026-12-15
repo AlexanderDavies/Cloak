@@ -14,7 +14,7 @@
     "queue": "keel-kafka@keel",
     "server": "keel-spring-boot@keel"
   },
-  "default_branch": "feature/2026-12-15-adopt-keel",
+  "default_branch": "main",
   "keel_ref": "stable",
   "keel_repo": "AlexanderDavies/keel",
   "ports": {
@@ -76,9 +76,9 @@
       "kind": "postgres",
       "migrations": "migrations",
       "roles": {
-        "owner": "cloak_owner",
         "app": "cloak_app",
-        "monitor": "cloak_monitor"
+        "monitor": "cloak_monitor",
+        "owner": "cloak_owner"
       },
       "timeouts": {
         "idle_in_transaction": "10s",
@@ -111,7 +111,6 @@
         "keycloak": "alerts/keycloak.yaml"
       },
       "client_label": "telemetry to",
-      "collector_image": "otel/opentelemetry-collector-contrib:0.166.0",
       "kind": "otel",
       "receivers": {
         "kafka": "receivers/kafka_metrics.yaml",
@@ -129,8 +128,7 @@
       "image": "apache/kafka:3.8.0",
       "kind": "kafka",
       "registry_image": "confluentinc/cp-schema-registry:7.6.0",
-      "role": "shared",
-      "schemas": "schemas"
+      "role": "shared"
     },
     "server": {
       "adopted": true,

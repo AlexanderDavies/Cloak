@@ -13,11 +13,11 @@ struct ConversationSummary: Identifiable, Equatable, Sendable {
 
 /// Drives the conversation list screen from local encrypted history: the spec's decrypt-once
 /// invariant makes local history — not the server — authoritative for what the list shows, so the
-/// list renders on relaunch with no network at all (guide §7).
+/// list renders on relaunch with no network at all (app/CLAUDE.md encryption boundary).
 ///
-/// Guide §3: `@Observable` VM — all behaviour here; the view is a dumb pass-through.
-/// Guide §4: `@MainActor` for Swift 6 strict concurrency.
-/// Guide §11: A repository read failure surfaces on `self.error`; it must never be presented as an
+/// keel-ios:screens-and-design-system: `@Observable` VM — all behaviour here; the view is a dumb pass-through.
+/// keel-ios:concurrency: `@MainActor` for Swift 6 strict concurrency.
+/// keel-ios:api-and-errors: A repository read failure surfaces on `self.error`; it must never be presented as an
 /// empty inbox, since that would misrepresent a read failure as "no conversations yet."
 @MainActor @Observable final class ConversationListViewModel {
     /// One entry per conversation, newest-message-first (order comes from `latestPerConversation()`).
@@ -78,7 +78,8 @@ struct ConversationSummary: Identifiable, Equatable, Sendable {
     }
 
     /// User-facing text for a sync outcome. Deliberately generic — a peer's `sub`, a message id, or
-    /// an underlying error's description must never reach the screen (guide §0.6 / §12).
+    /// an underlying error's description must never reach the screen
+    /// (app/CLAUDE.md Project notes, keel-ios:observability).
     private static func message(for outcome: BacklogSyncOutcome) -> String? {
         switch outcome {
         case .completed: nil

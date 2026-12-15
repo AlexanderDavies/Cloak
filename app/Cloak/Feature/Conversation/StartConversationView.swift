@@ -4,7 +4,7 @@ import SwiftUI
 /// and the app resolves it to a `ResolvedRecipient`. On success the caller navigates to the thread.
 ///
 /// Pure view — all behaviour lives in ``StartConversationViewModel`` (verified by units);
-/// excluded from coverage (guide §14.5).
+/// excluded from coverage (keel-ios:testing).
 struct StartConversationView: View {
     @State var model: StartConversationViewModel
     let onReady: (ResolvedRecipient) -> Void

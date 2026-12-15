@@ -30,7 +30,7 @@ Started together with the rest of the local infra from the repo root:
 
 ```bash
 ./dev.sh up      # starts db, queue, iam, obs
-./dev.sh ps
+./dev.sh status
 ./dev.sh down
 ```
 

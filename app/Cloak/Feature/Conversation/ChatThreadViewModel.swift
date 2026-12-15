@@ -17,10 +17,11 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
 /// envelope is a `PreKeySignalMessage` (type `.preKey`); subsequent messages use the normal
 /// Double-Ratchet path (type `.normal`).
 ///
-/// Guide §3: `@Observable` VM — all behaviour here; the view is a dumb pass-through.
-/// Guide §4: `@MainActor` for Swift 6 strict concurrency.
-/// Guide §7: Encryption/decryption happen here; plaintext never crosses the transport boundary.
-/// Guide §11: Every error path surfaces on `self.error`; nothing is silently dropped.
+/// keel-ios:screens-and-design-system: `@Observable` VM — all behaviour here; the view is a dumb pass-through.
+/// keel-ios:concurrency: `@MainActor` for Swift 6 strict concurrency.
+/// app/CLAUDE.md encryption boundary: Encryption/decryption happen here; plaintext never crosses
+/// the transport boundary.
+/// keel-ios:api-and-errors: Every error path surfaces on `self.error`; nothing is silently dropped.
 @MainActor @Observable final class ChatThreadViewModel {
     /// Ordered (by `sentAt`) list of message bubbles in this thread.
     private(set) var bubbles: [ChatBubble] = []
@@ -95,7 +96,7 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
     /// 1. Acquires a token from `tokenProvider` and calls `transport.connect`.
     /// 2. Opens the inbound stream and iterates until the transport fails or the task is cancelled.
     ///
-    /// Maps a terminal stream error to `self.error` (guide §11: surfaced-error discipline —
+    /// Maps a terminal stream error to `self.error` (keel-ios:api-and-errors: surfaced-error discipline —
     /// never silently drop). `CancellationError` is swallowed because it indicates the view was
     /// dismissed, not a messaging failure.
     func start() async {
@@ -192,7 +193,7 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
     /// inbound traffic arrives on one stream, so frames from anyone other than this thread's peer
     /// are ignored here rather than mis-decrypted against the wrong session (multi-thread routing
     /// is a later-slice concern). Decrypt failures surface on `self.error` and do NOT crash the
-    /// inbound stream (surfaced-error discipline, guide §11).
+    /// inbound stream (surfaced-error discipline, keel-ios:api-and-errors).
     func receive(_ env: MessageEnvelope) async {
         // `fromSub` is nil only on frames that predate the delivery contract; fall back to the peer.
         let senderSub = env.fromSub ?? recipient.sub

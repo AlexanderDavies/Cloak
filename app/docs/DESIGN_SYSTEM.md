@@ -1,8 +1,7 @@
 # Cloak Design System — Design
 
 - **Date:** 2026-06-10
-- **Status:** Approved (design); to be implemented in the `OneUI` module per `app/CLAUDE.md`
-- **Branch:** `feature/planning`
+- **Status:** Approved (design); to be implemented in the `CloakUI` package (`keel-ios:screens-and-design-system`, roadmap R1)
 - **Scope:** The visual language for the Cloak iOS app — colour, typography, shape, spacing, core components, and message-status states. Detailed per-screen design happens per-slice during implementation; this is the shared foundation those screens draw from.
 
 ## Principles
@@ -19,7 +18,7 @@ Cloak supports **both light and dark**. It follows the **system setting** by def
 
 ## Colour tokens
 
-Semantic tokens (implement as SwiftUI color-set assets with Any/Dark appearances in `OneUI`). Raw hex is the source of truth below.
+Semantic tokens (implement as SwiftUI color-set assets with Any/Dark appearances in `CloakUI`). Raw hex is the source of truth below.
 
 ### Brand & status (both appearances)
 
@@ -122,10 +121,10 @@ The outgoing-message lifecycle, using a **progressive green fill** so the langua
 
 ## Implementation notes
 
-- Tokens and components live in the **`OneUI`** Foundation module (`app/CLAUDE.md`): color-set assets with Any/Dark appearances, a typography helper over `Font.system(...)` text styles, and `radius`/`space` constants.
+- Tokens and components live in the **`CloakUI`** package (`keel-ios:screens-and-design-system`): color-set assets with Any/Dark appearances, a typography helper over `Font.system(...)` text styles, and `radius`/`space` constants.
 - Semantic names only in feature code — never raw hex. This keeps light/dark and future retheming a single-source change.
 - The in-app appearance override (System/Light/Dark) is a Settings concern; the design system just exposes the tokens.
 
 ## Relationship to the build
 
-This is the design-system foundation. The MVP roadmap (`2026-06-08-cloak-mvp-roadmap-design.md`) handles UX per-slice as a screen inventory; each slice's screens are built from these tokens and components. Establishing `OneUI` with these tokens is a natural early task (alongside or just after Phase 0).
+This is the design-system foundation. The roadmap (`docs/specs/roadmap.md`) handles UX per feature as a screen inventory; each slice's screens are built from these tokens and components. Establishing `CloakUI` with these tokens is a natural early task (with the package split, R1).

@@ -1,6 +1,6 @@
 import Foundation
 
-/// The bundle-publish boundary (guide §8). Mockable; the real HTTP runner is the platform edge.
+/// The bundle-publish boundary (keel-ios:api-and-errors). Mockable; the real HTTP runner is the platform edge.
 protocol DeviceKeyPublisher: Sendable {
     func publish(_ bundle: PublicKeyBundle, accessToken: String) async throws
 }

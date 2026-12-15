@@ -58,7 +58,10 @@ Keep this table current as topics and consumers are added.
 - **Adopted, not scaffolded.** Topics are created by `create-topics.sh` (12 partitions for message topics, 1 for the
   DLQ, replication 1 locally), not Keel's `topics.sh`; the Avro schemas live in `server/src/main/avro/`, not
   `queue/schemas/`. The Schema Registry is on host port **8085** (8081 is Keycloak). Moving to Keel's topics-as-code
-  and schema-history check is a roadmap row.
+  and schema-history check is roadmap R4.
+- **Where Keel's block above does not hold yet:** `topics.sh`, `schemas/`, `lib/topics-lib.sh`, `runbooks/` and the
+  `setup` / `ready` services do not exist, so its topic and schema commands fail; `create-topics.sh` (run by
+  `./dev.sh up`) is the source of topics. Ports 9092 and 8085 bind every interface, not `127.0.0.1` (fix now 5).
 - **Ciphertext only.** Record values are Avro envelopes whose `ciphertext` is opaque bytes. Keys and headers carry
   only what delivery needs (recipient `sub`, message id); nothing derived from plaintext in values, keys, headers,
   topic names or schemas, and no record values in logs.

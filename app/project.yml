@@ -20,7 +20,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.cloak.app
         INFOPLIST_FILE: Cloak/Info.plist
-        SWIFT_VERSION: "6.0"          # Swift 6 language mode → strict (complete) concurrency (guide §4)
+        SWIFT_VERSION: "6.0"          # Swift 6 language mode → strict (complete) concurrency (keel-ios:concurrency)
         # Generate the standard Info.plist keys (CFBundleIdentifier/Executable/version) and MERGE the
         # custom CFBundleURLTypes (OIDC redirect scheme) from INFOPLIST_FILE above.
         GENERATE_INFOPLIST_FILE: YES

@@ -5,7 +5,7 @@ import OSLog
 ///
 /// Deliberately carries no message id, `sub`, or error text from the failure: a sync outcome is
 /// shown in the UI, and nothing that identifies a peer or a message may travel there (root
-/// CLAUDE.md principle 6 / guide §0.6).
+/// CLAUDE.md principle 6 / app/CLAUDE.md Project notes).
 enum BacklogSyncOutcome: Equatable, Sendable {
     /// Every available message was consumed (or there was nothing to consume).
     case completed

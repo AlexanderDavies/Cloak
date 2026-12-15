@@ -54,8 +54,8 @@ Keep this table current as servers and apps join the realm.
 |--------|-----------------------------|------|----------------------------------|
 | `cloak-ios` | app | Authorization code + PKCE (S256), public | adds `cloak-api` via an audience mapper |
 | `cloak-api` | server (resource server) | bearer-only | `cloak-api` (what the server validates) |
-| `cloak-server-admin` | service (server → Admin API, user lookup) | client credentials | Keycloak Admin API |
-| `cloak-test` | local tests only (public) | direct access grants | `cloak-api` |
+| `cloak-server-admin` | service (server → Admin API, user lookup) | client credentials | Keycloak Admin API (secret is a literal in the realm today: fix now 1) |
+| `cloak-test` | local tests only (public) | direct access grants | `cloak-api` (moves to a test-only import: fix now 1) |
 
 ## Project notes
 
@@ -66,6 +66,10 @@ Keep this table current as servers and apps join the realm.
   revocation, the admin client's literal secret, the iOS wildcard redirect, full-scope clients, the test client's
   direct grants, users in the realm file). They are adoption-audit **fix now** item 1; CI runs the check once they
   are fixed.
+- **Where Keel's block above does not hold yet:** there is no `realm/cloak-users-0.json`, `.env.example`,
+  `lib/export-realm.sh`, `runbooks/`, or `setup` / `ready` services; test users are in the realm file; the admin
+  console binds every interface with `admin` / `admin` (fix now 1–3, roadmap R5). Export realm changes by hand from
+  the admin console until `export-realm.sh` lands.
 - **Identity only:** Keycloak never sees message content. `sub` is the stable user key everywhere downstream; never
   key off email or username. Changing the realm name, client ids, the redirect scheme or the audience mapper is a
   contract change for the app and server.

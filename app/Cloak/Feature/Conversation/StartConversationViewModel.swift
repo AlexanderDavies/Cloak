@@ -7,10 +7,10 @@ import Foundation
 /// - `.lookingUp` → resolution in progress
 /// - `.ready(ResolvedRecipient)` → resolved; view navigates to the chat thread
 /// - `.notFound` → no user with that handle exists
-/// - `.failed(String)` → unexpected error; message surfaced to the user (guide §11)
+/// - `.failed(String)` → unexpected error; message surfaced to the user (keel-ios:api-and-errors)
 ///
-/// Guide §3: `@Observable` view model — all behaviour here; the view is a dumb pass-through.
-/// Guide §4: `@MainActor` for Swift 6 strict concurrency; `tokenProvider` is `@Sendable`.
+/// keel-ios:screens-and-design-system: `@Observable` view model — all behaviour here; the view is a dumb pass-through.
+/// keel-ios:concurrency: `@MainActor` for Swift 6 strict concurrency; `tokenProvider` is `@Sendable`.
 @MainActor @Observable
 final class StartConversationViewModel {
     enum State: Equatable {
@@ -35,7 +35,7 @@ final class StartConversationViewModel {
     /// Resolves `handle` to a `ResolvedRecipient`.
     ///
     /// Sets `.lookingUp` immediately, then either `.ready`, `.notFound`, or `.failed`.
-    /// Surfaced-error discipline (guide §11): every error path updates `state`; none are swallowed.
+    /// Surfaced-error discipline (keel-ios:api-and-errors): every error path updates `state`; none are swallowed.
     func resolve() async {
         state = .lookingUp
         do {

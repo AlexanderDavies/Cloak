@@ -22,17 +22,24 @@ fallback, push notifications and receipts.
 
 Status: ⬜ not started · 🟨 spec in progress · 🟦 building · ✅ archived
 
-## Restructures (from the adoption audit)
+## Restructures and hardening (from the adoption audit)
 
-Each moves a component onto Keel's shape without changing behaviour; see the audit in `product.md`.
+Each row is its own change; the finding behind it is in the audit in `product.md`. Restructures (R) move a component
+onto Keel's shape without changing behaviour; hardening (H) changes behaviour and starts with a design.
 
-| # | Restructure | Status |
-|---|-------------|--------|
-| R1 | app: layered SwiftPM packages with the layering check (ADR 0005) | ⬜ |
-| R2 | db: owner, app and monitor roles in `initdb/`; Postgres 18 (done during the adoption) | ✅ |
-| R3 | obs: Keel's Collector in front of otel-lgtm, receivers, SLOs, burn-rate alerts and runbooks | ⬜ |
-| R4 | queue: topics as code and schemas in `queue/schemas/` with a compatibility check | ⬜ |
-| R5 | iam: runbooks and production settings | ⬜ |
+| # | Change | Status |
+|---|--------|--------|
+| R1 | app: layered SwiftPM packages with the layering check (ADR 0005), composition root, String Catalog, UI tests, contract fixtures | ⬜ |
+| R2 | db: owner, app and monitor roles in `initdb/`; Postgres 18 (done during the adoption, ADR 0006) | ✅ |
+| R3 | obs: Keel's Collector in front of otel-lgtm, receivers, SLOs, burn-rate alerts, runbooks; server resource attributes and semantic-convention metrics | ⬜ |
+| R4 | queue: topics as code and schemas in `queue/schemas/` with a `history-check` in CI; retention, per-topic DLQs, compatibility level | ⬜ |
+| R5 | iam: runbooks, production settings, the `cloak-api` scope and roles | ⬜ |
+| R6 | server: entry class `CloakApplication` | ⬜ |
+| H1 | server, queue: awaited send with an outbox, idempotent consumers, dead-lettering (with Feature 4) | ⬜ |
+| H2 | server: start without Keycloak and answer 503 while it is unreachable | ⬜ |
+| H3 | db, server: uuidv7 device keys, optimistic locking on `device`, message retention (with Feature 4) | ⬜ |
+| H4 | iam, app: Keel's redirect URI and web origins (contract change) | ⬜ |
+| H5 | app: logout wipe; minimum app version (`X-App-Version`, 426) | ⬜ |
 
 ## Later / TBC
 

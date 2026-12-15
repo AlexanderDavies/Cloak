@@ -1,5 +1,7 @@
 package com.cloak.server.adapter.input.rest.users;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import com.cloak.server.support.IntegrationTestBase;
 import com.cloak.server.support.Tokens;
 import org.junit.jupiter.api.Tag;
@@ -75,12 +77,15 @@ class UserLookupIntegrationTest extends IntegrationTestBase {
   void nonExistentHandle_returns404() {
     String aliceToken = Tokens.accessToken(issuerUri(), "alice");
 
-    lookup(aliceToken, "nonexistent@example.com")
-        .expectStatus()
-        .isEqualTo(HttpStatus.NOT_FOUND)
-        .expectBody()
-        .jsonPath("$.errors[0].code")
-        .isEqualTo("NOT_FOUND");
+    String body =
+        lookup(aliceToken, "nonexistent@example.com")
+            .expectStatus()
+            .isEqualTo(HttpStatus.NOT_FOUND)
+            .expectBody(String.class)
+            .returnResult()
+            .getResponseBody();
+
+    assertThat(body).contains("\"code\":\"NOT_FOUND\"").doesNotContain("nonexistent");
   }
 
   @Test

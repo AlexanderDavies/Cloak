@@ -8,7 +8,7 @@ struct EncryptedPayload: Sendable {
     let type: SignalMessageType
 }
 
-/// Encrypts and decrypts Signal messages for a single local device (architecture guide §7).
+/// Encrypts and decrypts Signal messages for a single local device (app/CLAUDE.md encryption boundary).
 ///
 /// The first outbound message to a new peer is a `PreKeySignalMessage` (type == `.preKey`);
 /// subsequent messages use the normal Double-Ratchet path (type == `.normal`). Recipients branch

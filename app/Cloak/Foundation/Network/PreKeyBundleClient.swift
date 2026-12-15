@@ -30,7 +30,7 @@ struct RemotePreKeyBundle: Codable, Equatable, Sendable {
     let kyberPreKey: KyberPreKey
 }
 
-/// Fetch boundary (guide §8). Mockable; the real HTTP runner is the platform edge.
+/// Fetch boundary (keel-ios:api-and-errors). Mockable; the real HTTP runner is the platform edge.
 protocol PreKeyBundleClient: Sendable {
     func fetchBundle(sub: String, accessToken: String) async throws -> RemotePreKeyBundle
 }
