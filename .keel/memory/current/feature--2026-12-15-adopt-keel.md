@@ -1,6 +1,6 @@
 # Current state
 
-- **Updated:** 2026-12-15T20:24
+- **Updated:** 2026-12-15T20:25
 - **Phase:** adopt
-- **Current step:** queue and iam adopted
-- **Next step:** adopt app
+- **Current step:** app adopted
+- **Next step:** record existing wiring

@@ -4,6 +4,7 @@
   "app_name": "cloak",
   "base_pkg": "com.cloak.server",
   "components": {
+    "app": "keel-ios@keel",
     "db": "keel-postgres@keel",
     "iam": "keel-keycloak@keel",
     "obs": "keel-otel@keel",
@@ -14,6 +15,7 @@
   "keel_ref": "stable",
   "keel_repo": "AlexanderDavies/keel",
   "ports": {
+    "app": {},
     "db": {
       "postgres": 5432
     },
@@ -36,6 +38,21 @@
     }
   },
   "stacks": {
+    "app": {
+      "adopted": true,
+      "block_files": [
+        "scripts/check-layers"
+      ],
+      "bundle_id": "com.cloak.app",
+      "calls": {
+        "spring-boot": "keel-ios:wire-server"
+      },
+      "kind": "ios",
+      "role": "app",
+      "wires": {
+        "keycloak": "keel-ios:wire-keycloak"
+      }
+    },
     "db": {
       "adopted": true,
       "database": "cloak",
