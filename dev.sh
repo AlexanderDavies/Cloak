@@ -8,6 +8,8 @@ COMPONENTS=(
   db
   server
   obs
+  queue
+  iam
 # keel:end components
 )
 

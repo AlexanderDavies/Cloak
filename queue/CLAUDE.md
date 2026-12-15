@@ -1,67 +1,56 @@
-# CLAUDE.md — Cloak Queue (Kafka)
+# Events (Kafka)
 
-Kafka is Cloak's asynchronous delivery backbone: it carries encrypted message payloads for **reliable async delivery and fan-out to offline and multi-device recipients**. It runs as a single-node Kafka (KRaft) container alongside a **Confluent Schema Registry** for local development. Like every server-side component, the queue is **untrusted with message content** — only ciphertext flows through it, and topic names, keys, and headers must never reveal message contents (see root `Cloak/CLAUDE.md` for the E2EE/privacy invariants).
+<!-- keel:begin kafka -->
+The project's Kafka: a single-node broker (KRaft) and Confluent Schema Registry, run locally in Docker for development
+only. This folder owns every topic and every message contract; servers wire to it and generate their classes from
+`schemas/`. Root `CLAUDE.md` owns invariants, workflow and principles. How a Spring Boot server produces and consumes
+lives in `keel-spring-boot:events-and-messaging`.
 
-## What lives in this folder
+## What lives here
 
 | Path | Purpose |
 |------|---------|
-| `docker-compose.yml` | Local single-node Kafka (KRaft) + Confluent Schema Registry containers |
-| `create-topics.sh` | **Single source of truth for topic definitions.** Idempotent; creates topics via the running broker |
-| `README.md` | How to run Kafka locally |
-| `CLAUDE.md` | This guide |
+| `docker-compose.yml` | `broker` (pinned Apache Kafka image, no topic auto-creation), `registry` (pinned, `BACKWARD_TRANSITIVE`), the one-shot `setup` and `ready`, which `../dev.sh up` waits on |
+| `topics.sh` | **Every topic, as code**: one `topic` line each (partitions, retention, cleanup, key, value schema); project-owned |
+| `schemas/` | **One Avro schema per topic value**, the single copy of each contract; subject `<topic>-value` |
+| `lib/topics-lib.sh` | Keel-owned (`keel upgrade` replaces it): `check`, `list`, `apply`, `register`, `history-check` |
+| `runbooks/` | Consumer lag and dead letters, linked by the `obs` alerts; replaying from `<topic>.dlq` |
+| `README.md` | Ports (loopback only), adding a topic and a schema, resetting local data, what production needs |
 
-## Topics
+## Guardrails
 
-Naming convention: `cloak.<domain>.<event>`. Defined in `create-topics.sh`.
+1. Topics come only from `topics.sh`; `auto.create.topics.enable` stays false and Keel never deletes a topic.
+2. Names `cloak.<domain>.<event>`, lower kebab-case, no `_`; each topic has `<topic>.dlq` unless `--no-dlq`.
+3. One schema per topic value in `schemas/`; producers never register; `BACKWARD_TRANSITIVE` everywhere.
+4. Add fields with defaults; never rename or retype; a breaking change is a new topic plus a migration.
+5. No personal data in keys or headers; schemas mark personal fields; the shortest retention that serves.
+6. Host ports bind 127.0.0.1 only; plaintext and unauthenticated, so development only. Images stay pinned.
 
-| Topic | Key | Purpose |
-|-------|-----|---------|
-| `cloak.messages.outbound` | recipient `sub` (userId) | Primary delivery stream — encrypted payloads fanned out to a recipient's offline/multi-device endpoints |
-| `cloak.messages.receipts` | recipient `sub` | Delivery/read receipts flowing back toward senders |
-| `cloak.messages.dlq` | original key | Dead-letter for payloads that exhausted delivery retries |
+## Rules: loaded as skills
 
-### Keying & ordering
+| Need | Skill |
+|------|-------|
+| Topics, names, keys, partitions, retention, schemas and their evolution | `keel-kafka:topics-and-schemas` |
+| Producers, consumers, delivery, retries, dead letters, ordering, tracing, tests | `keel-kafka:producers-and-consumers` |
 
-- **Partition by recipient user (`sub`).** This is the chosen model: it makes fan-out to all of a user's devices natural and preserves **per-recipient ordering**. A consumer for a given user always reads that user's stream in order.
-- Multi-device fan-out is a downstream concern: one keyed record per recipient user; the consumer resolves and delivers to each active device/session.
-- Do **not** key by a value derived from plaintext.
+## Commands
 
-### Delivery semantics
+| Task | Command |
+|------|---------|
+| Run with the app (creates topics, registers schemas) | `../dev.sh up` |
+| Check `topics.sh` and `schemas/` | `sh lib/topics-lib.sh check cloak` |
+| List the declared topics | `sh lib/topics-lib.sh list` |
+| Re-apply topics and schemas | `docker compose up -d --wait` |
+<!-- keel:end kafka -->
 
-- **At-least-once.** Consumers must be **idempotent** (dedupe on message id) — duplicates are expected, lost messages are not.
-- Producers persist-then-publish (the server's commit helper, guide §5) so the DB row and the Kafka record never diverge.
-- Failed deliveries route to `cloak.messages.dlq` after the retry policy is exhausted; never silently drop.
+## Topics and consumers
 
-### Local defaults
+Keep this table current as topics and consumers are added.
 
-- Replication factor **1**, **12** partitions for message topics (1 for the DLQ). These are local-dev values; production replication/partitioning is set per environment, not here.
+| Topic | Producer | Consumers (group) | Key |
+|-------|----------|-------------------|-----|
+| | | | |
 
-## Serialization — Avro + Confluent Schema Registry
+## Project notes
 
-Kafka record **values are Avro**, with schemas managed by **Confluent Schema Registry** (local: `http://localhost:8085`). Record **keys are plain strings** (recipient `sub`).
-
-- **Schemas live in-repo** as `.avsc` files in the server module (`server/src/main/avro/`) and are **registered via the build/CI** — not left to producer auto-registration. This keeps schema evolution governed and makes a future registry swap (e.g. to Apicurio, which exposes a Confluent-compatible API) a low-effort cut-over, helped by our short topic retention.
-- **Keep registry usage behind the standard serdes** (`KafkaAvroSerializer` / `KafkaAvroDeserializer` + a single `schema.registry.url`); don't scatter registry-specific calls through the code.
-- The Avro `ciphertext` field is `bytes` the server treats as **opaque** — the schema governs the envelope shape, never the message content.
-
-## Privacy guardrails — non-negotiable
-
-1. **Ciphertext payloads only.** Record values are Avro envelopes whose `ciphertext` field is opaque bytes. Nothing plaintext in values, keys, headers, topic names, or schemas.
-2. **Minimise metadata; encrypt the rest.** Keys and headers leak a social graph and timing, so carry only what delivery requires (recipient `sub`, message id) — the absolute minimum. Any metadata not needed to deliver the message lives inside the encrypted payload, never in keys/headers (root principle 6). When in doubt, encrypt it or ask for clarification.
-3. **No plaintext logging.** Consumer/producer logs must never dump record values.
-4. **Retention.** Set the shortest retention that satisfies reliable delivery; most-restrictive wins when unsure.
-
-## Operating principles — apply on every cycle
-
-Same principles as the rest of Cloak (`server/CLAUDE.md` §0):
-
-1. **Ask, never assume.** Unclear topic name, key, partition count, ordering need, or retention → stop and ask via `AskUserQuestion`. Never invent a topic contract.
-2. **Validate every assumption.** Bring the broker up, create the topic, produce/consume a record before declaring done.
-3. **TDD.** Topic/consumer behaviour is driven by a failing server integration test against **real Kafka (Testcontainers)** — not mocked producers. Mirrors the "real transport in integration tests" rule.
-4. **DRY · KISS · SOLID.** `create-topics.sh` is the one place topics are defined; the simplest topology that satisfies delivery; no speculative topics or partitions.
-5. **Every change updates the README.** Any change to how the queue is run, configured, or what topics exist updates `queue/README.md` in the same change set.
-
-## Local run
-
-See `README.md`. In short: `../dev.sh up` (from repo root) starts Kafka and creates topics; or `docker compose up -d` here, then `./create-topics.sh`, for queue-only iteration.
+<!-- Project-owned: anything specific to this project's events (environments, retention decisions). -->

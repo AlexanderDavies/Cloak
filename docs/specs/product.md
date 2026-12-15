@@ -22,6 +22,8 @@ The authoritative list is root `CLAUDE.md` §1.
 | db | Postgres 18 | keel-postgres |
 | server | Spring Boot 4 / Java 25 | keel-spring-boot |
 | obs | OpenTelemetry (Collector + Grafana LGTM) | keel-otel |
+| queue | Kafka (broker + Schema Registry) | keel-kafka |
+| iam | Keycloak (identity) | keel-keycloak |
 <!-- keel:end component-map -->
 
 ## Capabilities

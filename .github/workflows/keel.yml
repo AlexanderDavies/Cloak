@@ -151,4 +151,24 @@ jobs:
         run: |
           docker compose -f obs/docker-compose.yml config -q
           for f in obs/dashboards/*.json; do python3 -m json.tool "$f" >/dev/null; done
+  queue:
+    # Adopted: Cloak's Kafka creates topics with create-topics.sh and keeps its Avro schemas in server/src/main/avro
+    # (Keel's topics-as-code and schema-history check are a roadmap row).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compose file and topic script are valid
+        run: |
+          docker compose -f queue/docker-compose.yml config -q
+          bash -n queue/create-topics.sh
+  iam:
+    # Adopted: lib/realm-check.py reports nine findings on realm/cloak-realm.json (adoption audit, fix now 1); its CI
+    # step is added with that fix.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compose file and realm are valid
+        run: |
+          docker compose -f iam/docker-compose.yml config -q
+          python3 -m json.tool iam/realm/cloak-realm.json >/dev/null
 # keel:end components

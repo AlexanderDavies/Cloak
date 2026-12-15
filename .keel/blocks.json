@@ -3,8 +3,14 @@
     ".claude/rules/db/postgres.md": [
       "postgres-rules"
     ],
+    ".claude/rules/iam/keycloak.md": [
+      "keycloak-rules"
+    ],
     ".claude/rules/obs/otel.md": [
       "otel-rules"
+    ],
+    ".claude/rules/queue/kafka.md": [
+      "kafka-rules"
     ],
     ".claude/rules/server/server.md": [
       "server-rules"
@@ -35,8 +41,17 @@
     "docs/specs/product.md": [
       "component-map"
     ],
+    "iam/CLAUDE.md": [
+      "keycloak"
+    ],
+    "iam/lib/realm-check.py": [
+      "keycloak-realm-check"
+    ],
     "obs/CLAUDE.md": [
       "otel"
+    ],
+    "queue/CLAUDE.md": [
+      "kafka"
     ],
     "server/CLAUDE.md": [
       "server"

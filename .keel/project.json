@@ -5,7 +5,9 @@
   "base_pkg": "com.cloak.server",
   "components": {
     "db": "keel-postgres@keel",
+    "iam": "keel-keycloak@keel",
     "obs": "keel-otel@keel",
+    "queue": "keel-kafka@keel",
     "server": "keel-spring-boot@keel"
   },
   "default_branch": "feature/2026-12-15-adopt-keel",
@@ -15,10 +17,19 @@
     "db": {
       "postgres": 5432
     },
+    "iam": {
+      "keycloak": 8081,
+      "keycloak_management": 9180
+    },
     "obs": {
       "grafana": 3000,
       "otlp_grpc": 4317,
       "otlp_http": 4318
+    },
+    "queue": {
+      "kafka": 9092,
+      "kafka_collector": 9094,
+      "schema_registry": 8085
     },
     "server": {
       "http": 8080
@@ -44,6 +55,18 @@
         "statement": "5s"
       }
     },
+    "iam": {
+      "adopted": true,
+      "block_files": [
+        "lib/realm-check.py",
+        "lib/export-realm.sh"
+      ],
+      "client_label": "sign-in via",
+      "image": "quay.io/keycloak/keycloak:26.0",
+      "kind": "keycloak",
+      "realm": "realm",
+      "role": "shared"
+    },
     "obs": {
       "adopted": true,
       "backend_image": "grafana/otel-lgtm:0.28.0",
@@ -56,6 +79,7 @@
         "keycloak": "alerts/keycloak.yaml"
       },
       "client_label": "telemetry to",
+      "collector_image": "otel/opentelemetry-collector-contrib:0.166.0",
       "kind": "otel",
       "receivers": {
         "kafka": "receivers/kafka_metrics.yaml",
@@ -63,6 +87,18 @@
         "postgres": "receivers/postgresql.yaml"
       },
       "role": "shared"
+    },
+    "queue": {
+      "adopted": true,
+      "block_files": [
+        "lib/topics-lib.sh"
+      ],
+      "client_label": "events via",
+      "image": "apache/kafka:3.8.0",
+      "kind": "kafka",
+      "registry_image": "confluentinc/cp-schema-registry:7.6.0",
+      "role": "shared",
+      "schemas": "schemas"
     },
     "server": {
       "adopted": true,
