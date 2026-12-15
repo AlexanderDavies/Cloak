@@ -2,6 +2,7 @@ package com.cloak.server.adapter.input.rest.users;
 
 import com.cloak.server.support.IntegrationTestBase;
 import com.cloak.server.support.Tokens;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.HttpHeaders;
@@ -36,6 +37,7 @@ class UserLookupIntegrationTest extends IntegrationTestBase {
   }
 
   @Test
+  @Tag("spec:user-lookup/exact-email-resolves")
   void lookupByExactEmail_returns200_withSubAndDeviceId() {
     String aliceToken = Tokens.accessToken(issuerUri(), "alice");
 
@@ -54,6 +56,7 @@ class UserLookupIntegrationTest extends IntegrationTestBase {
   }
 
   @Test
+  @Tag("spec:user-lookup/exact-username-resolves")
   void lookupByExactUsername_returns200_withCorrectSub() {
     String aliceToken = Tokens.accessToken(issuerUri(), "alice");
 
@@ -68,6 +71,7 @@ class UserLookupIntegrationTest extends IntegrationTestBase {
   }
 
   @Test
+  @Tag("spec:user-lookup/unknown-handle-is-not-found")
   void nonExistentHandle_returns404() {
     String aliceToken = Tokens.accessToken(issuerUri(), "alice");
 
@@ -80,6 +84,7 @@ class UserLookupIntegrationTest extends IntegrationTestBase {
   }
 
   @Test
+  @Tag("spec:user-lookup/prefix-does-not-match")
   void partialHandlePrefix_returns404_provingExactMatchOnly() {
     // "bob@" is a prefix of "bob@example.com" — exact=true must prevent any match.
     String aliceToken = Tokens.accessToken(issuerUri(), "alice");
@@ -93,6 +98,7 @@ class UserLookupIntegrationTest extends IntegrationTestBase {
   }
 
   @Test
+  @Tag("spec:user-lookup/unauthenticated-lookup-is-rejected")
   void unauthenticated_returns401() {
     client()
         .get()

@@ -9,6 +9,7 @@ import com.cloak.server.domain.message.MessageId;
 import com.cloak.server.port.output.message.MessageRepositoryPort;
 import com.cloak.server.support.IntegrationTestBase;
 import java.util.UUID;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -21,6 +22,7 @@ class MessageRepositoryAdapterIntegrationTest extends IntegrationTestBase {
   @Autowired MessageRepositoryPort repository;
 
   @Test
+  @Tag("spec:messaging/routing-fields-read-back")
   void persistsAndReadsBackRealRoutingFields() {
     var id = new MessageId(UUID.randomUUID().toString());
     var convo = ConversationId.canonical("alice-sub", "bob-sub");

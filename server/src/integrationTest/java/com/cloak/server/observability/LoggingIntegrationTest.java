@@ -7,6 +7,7 @@ import com.cloak.server.support.IntegrationTestBase;
 import com.cloak.server.support.Telemetry;
 import com.cloak.server.support.Tokens;
 import java.time.Duration;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.HttpHeaders;
@@ -25,6 +26,7 @@ class LoggingIntegrationTest extends IntegrationTestBase {
   @LocalServerPort int port;
 
   @Test
+  @Tag("spec:observability/request-log-carries-its-trace-id")
   void requestLog_isShippedToLoki_correlatedToItsTraceId() {
     String token = Tokens.accessToken(issuerUri(), "alice");
     EntityExchangeResult<byte[]> result =

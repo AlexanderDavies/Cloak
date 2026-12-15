@@ -8,6 +8,7 @@ import com.cloak.server.support.Telemetry;
 import com.cloak.server.support.Tokens;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.HttpHeaders;
@@ -24,6 +25,7 @@ class CorrelationIntegrationTest extends IntegrationTestBase {
   @LocalServerPort int port;
 
   @Test
+  @Tag("spec:observability/response-trace-id-is-the-trace-id")
   void envelopeTraceId_andHeader_equalTheOtelTraceId() {
     String token = Tokens.accessToken(issuerUri(), "alice");
     EntityExchangeResult<byte[]> result =

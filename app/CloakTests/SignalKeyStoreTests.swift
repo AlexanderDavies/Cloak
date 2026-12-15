@@ -271,7 +271,8 @@ import LibSignalClient
 
     // MARK: - DeviceKeyVault round-trip
 
-    @Test func vaultPersistedPrivateKeysSurviveAndRehydrate() throws {
+    @Test("spec:device-keys/private-keys-survive-a-relaunch")
+    func vaultPersistedPrivateKeysSurviveAndRehydrate() throws {
         let path = NSTemporaryDirectory() + "ks-\(UUID().uuidString).sqlite"
         let queue = try EncryptedDatabase.open(path: path, passphrase: "k")
         let keys = try SignalKeyGenerator.generate(oneTimeCount: 3)

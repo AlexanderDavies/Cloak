@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.cloak.server.support.IntegrationTestBase;
 import com.cloak.server.support.Tokens;
 import java.util.Base64;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -68,6 +69,7 @@ class DeviceKeyRegistryIntegrationTest extends IntegrationTestBase {
   }
 
   @Test
+  @Tag("spec:device-keys/bundle-is-published")
   void publishesBundle_persistsDeviceAndPrekeys() {
     String token = Tokens.accessToken(issuerUri(), "alice");
     String sub = Tokens.subject(token);
@@ -98,6 +100,7 @@ class DeviceKeyRegistryIntegrationTest extends IntegrationTestBase {
   }
 
   @Test
+  @Tag("spec:device-keys/republishing-does-not-duplicate-the-device")
   void rePublish_isIdempotent_noDuplicateDevice() {
     String token = Tokens.accessToken(issuerUri(), "bob");
     String sub = Tokens.subject(token);
@@ -118,6 +121,7 @@ class DeviceKeyRegistryIntegrationTest extends IntegrationTestBase {
   }
 
   @Test
+  @Tag("spec:device-keys/kyber-prekey-is-stored-with-the-bundle")
   void publishesBundle_persistsKyberPrekey() {
     String token = Tokens.accessToken(issuerUri(), "alice");
     String sub = Tokens.subject(token);
@@ -151,6 +155,7 @@ class DeviceKeyRegistryIntegrationTest extends IntegrationTestBase {
   }
 
   @Test
+  @Tag("spec:device-keys/republishing-replaces-the-kyber-prekey")
   void rePublish_replacesKyberPrekey_exactlyOneRow() {
     String token = Tokens.accessToken(issuerUri(), "bob");
     String sub = Tokens.subject(token);
@@ -177,6 +182,7 @@ class DeviceKeyRegistryIntegrationTest extends IntegrationTestBase {
   }
 
   @Test
+  @Tag("spec:device-keys/malformed-kyber-key-is-rejected")
   void malformedKyberKey_returns400() {
     String token = Tokens.accessToken(issuerUri(), "alice");
     // kyberPreKey publicKey is only 1 byte (wrong length — should be 1569)
@@ -201,6 +207,7 @@ class DeviceKeyRegistryIntegrationTest extends IntegrationTestBase {
   }
 
   @Test
+  @Tag("spec:device-keys/malformed-bundle-is-rejected")
   void malformedBundle_returns400() {
     String token = Tokens.accessToken(issuerUri(), "alice");
     client()
@@ -215,6 +222,7 @@ class DeviceKeyRegistryIntegrationTest extends IntegrationTestBase {
   }
 
   @Test
+  @Tag("spec:device-keys/unauthenticated-publish-is-rejected")
   void noToken_returns401() {
     client()
         .put()

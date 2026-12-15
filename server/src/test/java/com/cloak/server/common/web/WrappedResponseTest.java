@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.slf4j.MDC;
 import tools.jackson.databind.json.JsonMapper;
@@ -18,6 +19,7 @@ class WrappedResponseTest {
   }
 
   @Test
+  @Tag("spec:platform/success-carries-data-and-no-errors")
   void ok_setsData_nullErrors_traceIdFromMdc() {
     MDC.put("traceId", "trace-123");
 

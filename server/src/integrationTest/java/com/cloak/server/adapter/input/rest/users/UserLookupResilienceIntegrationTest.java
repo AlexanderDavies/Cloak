@@ -13,6 +13,7 @@ import com.github.tomakehurst.wiremock.client.WireMock;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -27,12 +28,13 @@ import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.utility.DockerImageName;
 
 /**
- * Real-transport coverage of the Keycloak Admin API failure paths (keel-spring-boot:resilience, keel-spring-boot:testing).
- * A {@code wiremock/wiremock} container stands in for the Admin API — the adapter's outbound calls
- * go over real HTTP through the {@code @Retry}/{@code @CircuitBreaker}-annotated client — while the
- * caller's bearer token is still validated by the real Keycloak container. It proves, on the wire,
- * that a 5xx maps to 503 {@code DEPENDENCY_UNAVAILABLE}, a definitive 4xx maps to 502 {@code
- * UPSTREAM_REJECTED}, and the upstream response body never leaks into the client response.
+ * Real-transport coverage of the Keycloak Admin API failure paths (keel-spring-boot:resilience,
+ * keel-spring-boot:testing). A {@code wiremock/wiremock} container stands in for the Admin API —
+ * the adapter's outbound calls go over real HTTP through the
+ * {@code @Retry}/{@code @CircuitBreaker}-annotated client — while the caller's bearer token is
+ * still validated by the real Keycloak container. It proves, on the wire, that a 5xx maps to 503
+ * {@code DEPENDENCY_UNAVAILABLE}, a definitive 4xx maps to 502 {@code UPSTREAM_REJECTED}, and the
+ * upstream response body never leaks into the client response.
  *
  * <p>The Admin API URIs are overridden via a highest-precedence property source ({@link
  * WireMockAdminInitializer}, {@code addFirst}) rather than {@code @DynamicPropertySource}: the base
@@ -104,6 +106,7 @@ class UserLookupResilienceIntegrationTest extends IntegrationTestBase {
   }
 
   @Test
+  @Tag("spec:user-lookup/keycloak-server-error-is-unavailable")
   void keycloakServerError_returns503_dependencyUnavailable_withoutLeakingBody() {
     wireMock.register(
         get(urlPathEqualTo("/admin/users"))
@@ -122,6 +125,7 @@ class UserLookupResilienceIntegrationTest extends IntegrationTestBase {
   }
 
   @Test
+  @Tag("spec:user-lookup/keycloak-client-error-is-rejected-upstream")
   void keycloakClientError_returns502_upstreamRejected_withoutLeakingBody() {
     wireMock.register(
         get(urlPathEqualTo("/admin/users"))

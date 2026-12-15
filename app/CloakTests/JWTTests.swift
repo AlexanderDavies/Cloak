@@ -11,12 +11,14 @@ import Foundation
             .replacingOccurrences(of: "=", with: "")
     }
 
-    @Test func subject_decodesSubClaim() {
+    @Test("spec:platform/subject-is-read-from-the-token")
+    func subject_decodesSubClaim() {
         let token = "header.\(segment(#"{"sub":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa","x":1}"#)).sig"
         #expect(JWT.subject(of: token) == "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
     }
 
-    @Test func subject_isNilForMalformedToken() {
+    @Test("spec:platform/malformed-token-has-no-subject")
+    func subject_isNilForMalformedToken() {
         #expect(JWT.subject(of: "not-a-jwt") == nil)
     }
 

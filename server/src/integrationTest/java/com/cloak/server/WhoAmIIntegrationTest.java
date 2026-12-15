@@ -2,6 +2,7 @@ package com.cloak.server;
 
 import com.cloak.server.support.IntegrationTestBase;
 import com.cloak.server.support.Tokens;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.HttpHeaders;
@@ -23,6 +24,7 @@ class WhoAmIIntegrationTest extends IntegrationTestBase {
   }
 
   @Test
+  @Tag("spec:platform/valid-token-identifies-the-caller")
   void validToken_returnsSubEnvelope() {
     String token = Tokens.accessToken(issuerUri(), "alice");
     client()
@@ -44,6 +46,7 @@ class WhoAmIIntegrationTest extends IntegrationTestBase {
   }
 
   @Test
+  @Tag("spec:platform/missing-token-is-unauthorized")
   void noToken_returns401Envelope() {
     client()
         .get()
@@ -63,6 +66,7 @@ class WhoAmIIntegrationTest extends IntegrationTestBase {
   }
 
   @Test
+  @Tag("spec:platform/unknown-path-returns-a-not-found-envelope")
   void authenticatedRequest_toUnknownPath_returns404Envelope() {
     String token = Tokens.accessToken(issuerUri(), "alice");
     client()

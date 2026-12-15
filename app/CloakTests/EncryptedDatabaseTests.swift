@@ -7,7 +7,8 @@ import GRDB
 
     // MARK: - EncryptedDatabase.open round-trip (proves SQLCipher wiring)
 
-    @Test func opensEncryptedDb_andRoundTrips() throws {
+    @Test("spec:device-keys/encrypted-store-round-trips")
+    func opensEncryptedDb_andRoundTrips() throws {
         let path = NSTemporaryDirectory() + "cloak-test-\(UUID().uuidString).sqlite"
         defer { try? FileManager.default.removeItem(atPath: path) }
         let queue = try EncryptedDatabase.open(path: path, passphrase: "test-passphrase")

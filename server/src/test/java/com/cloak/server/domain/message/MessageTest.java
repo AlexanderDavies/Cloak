@@ -2,10 +2,12 @@ package com.cloak.server.domain.message;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 class MessageTest {
   @Test
+  @Tag("spec:messaging/ciphertext-never-prints-its-bytes")
   void ciphertextToString_neverLeaksBytes() {
     var c = new Ciphertext(new byte[] {1, 2, 3, 4});
     assertThat(c.toString()).isEqualTo("Ciphertext[4 bytes]").doesNotContain("1, 2");

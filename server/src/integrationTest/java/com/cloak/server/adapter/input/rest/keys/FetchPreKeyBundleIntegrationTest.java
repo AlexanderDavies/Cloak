@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -137,6 +138,7 @@ class FetchPreKeyBundleIntegrationTest extends IntegrationTestBase {
    * kyber_prekey row is unchanged (never consumed).
    */
   @Test
+  @Tag("spec:device-keys/fetch-consumes-exactly-one-one-time-prekey")
   void firstFetch_returns200_withAllFields_andConsumesExactlyOneOtp() {
     String aliceToken = Tokens.accessToken(issuerUri(), "alice");
     String aliceSub = Tokens.subject(aliceToken);
@@ -232,6 +234,7 @@ class FetchPreKeyBundleIntegrationTest extends IntegrationTestBase {
    * FOR UPDATE SKIP LOCKED} in the atomic OTP claim prevents both from claiming the same row.
    */
   @Test
+  @Tag("spec:device-keys/concurrent-fetches-never-share-a-prekey")
   void concurrentFetches_returnDistinctOtpKeyIds() throws ExecutionException, InterruptedException {
     String aliceToken = Tokens.accessToken(issuerUri(), "alice");
     String aliceSub = Tokens.subject(aliceToken);
@@ -259,6 +262,7 @@ class FetchPreKeyBundleIntegrationTest extends IntegrationTestBase {
    * — kyberPreKey and signedPreKey are still present (valid no-OTP X3DH).
    */
   @Test
+  @Tag("spec:device-keys/exhausted-device-returns-a-bundle-without-one")
   void exhaustedDevice_returns200_withoutOneTimePreKey() {
     String aliceToken = Tokens.accessToken(issuerUri(), "alice");
     String aliceSub = Tokens.subject(aliceToken);
@@ -285,6 +289,7 @@ class FetchPreKeyBundleIntegrationTest extends IntegrationTestBase {
 
   /** An unknown sub returns 404 with a NOT_FOUND error code. */
   @Test
+  @Tag("spec:device-keys/unknown-user-has-no-bundle")
   void unknownSub_returns404() {
     String bobToken = Tokens.accessToken(issuerUri(), "bob");
     fetch(bobToken, "totally-unknown-sub-that-has-no-device")

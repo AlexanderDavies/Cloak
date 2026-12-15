@@ -9,6 +9,7 @@ import io.micrometer.tracing.TraceContext;
 import io.micrometer.tracing.Tracer;
 import jakarta.servlet.FilterChain;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.slf4j.MDC;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -45,6 +46,7 @@ class CorrelationFilterTest {
   }
 
   @Test
+  @Tag("spec:observability/safe-inbound-id-is-honoured-without-a-span")
   void noSpan_inboundHeader_isHonoured_andEchoedOnResponse() throws Exception {
     MockHttpServletRequest request = new MockHttpServletRequest();
     request.addHeader("X-Trace-Id", "inbound-trace");
@@ -85,6 +87,7 @@ class CorrelationFilterTest {
   }
 
   @Test
+  @Tag("spec:observability/unsafe-inbound-id-is-replaced")
   void noSpan_inboundHeaderWithIllegalChars_isRejected_andUuidGenerated() throws Exception {
     MockHttpServletRequest request = new MockHttpServletRequest();
     request.addHeader("X-Trace-Id", "bad value!");

@@ -91,7 +91,8 @@ import LibSignalClient
     ///    Bob decrypts it, which establishes his inbound session.
     /// 2. Bob's reply uses the normal Double-Ratchet path (type == `.normal`).
     ///    Alice decrypts it to confirm the full round-trip.
-    @Test func roundTripPreKeyThenNormal() throws {
+    @Test("spec:messaging/prekey-then-normal-message-round-trip")
+    func roundTripPreKeyThenNormal() throws {
         let aliceRegId = UInt32.random(in: 1...0x3FFF)
         let (aliceStore, aliceAddress) = try freshStore(sub: "alice", regId: aliceRegId)
         let bob = try makeBob()

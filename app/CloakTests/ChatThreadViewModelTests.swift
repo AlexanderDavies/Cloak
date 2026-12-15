@@ -152,7 +152,8 @@ import LibSignalClient
 
     /// Two concurrent first-sends must establish the session only once (one bundle fetch), not race
     /// into two fetches + two X3DH runs (which would burn an extra one-time prekey).
-    @Test func concurrentFirstSends_fetchBundleOnce() async throws {
+    @Test("spec:messaging/concurrent-first-sends-fetch-once")
+    func concurrentFirstSends_fetchBundleOnce() async throws {
         let alice = try makeParticipant(sub: "alice")
         let bob = try makeParticipant(sub: "bob")
         let transport = FakeMessageTransport()
@@ -171,7 +172,8 @@ import LibSignalClient
 
     /// A new view model over a store that already holds a session (e.g. a re-entered thread) must
     /// reuse it — no bundle fetch, no re-run of X3DH.
-    @Test func send_reusesExistingStoreSession_withoutFetching() async throws {
+    @Test("spec:messaging/existing-session-is-reused")
+    func send_reusesExistingStoreSession_withoutFetching() async throws {
         let alice = try makeParticipant(sub: "alice")
         let bob = try makeParticipant(sub: "bob")
 
@@ -230,7 +232,8 @@ import LibSignalClient
     }
 
     /// A decrypt failure (garbage ciphertext) surfaces on self.error and does not crash.
-    @Test func decryptFailure_setsError_doesNotCrash() async throws {
+    @Test("spec:messaging/decrypt-failure-surfaces-an-error")
+    func decryptFailure_setsError_doesNotCrash() async throws {
         let alice = try makeParticipant(sub: "alice")
         let bob = try makeParticipant(sub: "bob")
         let transport = FakeMessageTransport()

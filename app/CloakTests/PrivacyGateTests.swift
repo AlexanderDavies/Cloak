@@ -16,7 +16,8 @@ import LibSignalClient
 
     // MARK: - Field-name assertions (Slice 1)
 
-    @Test func uploadedBundleContainsOnlyPublicFields() throws {
+    @Test("spec:device-keys/upload-holds-only-public-fields")
+    func uploadedBundleContainsOnlyPublicFields() throws {
         let keys = try SignalKeyGenerator.generate(oneTimeCount: 2)
         let data = try JSONEncoder().encode(PublicKeyBundle(from: keys, deviceId: 1))
         let json = String(bytes: data, encoding: .utf8) ?? ""
@@ -35,7 +36,8 @@ import LibSignalClient
     /// sequences appear in the serialised bundle. This catches the case where a private key's
     /// *value* leaks even if the field name looks innocuous (e.g. a field named "key" that
     /// accidentally carries the private bytes).
-    @Test func privateKeyBytesAreAbsentFromUploadJSON() throws {
+    @Test("spec:device-keys/private-key-bytes-are-absent-from-the-upload")
+    func privateKeyBytesAreAbsentFromUploadJSON() throws {
         let keys = try SignalKeyGenerator.generate(oneTimeCount: 3)
         let data = try JSONEncoder().encode(PublicKeyBundle(from: keys, deviceId: 1))
         let json = String(bytes: data, encoding: .utf8) ?? ""
@@ -140,7 +142,8 @@ import LibSignalClient
     ///
     /// Mirrors the Slice 1 upload-body assertions above. Establishes a real PQXDH session
     /// (Alice → Bob) using temp `SignalKeyStore`s, as the C6/C8 tests do.
-    @Test func encryptedEnvelope_ciphertextNotPlaintext() throws {
+    @Test("spec:messaging/envelope-carries-ciphertext-not-plaintext")
+    func encryptedEnvelope_ciphertextNotPlaintext() throws {
         let alice = try makeParticipant(sub: "alice")
         let bob = try makeParticipant(sub: "bob")
         let bobBundle = try makeBundle(for: bob)

@@ -57,4 +57,30 @@ The authoritative list is root `CLAUDE.md` §1.
 | `user-lookup` | Finding a user by exact email or username |
 | `messaging` | Sending, routing, delivering and decrypting messages between two users |
 | `message-history` | The server backlog and the app's local encrypted history |
-| `onboarding` | The branded sign-in and registration, key setup and the conversation list a new user lands on |
+| `onboarding` | The branded sign-in and registration, and the key setup screen that registers the device |
+
+## Adoption audit (2026-12-15)
+
+Cloak was built before Keel and adopted on 2026-12-15. Each component was checked against its stack's skills.
+**Fix now** items are contained and change no behaviour; each is its own no-behaviour-change PR. **Roadmap** items
+are restructures, tracked in `roadmap.md`.
+
+### Fix now
+
+| # | Component | Finding | Skill |
+|---|-----------|---------|-------|
+| 1 | iam | `realm-check.py` reports 9 findings: brute-force protection off, refresh tokens not revoked on use, `cloak-server-admin`'s secret is a literal, a `*` redirect URI on `cloak-ios`, three clients with full scope, the test client's direct grants and test users in the realm file. Harden the realm, move the test client and users to a test-only import, then run the check in CI. | `keel-keycloak:realm` |
+| 2 | db | Flyway runs without `lock_timeout`; add `SET lock_timeout = '5s'` as Flyway's init SQL (server and CI). | `keel-postgres:migrations` |
+| 3 | app | No `PrivacyInfo.xcprivacy` in the app target. | `keel-ios:tooling-and-release` |
+| 4 | server | No `Dockerfile`; add Keel's layered, non-root image. | `keel-spring-boot:tooling-and-release` |
+
+### Roadmap
+
+| Component | Finding | Skill |
+|-----------|---------|-------|
+| app | One XcodeGen target with `Feature/` and `Foundation/` folders, not the layered SwiftPM package graph with `check-layers` (ADR 0005); libsignal stays behind one Foundation package (ADR 0004). | `keel-ios:architecture` |
+| db | One `cloak` role; Keel separates owner (Flyway), app (DML only) and monitor roles in `initdb/`, and runs Postgres 18 (Cloak: 16). | `keel-postgres:schema-and-data` |
+| obs | `otel-lgtm` alone: no Keel Collector in front, no receivers for Postgres, Kafka and Keycloak, no SLOs, burn-rate alerts or runbooks. | `keel-otel:telemetry`, `keel-otel:dashboards-and-alerts` |
+| queue | Topics from `create-topics.sh` and Avro schemas in `server/src/main/avro/`; Keel keeps topics as code (`topics.sh`) and schemas in `queue/schemas/` with a compatibility check in CI. | `keel-kafka:topics-and-schemas` |
+| iam | No runbooks; production settings (external database, HTTPS, secrets) not described. | `keel-keycloak:realm` |
+| server | Consumers are not yet idempotent on message id (Slice 4 delivers effectively once); entry class `ServerApplication` rather than Keel's `<Name>Application`. | `keel-spring-boot:events-and-messaging` |

@@ -10,6 +10,7 @@ import com.cloak.server.usecase.RouteMessageCommand;
 import com.cloak.server.usecase.RouteMessageUseCase;
 import java.time.Duration;
 import java.util.UUID;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -23,6 +24,7 @@ class MetricsIntegrationTest extends IntegrationTestBase {
   @Autowired RouteMessageUseCase routeMessage;
 
   @Test
+  @Tag("spec:observability/routed-messages-are-counted")
   void routedCounter_isExportedToPrometheusOverOtlp() {
     routeMessage.route(
         new RouteMessageCommand(

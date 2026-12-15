@@ -32,7 +32,8 @@ import Foundation
         func hasIdentity() -> Bool { identityPresent }
     }
 
-    @Test func firstRun_generatesPersistsPublishesMarks() async throws {
+    @Test("spec:device-keys/first-run-generates-and-publishes-keys")
+    func firstRun_generatesPersistsPublishesMarks() async throws {
         let pub = MockPublisher(); let vault = MockVault(); let state = MemoryState()
         let svc = DeviceRegistrationService(
             publisher: pub, vault: vault, state: state, oneTimeCount: 5)
@@ -42,7 +43,8 @@ import Foundation
         #expect(await pub.publishCount == 1)
     }
 
-    @Test func relaunch_skipsWhenAlreadyRegistered() async throws {
+    @Test("spec:device-keys/registered-device-does-not-register-again")
+    func relaunch_skipsWhenAlreadyRegistered() async throws {
         let pub = MockPublisher(); let vault = MockVault(); let state = MemoryState()
         state.registered = true
         let svc = DeviceRegistrationService(
@@ -52,7 +54,8 @@ import Foundation
         #expect(await pub.publishCount == 0)
     }
 
-    @Test func failedPublish_persistsKeys_butStaysUnregistered_andThrows() async {
+    @Test("spec:device-keys/failed-publish-keeps-the-keys-for-a-retry")
+    func failedPublish_persistsKeys_butStaysUnregistered_andThrows() async {
         let pub = MockPublisher(); await pub.setFail(true)
         let vault = MockVault(); let state = MemoryState()
         let svc = DeviceRegistrationService(

@@ -32,7 +32,8 @@ import Testing
             conversationId: Self.bobConversation, ciphertext: ciphertext, cursor: cursor)
     }
 
-    @Test func decryptsPersistsAndAdvancesCursor() async throws {
+    @Test("spec:message-history/backlog-is-decrypted-persisted-and-the-cursor-advanced")
+    func decryptsPersistsAndAdvancesCursor() async throws {
         let harness = try makeHarness()
         let content = try MessageContent(sentAt: Date(timeIntervalSince1970: 5), text: "hello").serialized()
         let backlogMessage = BacklogMessage(
@@ -55,7 +56,8 @@ import Testing
     /// message key is already consumed, so decrypting again always throws (`duplicatedMessage`) —
     /// which, before the pre-decrypt dedupe, stopped `consume` and left the cursor pinned forever,
     /// killing the backlog from the very first live-delivered message onward.
-    @Test func skipsAlreadyStoredMessageWithoutDecryptingAndStillAdvances() async throws {
+    @Test("spec:message-history/stored-message-is-not-decrypted-again")
+    func skipsAlreadyStoredMessageWithoutDecryptingAndStillAdvances() async throws {
         let harness = try makeHarness()
         try harness.repository.save(StoredMessage(
             messageId: "live-1", conversationId: Self.bobConversation, peerSub: "bob",
@@ -121,7 +123,8 @@ import Testing
     /// first attempt, and a message encrypted to a since-replaced identity has no key at all. Holding
     /// the cursor on it would wedge every later message behind it forever, so it is skipped and
     /// counted. The `bad` message sits mid-page so "skip and keep going" is distinguishable from "stop".
-    @Test func skipsAnUndecryptableMessageAndKeepsGoing() async throws {
+    @Test("spec:message-history/undecryptable-message-is-skipped")
+    func skipsAnUndecryptableMessageAndKeepsGoing() async throws {
         let harness = try makeHarness()
         let content = try MessageContent(sentAt: Date(timeIntervalSince1970: 5), text: "hello").serialized()
         let badCiphertext = Data("bad-ct".utf8)
@@ -232,7 +235,8 @@ import Testing
 
     /// A local write failure is transient, unlike a decrypt failure, so it must stop without
     /// advancing — the next sync retries it rather than skipping a message the device could store.
-    @Test func stopsAndDoesNotAdvanceWhenPersistingFails() async throws {
+    @Test("spec:message-history/persist-failure-stops-sync")
+    func stopsAndDoesNotAdvanceWhenPersistingFails() async throws {
         let harness = try makeHarness()
         let content = try MessageContent(sentAt: Date(timeIntervalSince1970: 5), text: "hello").serialized()
         let message = backlogMessage(id: "m1", ciphertext: Data("ct".utf8).base64EncodedString(), cursor: "cur-1")
@@ -302,99 +306,5 @@ import Testing
         let outcome = await sync.sync()
 
         #expect(outcome == .unreachable)
-    }
-}
-
-// MARK: - Test helpers
-
-private final class FakeMessageHistoryClient: MessageHistoryClient, @unchecked Sendable {
-    private var pages: [BacklogPage]
-    private(set) var requestedCursors: [String?] = []
-
-    init(pages: [BacklogPage]) {
-        self.pages = pages
-    }
-
-    func fetchHistory(cursor: String?, limit: Int, accessToken: String) async throws -> BacklogPage {
-        requestedCursors.append(cursor)
-        guard !pages.isEmpty else { return BacklogPage(messages: [], hasMore: false) }
-        return pages.removeFirst()
-    }
-}
-
-private struct FailingMessageHistoryClient: MessageHistoryClient {
-    private struct Offline: Error {}
-
-    func fetchHistory(cursor: String?, limit: Int, accessToken: String) async throws -> BacklogPage {
-        throw Offline()
-    }
-}
-
-/// `contains` always fails, standing in for a database read fault during the dedupe check.
-private struct ContainsThrowingRepository: MessageRepository {
-    private struct ReadFailure: Error {}
-
-    func save(_ message: StoredMessage) throws {}
-    func contains(messageId: String) throws -> Bool { throw ReadFailure() }
-    func updateStatus(messageId: String, status: MessageStatus) throws {}
-    func loadThread(conversationId: String) throws -> [StoredMessage] { [] }
-    func latestPerConversation() throws -> [StoredMessage] { [] }
-}
-
-/// `save` always fails, standing in for a local database write fault after a successful decrypt.
-private struct SaveThrowingRepository: MessageRepository {
-    private struct WriteFailure: Error {}
-
-    func save(_ message: StoredMessage) throws { throw WriteFailure() }
-    func contains(messageId: String) throws -> Bool { false }
-    func updateStatus(messageId: String, status: MessageStatus) throws {}
-    func loadThread(conversationId: String) throws -> [StoredMessage] { [] }
-    func latestPerConversation() throws -> [StoredMessage] { [] }
-}
-
-/// Stands in for the live path winning the race: by the time the backlog decrypts, the message has
-/// been stored by live delivery and its key is spent, so the decrypt throws.
-private struct LiveRaceCrypto: MessageCrypting {
-    let repository: MessageRepository
-    let conversationId: String
-
-    func encrypt(_ plaintext: Data, to recipientSub: String, deviceId: UInt32) throws -> EncryptedPayload {
-        EncryptedPayload(ciphertext: plaintext, type: .normal)
-    }
-
-    func decrypt(_ ciphertext: Data, type: SignalMessageType, from senderSub: String, deviceId: UInt32) throws
-        -> Data {
-        try repository.save(StoredMessage(
-            messageId: "m1", conversationId: conversationId, peerSub: senderSub, isMine: false,
-            sentAt: Date(timeIntervalSince1970: 5), body: "arrived live", status: .sent))
-        throw FakeCryptoError.decryptFailed
-    }
-}
-
-private enum FakeCryptoError: Error {
-    case decryptFailed
-}
-
-private final class FakeMessageCrypto: MessageCrypting, @unchecked Sendable {
-    private let decryptResult: Data
-    private let failingCiphertexts: Set<Data>
-    private let failsEveryDecrypt: Bool
-    private(set) var decryptCallCount = 0
-
-    init(decryptResult: Data, failingCiphertexts: Set<Data> = [], failsEveryDecrypt: Bool = false) {
-        self.decryptResult = decryptResult
-        self.failingCiphertexts = failingCiphertexts
-        self.failsEveryDecrypt = failsEveryDecrypt
-    }
-
-    func encrypt(_ plaintext: Data, to recipientSub: String, deviceId: UInt32) throws -> EncryptedPayload {
-        EncryptedPayload(ciphertext: plaintext, type: .normal)
-    }
-
-    func decrypt(_ ciphertext: Data, type: SignalMessageType, from senderSub: String, deviceId: UInt32) throws
-        -> Data {
-        decryptCallCount += 1
-        if failsEveryDecrypt || failingCiphertexts.contains(ciphertext) { throw FakeCryptoError.decryptFailed }
-        return decryptResult
     }
 }
