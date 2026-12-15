@@ -1,6 +1,6 @@
 # Current state
 
-- **Updated:** 2026-12-15T20:22
+- **Updated:** 2026-12-15T20:23
 - **Phase:** adopt
-- **Current step:** keel files added
-- **Next step:** adopt components
+- **Current step:** db adopted
+- **Next step:** adopt server

@@ -3,7 +3,35 @@
   "adopted": true,
   "app_name": "cloak",
   "base_pkg": "com.cloak.server",
+  "components": {
+    "db": "keel-postgres@keel"
+  },
   "default_branch": "feature/2026-12-15-adopt-keel",
   "keel_ref": "stable",
-  "keel_repo": "AlexanderDavies/keel"
+  "keel_repo": "AlexanderDavies/keel",
+  "ports": {
+    "db": {
+      "postgres": 5432
+    }
+  },
+  "stacks": {
+    "db": {
+      "adopted": true,
+      "database": "cloak",
+      "flyway_image": "flyway/flyway:10-alpine",
+      "image": "postgres:16-alpine",
+      "kind": "postgres",
+      "migrations": "migrations",
+      "roles": {
+        "app": "cloak",
+        "owner": "cloak"
+      },
+      "timeouts": {
+        "idle_in_transaction": "10s",
+        "lock": "2s",
+        "migration_lock": "5s",
+        "statement": "5s"
+      }
+    }
+  }
 }

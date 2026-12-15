@@ -1,5 +1,8 @@
 {
   "delivered": {
+    ".claude/rules/db/postgres.md": [
+      "postgres-rules"
+    ],
     ".gitattributes": [
       "memory"
     ],
@@ -15,6 +18,9 @@
       "contracts",
       "memory",
       "failure-modes"
+    ],
+    "db/CLAUDE.md": [
+      "postgres"
     ],
     "dev.sh": [
       "components",
