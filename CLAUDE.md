@@ -27,7 +27,7 @@ These sit above every other instruction. When a request would break one, say so 
 
 ## 2. Project notes
 
-- **Components:** `app/` (iOS, Swift 6 / SwiftUI, iOS 17), `server/` (Java 25, Spring Boot 4), `db/` (Postgres 16 +
+- **Components:** `app/` (iOS, Swift 6 / SwiftUI, iOS 17), `server/` (Java 25, Spring Boot 4), `db/` (Postgres 18 +
   Flyway), `queue/` (Kafka + Schema Registry), `iam/` (Keycloak, realm `cloak`, branded login theme), `obs/`
   (`grafana/otel-lgtm`). `./dev.sh up` starts the infrastructure; the server runs with `./gradlew bootRun`; the app
   from `app/Cloak.xcworkspace` after `xcodegen generate && pod install`.

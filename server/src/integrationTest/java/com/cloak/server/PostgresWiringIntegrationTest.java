@@ -1,0 +1,59 @@
+package com.cloak.server;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.cloak.server.support.IntegrationTestBase;
+import org.assertj.core.api.Assertions;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+/**
+ * The server connects as {@code cloak_app} (DML only, with the recorded timeouts) while Flyway runs
+ * as {@code cloak_owner}, who owns the schema (keel-spring-boot:wire-postgres).
+ */
+class PostgresWiringIntegrationTest extends IntegrationTestBase {
+
+  @Autowired JdbcTemplate jdbc;
+
+  @Test
+  void flywayRanAsOwner_andOwnsTheSchema() {
+    String historyOwner =
+        jdbc.queryForObject(
+            "select tableowner from pg_tables"
+                + " where schemaname = 'public' and tablename = 'flyway_schema_history'",
+            String.class);
+    String deviceOwner =
+        jdbc.queryForObject(
+            "select tableowner from pg_tables where schemaname = 'public' and tablename = 'device'",
+            String.class);
+
+    assertThat(historyOwner).isEqualTo("cloak_owner");
+    assertThat(deviceOwner).isEqualTo("cloak_owner");
+  }
+
+  @Test
+  void serverConnectsAsApp_withTheRecordedTimeouts() {
+    assertThat(jdbc.queryForObject("select current_user", String.class)).isEqualTo("cloak_app");
+    assertThat(jdbc.queryForObject("show statement_timeout", String.class)).isEqualTo("5s");
+    assertThat(jdbc.queryForObject("show lock_timeout", String.class)).isEqualTo("2s");
+    assertThat(jdbc.queryForObject("show idle_in_transaction_session_timeout", String.class))
+        .isEqualTo("10s");
+  }
+
+  @Test
+  void appRole_cannotCreateTables() {
+    assertThatThrownBy(() -> jdbc.execute("create table wiring_probe (id int)"))
+        .rootCause()
+        .hasMessageContaining("permission denied for schema public");
+  }
+
+  @Test
+  void appRole_cannotReadTheMigrationHistory() {
+    Assertions.assertThatThrownBy(
+            () -> jdbc.queryForObject("select count(*) from flyway_schema_history", Integer.class))
+        .rootCause()
+        .hasMessageContaining("permission denied for table flyway_schema_history");
+  }
+}

@@ -1,6 +1,6 @@
 # Current state
 
-- **Updated:** 2026-12-15T20:54
+- **Updated:** 2026-12-16T10:36
 - **Phase:** adopt
-- **Current step:** plans index
-- **Next step:** definition of done: review loop
+- **Current step:** db on Postgres 18 with owner, app and monitor roles
+- **Next step:** record product design approval; review loop
