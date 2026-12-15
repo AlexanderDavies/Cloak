@@ -3,6 +3,12 @@
     ".claude/rules/db/postgres.md": [
       "postgres-rules"
     ],
+    ".claude/rules/obs/otel.md": [
+      "otel-rules"
+    ],
+    ".claude/rules/server/server.md": [
+      "server-rules"
+    ],
     ".gitattributes": [
       "memory"
     ],
@@ -28,6 +34,12 @@
     ],
     "docs/specs/product.md": [
       "component-map"
+    ],
+    "obs/CLAUDE.md": [
+      "otel"
+    ],
+    "server/CLAUDE.md": [
+      "server"
     ]
   }
 }

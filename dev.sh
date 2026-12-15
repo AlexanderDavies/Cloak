@@ -6,6 +6,8 @@ ROOT="$(cd "$(dirname "$0")" && pwd)"
 COMPONENTS=(
 # keel:begin components
   db
+  server
+  obs
 # keel:end components
 )
 
