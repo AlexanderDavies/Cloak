@@ -1,6 +1,6 @@
 # Current state
 
-- **Updated:** 2026-12-15T20:23
+- **Updated:** 2026-12-15T20:24
 - **Phase:** adopt
-- **Current step:** server and obs adopted
-- **Next step:** adopt queue, iam, app
+- **Current step:** queue and iam adopted
+- **Next step:** adopt app
