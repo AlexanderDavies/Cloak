@@ -11,7 +11,7 @@ import org.springframework.web.client.RestClient;
  * Registers {@link KeycloakAdminProperties} and the {@link RestClient} the Keycloak Admin adapter
  * talks through. Retry and circuit-breaker behaviour are declarative ({@code @Retry} /
  * {@code @CircuitBreaker} on {@code KeycloakAdminClient}, configured under {@code resilience4j.*}
- * in application.yml, ARCHITECTURE_GUIDE §7.4) — this config only supplies the transport.
+ * in application.yml, keel-spring-boot:resilience) — this config only supplies the transport.
  */
 @Configuration
 @EnableConfigurationProperties(KeycloakAdminProperties.class)
@@ -21,7 +21,7 @@ public class KeycloakAdminConfig {
   RestClient keycloakAdminRestClient() {
     // Finite timeouts are what make a hung dependency retryable/breakable rather than a stuck
     // thread,
-    // and they are also the bound on total latency (ARCHITECTURE_GUIDE §7.4): with no TimeLimiter,
+    // and they are also the bound on total latency (keel-spring-boot:resilience): with no TimeLimiter,
     // the worst case per lookup is read-timeout (3s) × max-attempts (3) per call — a token grant
     // and
     // an exact-match search answer in well under a second, so 3s is generous — and the circuit

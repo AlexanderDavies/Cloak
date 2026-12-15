@@ -28,7 +28,7 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /**
  * Maps everything that reaches the dispatcher onto the standard {@link WrappedResponse} envelope
- * (ARCHITECTURE_GUIDE §9.3, item 1). Each exception gets an explicit HTTP status and a stable
+ * (keel-spring-boot:api-and-errors). Each exception gets an explicit HTTP status and a stable
  * SCREAMING_SNAKE code; messages are sanitised, stable text — never a stack trace, SQL, ciphertext,
  * or PII (root §0.6).
  *

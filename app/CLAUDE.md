@@ -71,4 +71,32 @@ Suffixes: …View, …ViewModel, …Route, …Router, …Repository, …Client, 
 
 ## Project notes
 
-<!-- Project-owned: anything specific to this app (screens, simulators for manual acceptance, SDK quirks). -->
+The iOS client does all encryption, decryption and (later) AI inference. **Adopted, not scaffolded:** today it is
+one XcodeGen target (`Cloak/`) with `CloakTests`, CocoaPods for libsignal and GRDB/SQLCipher (libsignal is not
+consumable through SwiftPM), and folders `Feature/` and `Foundation/` rather than Keel's SwiftPM package graph.
+Splitting into packages (and the layering check) is a roadmap row; until then keep the folder layering by hand:
+Feature never imports another Feature, and Foundation holds no business logic. Gate: `xcodegen generate && pod
+install`, `swiftlint lint --strict`, then `scripts/coverage.sh` (≥ 90 % on the app's own sources, views and
+platform-edge adapters excluded). The design system tokens are in `docs/DESIGN_SYSTEM.md`.
+
+**The encryption boundary** (`Foundation/Encryption`, wrapping libsignal):
+- Callers see `Data` in and ciphertext out; no libsignal type appears above the boundary. No custom crypto.
+- libsignal's identity, prekey, signed-prekey, Kyber-prekey and session stores are backed by GRDB + SQLCipher; the DB
+  passphrase is in the Keychain. Private keys never leave the device and are never uploaded.
+- **Decrypt once, persist immediately.** The Double Ratchet deletes a message key after decrypting, so a decrypted
+  message is persisted to the encrypted store at once and never re-decrypted. A failed decrypt is permanent: the
+  backlog skips it and tells the user how many were lost; only a local, retryable failure (a write, a dedupe read)
+  may stop the queue for a retry.
+- Plaintext never crosses the boundary outward: not to the transport, a log, a metric or a crash report. A type that
+  holds decrypted content never also holds a network or logging collaborator.
+- Display order comes from the sender's `sentAt` inside the encrypted payload, never a server timestamp.
+
+**Transport** (`MessageTransport` protocol; WebSocket today, long-poll fallback on the roadmap): moves opaque
+ciphertext only; features depend on the protocol, tests on a fake; errors surface as UI state (failed badge, error
+banner), never a silently dropped message. Envelopes match `docs/contracts/` fixtures.
+
+**On-device AI** (roadmap): behind a `LocalAssistant` protocol in its own Foundation module; prompts and responses
+never leave the device (no network, log or analytics); the model loads off the main actor within a memory budget.
+
+**Privacy in the UI:** views and errors never show another user's PII or a raw payload; logs use `%{private}` by
+default and carry identifiers and status only.

@@ -34,4 +34,8 @@ supersedes the old one; the old one is marked, not deleted.
 
 | ADR | Title | Status |
 |-----|-------|--------|
-| | | |
+| [0001](0001-signal-protocol-via-libsignal.md) | Signal Protocol (PQXDH + Double Ratchet) via libsignal | accepted |
+| [0002](0002-local-jwks-token-validation.md) | Local JWKS token validation, not introspection | accepted |
+| [0003](0003-avro-and-schema-registry.md) | Avro records with Confluent Schema Registry | accepted |
+| [0004](0004-ios-dependencies-through-cocoapods.md) | iOS: libsignal and GRDB/SQLCipher through CocoaPods | accepted |
+| [0005](0005-ios-architecture-from-keel-ios.md) | iOS architecture: Keel's keel-ios guide replaces Cloak's own | accepted |

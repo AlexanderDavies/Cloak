@@ -15,7 +15,7 @@ import org.springframework.web.client.RestClient;
 /**
  * The single resilience boundary for Keycloak Admin REST calls. Each method carries {@code @Retry}
  * and {@code @CircuitBreaker} for the {@code keycloak-admin} instance (configured under {@code
- * resilience4j.*} in application.yml, ARCHITECTURE_GUIDE §7.4); the aspects fire because callers
+ * resilience4j.*} in application.yml, keel-spring-boot:resilience); the aspects fire because callers
  * reach this bean through its Spring proxy. This type performs raw HTTP only — no token caching or
  * email-then-username orchestration (that is {@link KeycloakUserDirectoryAdapter}'s job) — and lets
  * transport failures propagate for the adapter to translate into a safe 503.

@@ -4,7 +4,7 @@ import java.util.List;
 import org.slf4j.MDC;
 
 /**
- * Standard REST response envelope (ARCHITECTURE_GUIDE §9.2). Every REST response — success or
+ * Standard REST response envelope (keel-spring-boot:api-and-errors). Every REST response — success or
  * failure — is a {@code WrappedResponse} with the same three fields:
  *
  * <ul>

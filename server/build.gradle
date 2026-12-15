@@ -94,7 +94,7 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
     implementation 'org.springframework.boot:spring-boot-starter-oauth2-resource-server'
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
-    // Observability (ARCHITECTURE_GUIDE §10): export metrics, traces, and logs over OTLP to the
+    // Observability (keel-spring-boot:observability): export metrics, traces, and logs over OTLP to the
     // local grafana/otel-lgtm stack (the OTel Collector seam). Micrometer + OTel versions are
     // managed by the Spring Boot BOM; only the unmanaged third-party artifacts are pinned.
     implementation 'io.micrometer:micrometer-registry-otlp'                          // metrics → OTLP
@@ -133,7 +133,7 @@ dependencies {
     implementation 'org.flywaydb:flyway-database-postgresql'
     runtimeOnly 'org.postgresql:postgresql'
 
-    // Outbound HTTP resilience (ARCHITECTURE_GUIDE §7.4): declarative @Retry / @CircuitBreaker on
+    // Outbound HTTP resilience (keel-spring-boot:resilience): declarative @Retry / @CircuitBreaker on
     // calls to dependencies (Keycloak Admin API), configured under resilience4j.* in application.yml.
     // The spring-boot3 starter's autoconfiguration and its spring6 AOP aspects load and fire on
     // Spring Boot 4 / Spring 7 (verified empirically before adopting); it also pulls in the retry,
@@ -156,7 +156,7 @@ dependencies {
     // WireMock's Java client (shaded standalone jar → no classpath clash with Boot) drives a
     // wiremock/wiremock Docker container run as a plain Testcontainers GenericContainer, so the
     // Keycloak Admin API error paths (5xx/4xx → 503/502) are exercised over real HTTP transport
-    // rather than a mocked socket (server CLAUDE.md / ARCHITECTURE_GUIDE §12.4).
+    // rather than a mocked socket (keel-spring-boot:testing).
     integrationTestImplementation 'org.wiremock:wiremock-standalone:3.13.1'
 }
 
@@ -217,7 +217,7 @@ tasks.register('integrationTest', Test) {
     classpath = sourceSets.integrationTest.runtimeClasspath
     useJUnitPlatform()
     shouldRunAfter tasks.named('test')
-    jvmArgs '-Djdk.tracePinnedThreads=full'   // ARCHITECTURE_GUIDE §12.7
+    jvmArgs '-Djdk.tracePinnedThreads=full'   // keel-spring-boot:testing
 }
 
 tasks.named('check') {

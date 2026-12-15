@@ -30,7 +30,7 @@ import org.springframework.web.client.RestClient;
 /**
  * Proves the {@code @Retry}/{@code @CircuitBreaker} annotations on {@link KeycloakAdminClient}
  * actually fire through a Spring proxy on Boot 4 and that the {@code keycloak-admin} instance's
- * exception routing and aspect order are correct (ARCHITECTURE_GUIDE §7.4): 5xx and 429 are
+ * exception routing and aspect order are correct (keel-spring-boot:resilience): 5xx and 429 are
  * retried, other 4xx are not; a recorded failure trips the breaker while a 4xx does not; and with
  * the CircuitBreaker aspect placed outside Retry, a whole retry sequence records as ONE failure.
  * Each test runs a minimal isolated context (only the two resilience4j autoconfigurations + a

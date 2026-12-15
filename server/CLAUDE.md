@@ -47,4 +47,26 @@ Java 25 is required; Docker is required once a component adds Testcontainers.
 
 ## Project notes
 
-<!-- Project-owned: anything specific to this server (bounded contexts, downstreams, environments). -->
+The server is the WebSocket hub, the device-key registry, the message router and the backlog API. It is **untrusted
+with message content** (root invariants 1 and 3): it routes, fans out and stores ciphertext only.
+
+**Domain map.** Aggregates: `Message` (ciphertext + routing fields), `Device` and its `DeviceKeyBundle`
+(identity key, signed, one-time and Kyber prekeys). Value objects: `ConversationId` (SHA-256 of the two sorted `sub`s),
+`MessageCursor` (keyset cursor). Use cases: `RouteMessageUseCase`, `RegisterDeviceKeysUseCase`,
+`FetchPreKeyBundleUseCase`, `LookupUserUseCase`, `FetchMessageHistoryUseCase`. Downstreams: Postgres, Kafka
+(`cloak.messages.outbound`), Keycloak (JWKS for tokens; the Admin API for user lookup, with `@Retry` +
+`@CircuitBreaker`).
+
+**Privacy guardrails, on top of the stack skills:**
+- Ciphertext is an opaque value object; no type has a plaintext field or a `decrypt()`; its `toString()` never prints
+  bytes. Mappers, events and Kafka records carry ciphertext and identifiers only, never content.
+- Errors and logs carry codes and ids, never request payloads; a failed message body is never echoed back. User
+  lookup and key fetch never put the handle or `sub` in an error body.
+- Telemetry: `messageId`, `conversationId`, device ids, `traceId`, status; never body, ciphertext, tokens or PII;
+  `sub` never as a metric label.
+- No profile may point message routing or AI at a hosted external service; there is no hosted-LLM code path to mock.
+- Integration tests assert ciphertext is stored and forwarded byte-for-byte unchanged and that no plaintext appears in
+  any log, column or event (`TelemetryPrivacyIntegrationTest`, `MessagePersistenceIntegrationTest`).
+
+**Adopted, not scaffolded:** the entry class is `ServerApplication`, there is no `/v1/ping` and no `Dockerfile` yet;
+the adoption audit in `docs/specs/product.md` lists the gaps against Keel's skeleton.

@@ -1,18 +1,30 @@
 # Cloak Roadmap
 
-<!-- TEMPLATE: Written in the first brainstorm; updated as each change lands. -->
-
-**Shape:** a walking skeleton (every component wired end-to-end, quality gates on, nothing real yet), then
-ordered features. Each feature gets its own change folder in `docs/specs/changes/`, planned against the
-merged code it builds on.
+**Shape:** a walking skeleton (every component wired end-to-end, quality gates on, an opaque payload), then thin
+vertical slices, each one capability end-to-end, contract-first then test-first on both sides. Each feature has its
+own change folder in `docs/specs/changes/`, planned against the merged code it builds on. The MVP is core 1:1
+messaging: sign-in, 1:1 E2EE text, history, offline delivery and multi-device fan-out, with WebSocket plus a long-poll
+fallback, push notifications and receipts.
 
 | Feature | Goal | Acceptance (summary) | Change folder | Status |
 |-------|------|----------------------|---------------|--------|
-| 0 | Walking skeleton | <one line> | `changes/YYYY-MM-DD-walking-skeleton` | ⬜ |
-| 1 | <goal> | <one line> | | ⬜ |
+| 0 | Walking skeleton | Two signed-in users exchange an opaque payload through Keycloak → server → Postgres → Kafka → WebSocket | `changes/archive/2026-06-10-walking-skeleton` | ✅ |
+| 0.5 | Observability foundation | Metrics, traces and logs over OTLP to otel-lgtm; `traceId` is the OTel trace id; no content in any signal | `changes/archive/2026-06-11-observability-foundation` | ✅ |
+| 1 | Onboarding and device keys | A new user registers on the branded page and their device publishes its public bundle | `changes/archive/2026-06-20-slice-1-onboarding-keys` | ✅ |
+| 2 | First real encrypted message (PQXDH) | Two users exchange a genuinely end-to-end encrypted message; the server sees only ciphertext | `changes/archive/2026-06-27-slice-2-x3dh` | ✅ |
+| 3 | Double Ratchet conversation and history | Ratcheted back-and-forth; history restored offline on relaunch; missed messages caught up | `changes/archive/2026-07-29-slice-3-double-ratchet-history` | ✅ |
+| 4 | Offline delivery | Messages to an offline recipient are delivered in order on reconnect, effectively once | | ⬜ |
+| 5 | Multi-device and self-sync | Sending fans out to every device of both users | | ⬜ |
+| 6 | Long-poll fallback | With WebSocket blocked, messaging still works without drops or duplicates | | ⬜ |
+| 7 | Push notifications (APNs) | A backgrounded device is woken, fetches and decrypts; no plaintext in the push | | ⬜ |
+| 8 | Delivery and read receipts | The sender sees delivered, then read | | ⬜ |
+| 9 | Prekey replenishment and key rotation | One-time prekeys (EC and Kyber) never run out; signed prekeys rotate; a revoked device receives nothing | | ⬜ |
 
 Status: ⬜ not started · 🟨 spec in progress · 🟦 building · ✅ archived
 
 ## Later / TBC
 
-- <idea not yet scheduled>
+- Group chat
+- On-device AI assistance (Gemma 3N or equivalent)
+- Media attachments (encrypted images and files)
+- Android and web clients
