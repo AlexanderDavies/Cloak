@@ -4,8 +4,8 @@ import OSLog
 /// What one backlog pull achieved, so the caller can tell the user when history is not up to date.
 ///
 /// Deliberately carries no message id, `sub`, or error text from the failure: a sync outcome is
-/// shown in the UI, and nothing that identifies a peer or a message may travel there (root
-/// CLAUDE.md principle 6 / app/CLAUDE.md Project notes).
+/// shown in the UI, and nothing that identifies a peer or a message may travel there
+/// (app/CLAUDE.md Project notes, "Privacy in the UI").
 enum BacklogSyncOutcome: Equatable, Sendable {
     /// Every available message was consumed (or there was nothing to consume).
     case completed

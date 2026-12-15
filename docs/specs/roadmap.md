@@ -29,10 +29,10 @@ onto Keel's shape without changing behaviour; hardening (H) changes behaviour an
 
 | # | Change | Status |
 |---|--------|--------|
-| R1 | app: layered SwiftPM packages with the layering check (ADR 0005), composition root, String Catalog, UI tests, contract fixtures | ⬜ |
+| R1 | app: layered SwiftPM packages with the layering check (ADR 0005), composition root, String Catalog and accessibility, UI tests, contract fixtures, test simulator, logging | ⬜ |
 | R2 | db: owner, app and monitor roles in `initdb/`; Postgres 18 (done during the adoption, ADR 0006) | ✅ |
 | R3 | obs: Keel's Collector in front of otel-lgtm, receivers, SLOs, burn-rate alerts, runbooks; server resource attributes and semantic-convention metrics | ⬜ |
-| R4 | queue: topics as code and schemas in `queue/schemas/` with a `history-check` in CI; retention, per-topic DLQs, compatibility level | ⬜ |
+| R4 | queue: topics as code and schemas in `queue/schemas/` with a `history-check` in CI; retention, per-topic DLQs, compatibility level; producers stop registering schemas and creating topics | ⬜ |
 | R5 | iam: runbooks, production settings, the `cloak-api` scope and roles | ⬜ |
 | R6 | server: entry class `CloakApplication` | ⬜ |
 | H1 | server, queue: awaited send with an outbox, idempotent consumers, dead-lettering (with Feature 4) | ⬜ |
@@ -40,6 +40,7 @@ onto Keel's shape without changing behaviour; hardening (H) changes behaviour an
 | H3 | db, server: uuidv7 device keys, optimistic locking on `device`, message retention (with Feature 4) | ⬜ |
 | H4 | iam, app: Keel's redirect URI and web origins (contract change) | ⬜ |
 | H5 | app: logout wipe; minimum app version (`X-App-Version`, 426) | ⬜ |
+| H6 | iam, app: password policy, email verification (with a local mail catcher), OTP / WebAuthn | ⬜ |
 
 ## Later / TBC
 

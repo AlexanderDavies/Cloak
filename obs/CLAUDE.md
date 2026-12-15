@@ -59,6 +59,7 @@ Keep this table current as services, SLOs and dashboards are added.
   for Postgres, Kafka and Keycloak, burn-rate alerts and runbooks are a roadmap row; until then `keel wiring record`
   reports `missing file obs/collector.yaml`, which is expected.
 - **Where Keel's block above does not hold yet:** there is no `collector.yaml`, `grafana/alerting/`, receivers or
-  runbooks (R3); ports 4317, 4318 and 3000 bind every interface and Grafana gives anonymous users Admin (fix now 4).
+  runbooks (R3), so `ports.queue.kafka_collector` and the `receivers` and `client_alerts` facts in `.keel/project.json`
+  name nothing yet; ports 4317, 4318 and 3000 bind every interface and Grafana gives anonymous users Admin (fix now 4).
 - **Privacy:** no ciphertext, message bodies, tokens or PII in any signal; `sub` may be a trace or log attribute but
   never a metric label. `TelemetryPrivacyIntegrationTest` checks all three signals.
