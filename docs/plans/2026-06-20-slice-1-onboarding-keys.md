@@ -1,5 +1,61 @@
 # Slice 1 — Account Onboarding + Device Key Registration — Implementation Plan
 
+> **Converted at Keel adoption (2026-12-15).** This plan was written and executed before Cloak used Keel; its
+> tasks below are unchanged. The header, pins and scenario coverage were added so the change is traceable.
+
+**Goal:** A user self-registers/logs in via a Cloak-branded Keycloak, the iOS app generates a real libsignal device-key bundle, publishes the **public** bundle to a new server registry, and persists private keys encrypted on-device — no sessions or messages yet (Slice 2).
+
+**Architecture:** Contract-first, then TDD both sides. Server is hexagonal (`adapter → usecase → port → adapter/output`), mirroring the Phase 0 message path. iOS adds libsignal + GRDB/SQLCipher via CocoaPods, a `Foundation/Encryption` crypto layer implementing libsignal's key stores, and a real onboarding flow. Keycloak gets a custom login theme.
+
+**Tech Stack:** Java 25 / Spring Boot 4 (server), PostgreSQL + Flyway, Keycloak 26 (FreeMarker theme), Swift 6 / SwiftUI + `LibSignalClient` + `GRDB.swift/SQLCipher` (CocoaPods), XcodeGen, Swift Testing.
+
+**Spec:** `docs/specs/changes/2026-06-20-slice-1-onboarding-keys/design.md` (+ its deltas in `specs/`)
+
+**Change:** `docs/specs/changes/2026-06-20-slice-1-onboarding-keys/`
+
+## Pinned inputs
+
+| Input | Version | Commit |
+|-------|---------|--------|
+| `docs/specs/changes/2026-06-20-slice-1-onboarding-keys/design.md` | 1.2 | `d0bb183428de` |
+| `docs/specs/changes/2026-06-20-slice-1-onboarding-keys/specs/device-keys/spec.md` | — | `d0bb183428de` |
+| `docs/specs/capabilities/device-keys/spec.md` | — | `new` |
+| `docs/specs/changes/2026-06-20-slice-1-onboarding-keys/specs/onboarding/spec.md` | — | `d0bb183428de` |
+| `docs/specs/capabilities/onboarding/spec.md` | — | `new` |
+| `docs/contracts/slice1-device-key-bundle.md` | — | `d0bb183428de` |
+
+## Scenario coverage
+
+| Capability / Scenario | Task | Test | Tag |
+|-----------------------|------|------|-----|
+| `device-keys` / Bundle is published | pre-Keel | `DeviceKeyRegistryIntegrationTest.publishesBundle_persistsDeviceAndPrekeys` | `spec:device-keys/bundle-is-published` |
+| `device-keys` / Republishing does not duplicate the device | pre-Keel | `DeviceKeyRegistryIntegrationTest.rePublish_isIdempotent_noDuplicateDevice` | `spec:device-keys/republishing-does-not-duplicate-the-device` |
+| `device-keys` / Malformed bundle is rejected | pre-Keel | `DeviceKeyRegistryIntegrationTest.malformedBundle_returns400` | `spec:device-keys/malformed-bundle-is-rejected` |
+| `device-keys` / Unauthenticated publish is rejected | pre-Keel | `DeviceKeyRegistryIntegrationTest.noToken_returns401` | `spec:device-keys/unauthenticated-publish-is-rejected` |
+| `device-keys` / First run generates and publishes keys | pre-Keel | `DeviceRegistrationServiceTests.firstRun_generatesPersistsPublishesMarks` | `spec:device-keys/first-run-generates-and-publishes-keys` |
+| `device-keys` / Registered device does not register again | pre-Keel | `DeviceRegistrationServiceTests.relaunch_skipsWhenAlreadyRegistered` | `spec:device-keys/registered-device-does-not-register-again` |
+| `device-keys` / Failed publish keeps the keys for a retry | pre-Keel | `DeviceRegistrationServiceTests.failedPublish_persistsKeys_butStaysUnregistered_andThrows` | `spec:device-keys/failed-publish-keeps-the-keys-for-a-retry` |
+| `device-keys` / Generator makes 100 one-time prekeys | pre-Keel | `SignalKeyGeneratorTests.generates_identitySignedAnd100OneTimePreKeys` | `spec:device-keys/generator-makes-100-one-time-prekeys` |
+| `device-keys` / Upload holds only public fields | pre-Keel | `PrivacyGateTests.uploadedBundleContainsOnlyPublicFields` | `spec:device-keys/upload-holds-only-public-fields` |
+| `device-keys` / Private key bytes are absent from the upload | pre-Keel | `PrivacyGateTests.privateKeyBytesAreAbsentFromUploadJSON` | `spec:device-keys/private-key-bytes-are-absent-from-the-upload` |
+| `device-keys` / Encrypted store round-trips | pre-Keel | `EncryptedDatabaseTests.opensEncryptedDb_andRoundTrips` | `spec:device-keys/encrypted-store-round-trips` |
+| `device-keys` / Private keys survive a relaunch | pre-Keel | `SignalKeyStoreTests.vaultPersistedPrivateKeysSurviveAndRehydrate` | `spec:device-keys/private-keys-survive-a-relaunch` |
+| `onboarding` / Login page uses the Cloak theme | pre-Keel | `LoginThemeIntegrationTest.loginPage_usesCloakTheme` | `spec:onboarding/login-page-uses-the-cloak-theme` |
+| `onboarding` / Login page shows the logo | pre-Keel | `LoginThemeIntegrationTest.loginPage_rendersBrandLogo` | `spec:onboarding/login-page-shows-the-logo` |
+| `onboarding` / Setup reaches ready | pre-Keel | `SetupKeysViewModelTests.reachesReadyOnSuccess` | `spec:onboarding/setup-reaches-ready` |
+| `onboarding` / Failed setup shows failed | pre-Keel | `SetupKeysViewModelTests.reachesFailedOnPublishError` | `spec:onboarding/failed-setup-shows-failed` |
+| `onboarding` / Retry after failure reaches ready | pre-Keel | `SetupKeysViewModelTests.retryAfterFailureReachesReady` | `spec:onboarding/retry-after-failure-reaches-ready` |
+
+## Living-plan log
+
+| Date | Type | Note |
+|------|------|------|
+| 2026-12-15 | deviation | Converted at Keel adoption; the scenarios describe the behaviour that still holds, proved by today's tests. |
+
+---
+
+## Pre-Keel plan (as executed)
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** A user self-registers/logs in via a Cloak-branded Keycloak, the iOS app generates a real libsignal device-key bundle, publishes the **public** bundle to a new server registry, and persists private keys encrypted on-device — no sessions or messages yet (Slice 2).
