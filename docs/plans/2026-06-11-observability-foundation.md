@@ -1,5 +1,50 @@
 # Observability Foundation Implementation Plan
 
+> **Converted at Keel adoption (2026-12-15).** This plan was written and executed before Cloak used Keel; its
+> tasks below are unchanged. The header, pins and scenario coverage were added so the change is traceable.
+
+**Goal:** Emit the server's metrics, logs, and distributed traces app-level over OTLP to a local
+
+**Architecture:** Spring Boot 4 / Micrometer + Micrometer Tracing (OTel bridge) export OTLP to a
+
+**Tech Stack:** Spring Boot 4.0.6, Micrometer (`micrometer-registry-otlp`), Micrometer Tracing
+
+**Spec:** `docs/specs/changes/2026-06-11-observability-foundation/design.md` (+ its deltas in `specs/`)
+
+**Change:** `docs/specs/changes/2026-06-11-observability-foundation/`
+
+## Pinned inputs
+
+| Input | Version | Commit |
+|-------|---------|--------|
+| `docs/specs/changes/2026-06-11-observability-foundation/design.md` | 1.0 | `1e3e7467865e` |
+| `docs/specs/changes/2026-06-11-observability-foundation/specs/observability/spec.md` | — | `1e3e7467865e` |
+| `docs/specs/capabilities/observability/spec.md` | — | `new` |
+
+## Scenario coverage
+
+| Capability / Scenario | Task | Test | Tag |
+|-----------------------|------|------|-----|
+| `observability` / Response trace id is the trace id | pre-Keel | `CorrelationIntegrationTest.envelopeTraceId_andHeader_equalTheOtelTraceId` | `spec:observability/response-trace-id-is-the-trace-id` |
+| `observability` / Safe inbound id is honoured without a span | pre-Keel | `CorrelationFilterTest.noSpan_inboundHeader_isHonoured_andEchoedOnResponse` | `spec:observability/safe-inbound-id-is-honoured-without-a-span` |
+| `observability` / Unsafe inbound id is replaced | pre-Keel | `CorrelationFilterTest.noSpan_inboundHeaderWithIllegalChars_isRejected_andUuidGenerated` | `spec:observability/unsafe-inbound-id-is-replaced` |
+| `observability` / Routed messages are counted | pre-Keel | `MetricsIntegrationTest.routedCounter_isExportedToPrometheusOverOtlp` | `spec:observability/routed-messages-are-counted` |
+| `observability` / Request latency is a histogram | pre-Keel | `HttpLatencyHistogramIntegrationTest.httpServerTimer_exportsDistributionBuckets` | `spec:observability/request-latency-is-a-histogram` |
+| `observability` / Message round trip is one trace | pre-Keel | `TracingIntegrationTest.messageRoundTrip_producesConnectedTrace_withWsIngestAndKafkaSpans` | `spec:observability/message-round-trip-is-one-trace` |
+| `observability` / Request log carries its trace id | pre-Keel | `LoggingIntegrationTest.requestLog_isShippedToLoki_correlatedToItsTraceId` | `spec:observability/request-log-carries-its-trace-id` |
+| `observability` / Error log with an exception ships | pre-Keel | `LoggingExceptionIntegrationTest.errorLogWithThrowable_shipsToLoki_withoutThrowing` | `spec:observability/error-log-with-an-exception-ships` |
+| `observability` / No ciphertext or subject leaks | pre-Keel | `TelemetryPrivacyIntegrationTest.noCiphertextOrSub_leaksIntoMetricsTracesOrLogs` | `spec:observability/no-ciphertext-or-subject-leaks` |
+
+## Living-plan log
+
+| Date | Type | Note |
+|------|------|------|
+| 2026-12-15 | deviation | Converted at Keel adoption; the scenarios describe the behaviour that still holds, proved by today's tests. |
+
+---
+
+## Pre-Keel plan (as executed)
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Emit the server's metrics, logs, and distributed traces app-level over OTLP to a local
