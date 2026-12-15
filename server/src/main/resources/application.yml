@@ -69,7 +69,7 @@ spring:
 # Observability (keel-spring-boot:observability): app-level metrics, traces, and logs exported over OTLP to
 # the local grafana/otel-lgtm stack (the OTel Collector seam). Endpoints are overridable per
 # environment via OTLP_HTTP_URL; in production they re-point at a standalone Collector with no code
-# change. Logs OTLP export is added in Task 6.
+# change.
 logging:
   structured:
     format:

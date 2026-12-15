@@ -78,8 +78,9 @@ Splitting into packages (and the layering check) is a roadmap row; until then ke
 Feature never imports another Feature, and Foundation holds no business logic. Gate: `xcodegen generate && pod
 install`, `swiftlint lint --strict`, then `scripts/coverage.sh` (≥ 90 % on the app's own sources, views and
 platform-edge adapters excluded). The design system tokens are in `docs/DESIGN_SYSTEM.md`. Where Keel's block
-above does not hold yet: there is no `scripts/check-layers` or package graph (R1), and Keel's skeleton commands that
-name them do not apply; `scripts/coverage.sh` is the coverage gate.
+above does not hold yet: it describes the target shape R1 builds. There is no package graph or `scripts/check-layers`,
+no `Cloak-Tests` simulator (`.test-simulator`), no UI-test target, and `scripts/coverage.sh` does not run SwiftLint
+(run `swiftlint lint --strict` first); commands that name them do not apply yet.
 
 **The encryption boundary** (`Foundation/Encryption`, wrapping libsignal):
 - Callers see `Data` in and ciphertext out; no libsignal type appears above the boundary. No custom crypto.
