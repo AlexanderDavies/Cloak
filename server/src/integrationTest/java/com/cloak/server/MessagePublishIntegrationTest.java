@@ -18,6 +18,7 @@ import java.util.Map;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.common.serialization.StringDeserializer;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -26,6 +27,7 @@ class MessagePublishIntegrationTest extends IntegrationTestBase {
   @Autowired MessagePublisherPort publisher;
 
   @Test
+  @Tag("spec:messaging/published-record-is-keyed-by-recipient")
   void publishedMessage_isAvroEnvelope_keyedByRecipient() {
     byte[] cipher = {1, 2, 3};
     publisher.publish(

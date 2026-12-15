@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.slf4j.MDC;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -21,6 +22,7 @@ class ApiAccessDeniedHandlerTest {
   }
 
   @Test
+  @Tag("spec:platform/forbidden-request-gets-a-forbidden-envelope")
   void accessDenied_returns403_forbiddenEnvelope() throws Exception {
     MDC.put("traceId", "trace-xyz");
     MockHttpServletResponse response = new MockHttpServletResponse();

@@ -8,6 +8,7 @@ import com.cloak.server.domain.message.Message;
 import com.cloak.server.domain.message.MessageId;
 import com.cloak.server.port.output.message.MessageRepositoryPort;
 import com.cloak.server.support.IntegrationTestBase;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -16,6 +17,7 @@ class MessagePersistenceIntegrationTest extends IntegrationTestBase {
   @Autowired MessageRepositoryPort repository;
 
   @Test
+  @Tag("spec:messaging/stored-ciphertext-reloads-unchanged")
   void savedMessage_reloadsCiphertextUnchanged() {
     byte[] cipher = {4, 8, 15, 16, 23, 42};
     var id = new MessageId("22222222-2222-2222-2222-222222222222");

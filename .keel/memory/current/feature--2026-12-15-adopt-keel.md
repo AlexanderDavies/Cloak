@@ -1,6 +1,6 @@
 # Current state
 
-- **Updated:** 2026-12-15T20:31
+- **Updated:** 2026-12-15T20:54
 - **Phase:** adopt
-- **Current step:** product design and guidance moved
-- **Next step:** convert past designs into archived changes
+- **Current step:** history archived, tests tagged, audit written
+- **Next step:** definition of done, gate, PR

@@ -7,7 +7,8 @@ import Foundation
     private typealias MockVault = DeviceRegistrationServiceTests.MockVault
     private typealias MockPublisher = DeviceRegistrationServiceTests.MockPublisher
 
-    @Test func reachesReadyOnSuccess() async {
+    @Test("spec:onboarding/setup-reaches-ready")
+    func reachesReadyOnSuccess() async {
         let svc = DeviceRegistrationService(
             publisher: MockPublisher(), vault: MockVault(), state: MemoryState(), oneTimeCount: 3)
         let model = SetupKeysViewModel(registration: svc, accessToken: "t")
@@ -15,7 +16,8 @@ import Foundation
         #expect(model.phase == .ready)
     }
 
-    @Test func reachesFailedOnPublishError() async {
+    @Test("spec:onboarding/failed-setup-shows-failed")
+    func reachesFailedOnPublishError() async {
         let pub = MockPublisher()
         await pub.setFail(true)
         let svc = DeviceRegistrationService(
@@ -25,7 +27,8 @@ import Foundation
         #expect(model.phase == .failed)
     }
 
-    @Test func retryAfterFailureReachesReady() async {
+    @Test("spec:onboarding/retry-after-failure-reaches-ready")
+    func retryAfterFailureReachesReady() async {
         // Same state object so a successful retry marks it registered; flip the publisher to succeed.
         let pub = MockPublisher()
         await pub.setFail(true)

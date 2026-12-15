@@ -12,6 +12,7 @@ import java.time.Duration;
 import java.util.Base64;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.web.socket.TextMessage;
@@ -31,6 +32,7 @@ class TracingIntegrationTest extends IntegrationTestBase {
   @LocalServerPort int port;
 
   @Test
+  @Tag("spec:observability/message-round-trip-is-one-trace")
   void messageRoundTrip_producesConnectedTrace_withWsIngestAndKafkaSpans() throws Exception {
     CompletableFuture<String> received = new CompletableFuture<>();
     String bobToken = Tokens.accessToken(issuerUri(), "bob");

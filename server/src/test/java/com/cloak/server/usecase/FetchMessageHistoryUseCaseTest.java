@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.cloak.server.domain.message.MessageCursor;
 import com.cloak.server.port.output.message.MessageHistoryQueryPort;
 import java.util.List;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -52,6 +53,7 @@ class FetchMessageHistoryUseCaseTest {
   }
 
   @Test
+  @Tag("spec:message-history/page-size-is-capped")
   void overMaxLimit_isCappedAt200() {
     assertThat(cappedLimitFor(5000)).isEqualTo(200);
   }

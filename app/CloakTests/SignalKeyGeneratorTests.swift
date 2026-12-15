@@ -4,7 +4,8 @@ import LibSignalClient
 @testable import Cloak
 
 @Suite struct SignalKeyGeneratorTests {
-    @Test func generates_identitySignedAnd100OneTimePreKeys() throws {
+    @Test("spec:device-keys/generator-makes-100-one-time-prekeys")
+    func generates_identitySignedAnd100OneTimePreKeys() throws {
         let keys = try SignalKeyGenerator.generate(oneTimeCount: 100)
         #expect(keys.oneTimePreKeys.count == 100)
         #expect(Set(keys.oneTimePreKeys.map(\.id)).count == 100) // unique ids
@@ -27,7 +28,8 @@ import LibSignalClient
         #expect(keys.kyberPreKeyId != 0)
     }
 
-    @Test func kyberPreKey_signatureVerifies() throws {
+    @Test("spec:device-keys/generated-kyber-prekey-is-signed")
+    func kyberPreKey_signatureVerifies() throws {
         let keys = try SignalKeyGenerator.generate(oneTimeCount: 1)
         let identityPub = keys.identityKeyPair.identityKey.publicKey
         // kyberPreKeySignature must be a valid identity-key signature over the serialized kyber pubkey.

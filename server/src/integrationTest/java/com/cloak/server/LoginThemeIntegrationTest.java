@@ -13,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Base64;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -23,6 +24,7 @@ class LoginThemeIntegrationTest extends IntegrationTestBase {
   private static final Logger log = LoggerFactory.getLogger(LoginThemeIntegrationTest.class);
 
   @Test
+  @Tag("spec:onboarding/login-page-uses-the-cloak-theme")
   void loginPage_usesCloakTheme() throws Exception {
     String body = fetchLoginPage();
     // Our theme injects cloak.css via theme.properties styles= — only present when the cloak theme
@@ -33,6 +35,7 @@ class LoginThemeIntegrationTest extends IntegrationTestBase {
   }
 
   @Test
+  @Tag("spec:onboarding/login-page-shows-the-logo")
   void loginPage_rendersBrandLogo() throws Exception {
     String body = fetchLoginPage();
     // The brand wordmark must appear in the rendered DOM, not just be referenced by CSS that

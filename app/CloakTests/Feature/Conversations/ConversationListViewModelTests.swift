@@ -25,7 +25,8 @@ import Testing
         #expect(model.conversations.first?.peerSub == "bob")
     }
 
-    @Test func loadOrdersConversationsNewestConversationFirst() throws {
+    @Test("spec:message-history/conversations-are-newest-first")
+    func loadOrdersConversationsNewestConversationFirst() throws {
         let repo = try makeRepo()
         try repo.save(StoredMessage(
             messageId: "a1", conversationId: "cA", peerSub: "bob",
@@ -40,7 +41,8 @@ import Testing
         #expect(model.conversations.map(\.conversationId) == ["cB", "cA"])
     }
 
-    @Test func loadSurfacesRepositoryErrorInsteadOfEmptyingSilently() {
+    @Test("spec:message-history/read-failure-is-surfaced")
+    func loadSurfacesRepositoryErrorInsteadOfEmptyingSilently() {
         let model = ConversationListViewModel(repository: ThrowingRepository(), backlogSync: NoopSync())
 
         model.load()
@@ -117,7 +119,8 @@ import Testing
 
     /// Skipped messages are gone for good, so the user must be told how many — the count is the only
     /// detail that may travel to the screen.
-    @Test func refreshTellsTheUserHowManyMessagesWereSkipped() async throws {
+    @Test("spec:message-history/user-is-told-how-many-were-skipped")
+    func refreshTellsTheUserHowManyMessagesWereSkipped() async throws {
         let repo = try makeRepo()
         let model = ConversationListViewModel(
             repository: repo, backlogSync: OutcomeSync(outcome: .skippedUndecryptable(count: 3)))

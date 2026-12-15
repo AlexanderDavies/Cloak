@@ -13,6 +13,7 @@ import java.time.Duration;
 import java.util.Base64;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -35,6 +36,7 @@ class RoundTripIntegrationTest extends IntegrationTestBase {
   @Autowired MessageRepositoryPort repository;
 
   @Test
+  @Tag("spec:messaging/recipient-s-open-session-receives-the-message")
   void aliceToBob_deliveredOverWebSocket_envelopeFieldsCorrect() throws Exception {
     // Bob connects and completes the future when a frame arrives.
     CompletableFuture<String> received = new CompletableFuture<>();
@@ -100,6 +102,7 @@ class RoundTripIntegrationTest extends IntegrationTestBase {
   }
 
   @Test
+  @Tag("spec:messaging/mismatched-conversation-id-is-dropped")
   void mismatchedConversationId_frameIsDropped_noDeliveryAndNoPersistence() throws Exception {
     CompletableFuture<String> received = new CompletableFuture<>();
     String bobToken = Tokens.accessToken(issuerUri(), "bob");
@@ -160,6 +163,7 @@ class RoundTripIntegrationTest extends IntegrationTestBase {
    * decode of the whole backlog page, wedging that device's history sync.
    */
   @Test
+  @Tag("spec:messaging/unsupported-message-type-is-dropped")
   void unsupportedMessageType_frameIsDropped_noDeliveryAndNoPersistence() throws Exception {
     CompletableFuture<String> received = new CompletableFuture<>();
     String bobToken = Tokens.accessToken(issuerUri(), "bob");

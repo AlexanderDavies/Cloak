@@ -12,6 +12,7 @@ import com.cloak.server.support.Tokens;
 import java.net.URI;
 import java.time.Duration;
 import java.util.Base64;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -27,6 +28,7 @@ class WebSocketIngestIntegrationTest extends IntegrationTestBase {
   @Autowired MessageRepositoryPort repository;
 
   @Test
+  @Tag("spec:messaging/authenticated-client-s-message-is-persisted")
   void authenticatedClient_sendsEnvelope_serverPersists() throws Exception {
     String token = Tokens.accessToken(issuerUri(), "alice");
     WebSocketHttpHeaders headers = new WebSocketHttpHeaders();
@@ -57,6 +59,7 @@ class WebSocketIngestIntegrationTest extends IntegrationTestBase {
   }
 
   @Test
+  @Tag("spec:messaging/unauthenticated-client-is-rejected")
   void unauthenticatedClient_isRejected() {
     // No bearer header: the resource-server filter chain must reject the HTTP upgrade, so the
     // handshake future completes exceptionally.

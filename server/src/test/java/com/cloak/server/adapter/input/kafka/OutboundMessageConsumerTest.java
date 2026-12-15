@@ -13,6 +13,7 @@ import com.cloak.server.adapter.output.kafka.message.OutboundEnvelope;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.Set;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.web.socket.TextMessage;
@@ -59,6 +60,7 @@ class OutboundMessageConsumerTest {
   }
 
   @Test
+  @Tag("spec:messaging/closed-session-is-skipped")
   void closedSession_isSkipped() throws Exception {
     WebSocketSession session = mock(WebSocketSession.class);
     when(session.isOpen()).thenReturn(false);
@@ -70,6 +72,7 @@ class OutboundMessageConsumerTest {
   }
 
   @Test
+  @Tag("spec:messaging/failing-session-does-not-block-others")
   void failingSession_doesNotAbortDeliveryToOthers() throws Exception {
     WebSocketSession bad = mock(WebSocketSession.class);
     WebSocketSession good = mock(WebSocketSession.class);

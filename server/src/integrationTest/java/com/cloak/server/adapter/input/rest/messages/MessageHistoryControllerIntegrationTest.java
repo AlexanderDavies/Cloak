@@ -16,6 +16,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -145,6 +146,7 @@ class MessageHistoryControllerIntegrationTest extends IntegrationTestBase {
   }
 
   @Test
+  @Tag("spec:message-history/backlog-pages-in-order")
   void paginatesBacklogInOrderWithKeysetCursor() {
     String bobToken = Tokens.accessToken(issuerUri(), "bob");
     String bobSub = Tokens.subject(bobToken);
@@ -181,6 +183,7 @@ class MessageHistoryControllerIntegrationTest extends IntegrationTestBase {
    * any lag, so it must not be served.
    */
   @Test
+  @Tag("spec:message-history/unsettled-rows-are-withheld")
   void withholdsRowsThatHaveNotYetSettled() {
     String bobToken = Tokens.accessToken(issuerUri(), "bob");
     String bobSub = Tokens.subject(bobToken);
@@ -208,6 +211,7 @@ class MessageHistoryControllerIntegrationTest extends IntegrationTestBase {
    * test then fails with an empty second page instead of the tied row).
    */
   @Test
+  @Tag("spec:message-history/tied-rows-are-returned-once")
   void keysetPredicateReturnsBothTiedRowsExactlyOnceWhenPagingAcrossTheTie() {
     String bobToken = Tokens.accessToken(issuerUri(), "bob");
     String bobSub = Tokens.subject(bobToken);
@@ -232,6 +236,7 @@ class MessageHistoryControllerIntegrationTest extends IntegrationTestBase {
   }
 
   @Test
+  @Tag("spec:message-history/only-the-caller-s-messages-are-returned")
   void returnsOnlyMessagesAddressedToCaller() {
     String bobToken = Tokens.accessToken(issuerUri(), "bob");
     String bobSub = Tokens.subject(bobToken);
@@ -251,6 +256,7 @@ class MessageHistoryControllerIntegrationTest extends IntegrationTestBase {
   }
 
   @Test
+  @Tag("spec:message-history/malformed-cursor-is-rejected")
   void malformedCursor_returns400() {
     String bobToken = Tokens.accessToken(issuerUri(), "bob");
     client()

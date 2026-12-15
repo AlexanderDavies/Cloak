@@ -6,7 +6,8 @@ import Foundation
 
     // MARK: - Terminal-state tests (FixedLookupMock returns immediately)
 
-    @Test func resolvableHandleReachesReady() async {
+    @Test("spec:user-lookup/found-handle-reaches-ready")
+    func resolvableHandleReachesReady() async {
         let recipient = ResolvedRecipient(sub: "user-abc", deviceId: 1)
         let mock = FixedLookupMock(result: .success(recipient))
         let model = StartConversationViewModel(lookup: mock, tokenProvider: { "test-token" })
@@ -17,7 +18,8 @@ import Foundation
         #expect(model.state == .ready(recipient))
     }
 
-    @Test func notFoundHandleReachesNotFound() async {
+    @Test("spec:user-lookup/unknown-handle-shows-not-found")
+    func notFoundHandleReachesNotFound() async {
         let mock = FixedLookupMock(result: .failure(UserLookupError.notFound))
         let model = StartConversationViewModel(lookup: mock, tokenProvider: { "test-token" })
         model.handle = "unknown@example.com"

@@ -10,7 +10,8 @@ import Testing
         return try GRDBMessageRepository(database: database)
     }
 
-    @Test func savesAndLoadsThreadInSentAtOrder() throws {
+    @Test("spec:message-history/thread-is-ordered-by-send-time")
+    func savesAndLoadsThreadInSentAtOrder() throws {
         let repo = try makeRepo()
         let convo = "c1"
         try repo.save(StoredMessage(messageId: "m2", conversationId: convo, peerSub: "bob",
@@ -24,7 +25,8 @@ import Testing
     /// A send interrupted by the app being killed leaves its row at `sending` with nothing left to
     /// finish it, so it would show "Sending…" forever. At launch no send is in flight, so every
     /// `sending` row is failed — and only those rows.
-    @Test func failInterruptedSendsMarksOnlySendingRowsFailed() throws {
+    @Test("spec:message-history/interrupted-sends-are-failed-on-relaunch")
+    func failInterruptedSendsMarksOnlySendingRowsFailed() throws {
         let repo = try makeRepo()
         for (id, status) in [("stuck", MessageStatus.sending), ("done", .sent), ("broken", .failed)] {
             try repo.save(StoredMessage(messageId: id, conversationId: "c1", peerSub: "bob",

@@ -12,10 +12,10 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * Wires the cross-cutting observability beans (keel-spring-boot:observability). The {@link ObservedAspect}
- * makes Micrometer's {@code @Observed} annotation produce a timer metric plus a span around the
- * annotated method — used on use cases for latency + tracing without hand-rolled instrumentation.
- * Lives in the coverage-excluded {@code config} package.
+ * Wires the cross-cutting observability beans (keel-spring-boot:observability). The {@link
+ * ObservedAspect} makes Micrometer's {@code @Observed} annotation produce a timer metric plus a
+ * span around the annotated method — used on use cases for latency + tracing without hand-rolled
+ * instrumentation. Lives in the coverage-excluded {@code config} package.
  */
 @Configuration
 public class ObservabilityConfig {

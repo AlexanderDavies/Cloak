@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.web.socket.TextMessage;
@@ -42,6 +43,7 @@ class TelemetryPrivacyIntegrationTest extends IntegrationTestBase {
           .encodeToString("CIPHERTEXT-SENTINEL-7Z9Q".getBytes(StandardCharsets.UTF_8));
 
   @Test
+  @Tag("spec:observability/no-ciphertext-or-subject-leaks")
   void noCiphertextOrSub_leaksIntoMetricsTracesOrLogs() throws Exception {
     CompletableFuture<String> received = new CompletableFuture<>();
     String bobToken = Tokens.accessToken(issuerUri(), "bob");

@@ -108,7 +108,8 @@ import LibSignalClient
     // MARK: - Tests
 
     /// Happy path: a valid bundle (with OTP) establishes a session for Bob in Alice's store.
-    @Test func establishOutboundWithOTPCreatesSession() throws {
+    @Test("spec:messaging/session-from-a-bundle-with-a-one-time-prekey")
+    func establishOutboundWithOTPCreatesSession() throws {
         let aliceStore = try freshStore()
         let aliceAddress = try ProtocolAddress(name: "alice-sub", deviceId: 1)
         let establisher = SessionEstablisher(store: aliceStore, localAddress: aliceAddress)
@@ -124,7 +125,8 @@ import LibSignalClient
     }
 
     /// A tampered signed-prekey signature must cause `establishOutbound` to throw.
-    @Test func tamperedSignedPreKeySignatureIsRejected() throws {
+    @Test("spec:messaging/tampered-signed-prekey-is-rejected")
+    func tamperedSignedPreKeySignatureIsRejected() throws {
         let aliceStore = try freshStore()
         let aliceAddress = try ProtocolAddress(name: "alice-sub", deviceId: 1)
         let establisher = SessionEstablisher(store: aliceStore, localAddress: aliceAddress)
@@ -139,7 +141,8 @@ import LibSignalClient
     }
 
     /// A tampered kyber-prekey signature must cause `establishOutbound` to throw.
-    @Test func tamperedKyberSignatureIsRejected() throws {
+    @Test("spec:messaging/tampered-kyber-prekey-is-rejected")
+    func tamperedKyberSignatureIsRejected() throws {
         let aliceStore = try freshStore()
         let aliceAddress = try ProtocolAddress(name: "alice-sub", deviceId: 1)
         let establisher = SessionEstablisher(store: aliceStore, localAddress: aliceAddress)
@@ -154,7 +157,8 @@ import LibSignalClient
     }
 
     /// No-OTP path: a bundle with `oneTimePreKey == nil` still establishes a session.
-    @Test func establishOutboundWithoutOTPCreatesSession() throws {
+    @Test("spec:messaging/session-from-a-bundle-without-a-one-time-prekey")
+    func establishOutboundWithoutOTPCreatesSession() throws {
         let aliceStore = try freshStore()
         let aliceAddress = try ProtocolAddress(name: "alice-sub", deviceId: 1)
         let establisher = SessionEstablisher(store: aliceStore, localAddress: aliceAddress)

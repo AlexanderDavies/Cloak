@@ -6,6 +6,7 @@ import static org.awaitility.Awaitility.await;
 import com.cloak.server.support.IntegrationTestBase;
 import com.cloak.server.support.Telemetry;
 import java.time.Duration;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.web.servlet.client.RestTestClient;
@@ -22,6 +23,7 @@ class HttpLatencyHistogramIntegrationTest extends IntegrationTestBase {
   @LocalServerPort int port;
 
   @Test
+  @Tag("spec:observability/request-latency-is-a-histogram")
   void httpServerTimer_exportsDistributionBuckets() {
     // Any HTTP request records the http.server.requests timer (a 401 is fine for this).
     RestTestClient.bindToServer()

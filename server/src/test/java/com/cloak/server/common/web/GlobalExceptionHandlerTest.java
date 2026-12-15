@@ -8,6 +8,7 @@ import com.cloak.server.usecase.UpstreamRejectedException;
 import com.cloak.server.usecase.UserNotFoundException;
 import java.lang.reflect.Method;
 import java.util.List;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.support.DefaultMessageSourceResolvable;
 import org.springframework.core.MethodParameter;
@@ -46,6 +47,7 @@ class GlobalExceptionHandlerTest {
   }
 
   @Test
+  @Tag("spec:platform/invalid-field-is-reported-per-field")
   void methodArgumentNotValid_returns400_oneErrorPerField() throws Exception {
     BeanPropertyBindingResult binding = new BeanPropertyBindingResult(new Object(), "body");
     binding.addError(
@@ -121,6 +123,7 @@ class GlobalExceptionHandlerTest {
   }
 
   @Test
+  @Tag("spec:platform/malformed-body-is-rejected")
   void malformedBody_returns400_malformedRequest() {
     HttpMessageNotReadableException ex =
         new HttpMessageNotReadableException(
@@ -147,6 +150,7 @@ class GlobalExceptionHandlerTest {
   }
 
   @Test
+  @Tag("spec:platform/unsupported-method-is-rejected")
   void unsupportedMethod_returns405_methodNotAllowed() {
     HttpRequestMethodNotSupportedException ex =
         new HttpRequestMethodNotSupportedException("DELETE");
@@ -222,6 +226,7 @@ class GlobalExceptionHandlerTest {
   }
 
   @Test
+  @Tag("spec:platform/unexpected-failure-hides-its-details")
   void unexpectedException_returns500_safeGenericMessage() {
     RuntimeException cause = new RuntimeException("SELECT secret FROM users; ciphertext-leak");
 

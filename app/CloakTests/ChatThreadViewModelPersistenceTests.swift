@@ -54,7 +54,8 @@ import GRDB
             fromSub: bobSub)
     }
 
-    @Test func loadsExistingThreadFromRepositoryOnLoad() throws {
+    @Test("spec:message-history/thread-is-restored-from-the-store")
+    func loadsExistingThreadFromRepositoryOnLoad() throws {
         let repository = try makeRepository()
         try repository.save(StoredMessage(
             messageId: "m1", conversationId: convoId, peerSub: bobSub, isMine: false,
@@ -81,7 +82,8 @@ import GRDB
 
     /// A transport failure must leave a `failed` row in the DB, not just a `failed` UI bubble —
     /// the persist(sending) → send → mark step must not lose the attempt on failure.
-    @Test func sendMarksFailedInBothUiAndRepositoryWhenTransportFails() async throws {
+    @Test("spec:message-history/failed-send-is-marked-failed")
+    func sendMarksFailedInBothUiAndRepositoryWhenTransportFails() async throws {
         enum TransportError: Error { case down }
         let repository = try makeRepository()
         let transport = FakeMessageTransport(sendError: TransportError.down)
@@ -130,7 +132,8 @@ import GRDB
         #expect(viewModel.error != nil)
     }
 
-    @Test func lateArrivalInsertsInSentAtOrderNotAppended() async throws {
+    @Test("spec:message-history/late-arrival-slots-into-place")
+    func lateArrivalInsertsInSentAtOrderNotAppended() async throws {
         let repository = try makeRepository()
         let viewModel = makeViewModel(repository: repository)
 
