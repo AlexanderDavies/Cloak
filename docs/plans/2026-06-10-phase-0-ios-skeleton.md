@@ -9,18 +9,18 @@
 
 **Tech Stack:** Swift 6 / SwiftUI (iOS 17+), Xcode 16+ (verified on 26.5), XcodeGen, SwiftLint, AppAuth-iOS (OIDC-PKCE), libsignal-client (SwiftPM), **Swift Testing** + Xcode coverage (`xccov`).
 
-**Spec:** `docs/specs/changes/2026-06-10-walking-skeleton/design.md` (+ its deltas in `specs/`)
+**Spec:** `docs/specs/changes/archive/2026-06-10-walking-skeleton/design.md` (+ its deltas in `specs/`)
 
-**Change:** `docs/specs/changes/2026-06-10-walking-skeleton/`
+**Change:** `docs/specs/changes/archive/2026-06-10-walking-skeleton/`
 
 ## Pinned inputs
 
 | Input | Version | Commit |
 |-------|---------|--------|
-| `docs/specs/changes/2026-06-10-walking-skeleton/design.md` | 1.0 | `d4197c7d6292` |
-| `docs/specs/changes/2026-06-10-walking-skeleton/specs/platform/spec.md` | — | `d4197c7d6292` |
+| `docs/specs/changes/archive/2026-06-10-walking-skeleton/design.md` | 1.0 | `d4197c7d6292` |
+| `docs/specs/changes/archive/2026-06-10-walking-skeleton/specs/platform/spec.md` | — | `d4197c7d6292` |
 | `docs/specs/capabilities/platform/spec.md` | — | `new` |
-| `docs/specs/changes/2026-06-10-walking-skeleton/specs/messaging/spec.md` | — | `d4197c7d6292` |
+| `docs/specs/changes/archive/2026-06-10-walking-skeleton/specs/messaging/spec.md` | — | `d4197c7d6292` |
 | `docs/specs/capabilities/messaging/spec.md` | — | `new` |
 | `docs/contracts/README.md` | — | `d4197c7d6292` |
 | `docs/contracts/slice2-message-envelope.md` | — | `d4197c7d6292` |

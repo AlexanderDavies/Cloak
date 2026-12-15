@@ -9,18 +9,18 @@
 
 **Tech Stack:** Java 25 / Spring Boot 4 (server), PostgreSQL + Flyway, Keycloak 26 (FreeMarker theme), Swift 6 / SwiftUI + `LibSignalClient` + `GRDB.swift/SQLCipher` (CocoaPods), XcodeGen, Swift Testing.
 
-**Spec:** `docs/specs/changes/2026-06-20-slice-1-onboarding-keys/design.md` (+ its deltas in `specs/`)
+**Spec:** `docs/specs/changes/archive/2026-06-20-slice-1-onboarding-keys/design.md` (+ its deltas in `specs/`)
 
-**Change:** `docs/specs/changes/2026-06-20-slice-1-onboarding-keys/`
+**Change:** `docs/specs/changes/archive/2026-06-20-slice-1-onboarding-keys/`
 
 ## Pinned inputs
 
 | Input | Version | Commit |
 |-------|---------|--------|
-| `docs/specs/changes/2026-06-20-slice-1-onboarding-keys/design.md` | 1.2 | `d0bb183428de` |
-| `docs/specs/changes/2026-06-20-slice-1-onboarding-keys/specs/device-keys/spec.md` | — | `d0bb183428de` |
+| `docs/specs/changes/archive/2026-06-20-slice-1-onboarding-keys/design.md` | 1.2 | `d0bb183428de` |
+| `docs/specs/changes/archive/2026-06-20-slice-1-onboarding-keys/specs/device-keys/spec.md` | — | `d0bb183428de` |
 | `docs/specs/capabilities/device-keys/spec.md` | — | `new` |
-| `docs/specs/changes/2026-06-20-slice-1-onboarding-keys/specs/onboarding/spec.md` | — | `d0bb183428de` |
+| `docs/specs/changes/archive/2026-06-20-slice-1-onboarding-keys/specs/onboarding/spec.md` | — | `d0bb183428de` |
 | `docs/specs/capabilities/onboarding/spec.md` | — | `new` |
 | `docs/contracts/slice1-device-key-bundle.md` | — | `d0bb183428de` |
 
@@ -30,7 +30,7 @@
 |-----------------------|------|------|-----|
 | `device-keys` / Bundle is published | pre-Keel | `DeviceKeyRegistryIntegrationTest.publishesBundle_persistsDeviceAndPrekeys` | `spec:device-keys/bundle-is-published` |
 | `device-keys` / Republishing does not duplicate the device | pre-Keel | `DeviceKeyRegistryIntegrationTest.rePublish_isIdempotent_noDuplicateDevice` | `spec:device-keys/republishing-does-not-duplicate-the-device` |
-| `device-keys` / Malformed bundle is rejected | pre-Keel | `DeviceKeyRegistryIntegrationTest.malformedBundle_returns400` | `spec:device-keys/malformed-bundle-is-rejected` |
+| `device-keys` / Malformed bundle is rejected | pre-Keel | `DeviceKeyRegistryIntegrationTest.wrongLengthKey_returns400_andStoresNothing` | `spec:device-keys/malformed-bundle-is-rejected` |
 | `device-keys` / Unauthenticated publish is rejected | pre-Keel | `DeviceKeyRegistryIntegrationTest.noToken_returns401` | `spec:device-keys/unauthenticated-publish-is-rejected` |
 | `device-keys` / First run generates and publishes keys | pre-Keel | `DeviceRegistrationServiceTests.firstRun_generatesPersistsPublishesMarks` | `spec:device-keys/first-run-generates-and-publishes-keys` |
 | `device-keys` / Registered device does not register again | pre-Keel | `DeviceRegistrationServiceTests.relaunch_skipsWhenAlreadyRegistered` | `spec:device-keys/registered-device-does-not-register-again` |

@@ -2,7 +2,7 @@ import Foundation
 import GRDB
 import LibSignalClient
 
-/// GRDB-backed libsignal stores for identity, prekeys, and sessions (architecture guide §7).
+/// GRDB-backed libsignal stores for identity, prekeys, and sessions (app/CLAUDE.md encryption boundary).
 ///
 /// Persists key material into the SQLCipher-encrypted database opened by ``EncryptedDatabase``.
 /// `SenderKeyStore` is deferred. All record blobs are stored via `record.serialize()` and

@@ -2,7 +2,7 @@
 import Foundation
 import UIKit
 
-/// OIDC-PKCE auth boundary (guide §10). `@MainActor` because AppAuth presents UI on the main thread.
+/// OIDC-PKCE auth boundary (keel-ios:auth-and-security). `@MainActor` because AppAuth presents UI on the main thread.
 @MainActor
 protocol AuthService {
     /// Runs OIDC-PKCE against Keycloak; returns an access token.

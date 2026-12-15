@@ -3,7 +3,7 @@ import SwiftUI
 /// Chat thread screen: a scrollable list of message bubbles and a compose bar.
 ///
 /// Pure view — all behaviour lives in ``ChatThreadViewModel`` (verified by units);
-/// excluded from coverage (guide §14.5).
+/// excluded from coverage (keel-ios:testing).
 struct ChatThreadView: View {
     @State var model: ChatThreadViewModel
     @State private var draft = ""

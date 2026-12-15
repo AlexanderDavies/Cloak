@@ -9,7 +9,8 @@ import org.springframework.stereotype.Component;
 /**
  * Publishes a {@link Message} as an Avro {@link OutboundEnvelope} on {@code
  * cloak.messages.outbound}, keyed by the recipient {@code sub} (fan-out / per-recipient ordering,
- * {@code queue/CLAUDE.md}). The {@code ciphertext} is opaque bytes — never inspected, never logged.
+ * {@code queue/CLAUDE.md}, Project notes). The {@code ciphertext} is opaque bytes — never
+ * inspected, never logged.
  */
 @Component
 class KafkaMessagePublisherAdapter implements MessagePublisherPort {

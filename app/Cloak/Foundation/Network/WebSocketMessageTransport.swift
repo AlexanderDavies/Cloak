@@ -7,8 +7,9 @@ enum WebSocketTransportError: Error {
     case notConnected
 }
 
-/// Real `MessageTransport` over `URLSessionWebSocketTask`, isolated as an actor (guide §4.2 / §8.2).
-/// Reconnection, backoff, and the persisted offline outbox (guide §8.3 / §8.5) are later slices.
+/// Real `MessageTransport` over `URLSessionWebSocketTask`, isolated as an actor
+/// (keel-ios:concurrency, keel-ios:api-and-errors).
+/// Reconnection, backoff, and the persisted offline outbox (keel-ios:api-and-errors) are later slices.
 actor WebSocketMessageTransport: MessageTransport {
     private static let log = Logger(subsystem: "com.cloak", category: "transport")
 
@@ -65,7 +66,7 @@ actor WebSocketMessageTransport: MessageTransport {
             receiveLoop()                                 // keep listening for the next frame
         case let .failure(error):
             // Surface the failure (dropped connection, rejected upgrade / 401, expired token) to the
-            // consumer instead of silently going deaf. Reconnection/backoff is a later slice (§8.3).
+            // consumer instead of silently going deaf. Reconnection/backoff is a later slice (keel-ios:api-and-errors).
             continuation?.finish(throwing: error)
         }
     }

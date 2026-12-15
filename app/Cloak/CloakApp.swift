@@ -3,7 +3,7 @@ import SwiftUI
 
 @main
 struct CloakApp: App {
-    // Composition root (guide §2.5 / §5.3). Local-dev defaults; override per environment later.
+    // Composition root (keel-ios:architecture). Local-dev defaults; override per environment later.
     private let issuer = URL(string: "http://localhost:8081/realms/cloak")
     private let baseURL = URL(string: "http://localhost:8080")
 

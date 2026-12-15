@@ -5,7 +5,7 @@ import UIKit
 
 /// Skeleton root: sign in via Keycloak (OIDC-PKCE), then run first-run key setup, then open the
 /// conversation list. Pure UI wiring — verified by manual E2E (`./dev.sh up` + run) and the injected
-/// view models' units, not by units on the view itself (guide §14.5).
+/// view models' units, not by units on the view itself (keel-ios:testing).
 struct RootView: View {
     private let auth: AuthService
     private let registration: DeviceRegistrationService

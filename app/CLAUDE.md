@@ -38,8 +38,8 @@ dispatched to the `keel-ios:implementer` agent.
 - **Secrets in the Keychain, sensitive data encrypted at rest.** No secrets in `Config/*.xcconfig`.
 - **Accessible and localizable from the first screen.**
 - **Privacy-redacted logging.** Ids only; log the server `traceId` on errors; no `print()`.
-- Tests proving a spec scenario carry `// spec:<capability>/<scenario-slug>` above `@Test`, so `keel-specs coverage`
-  finds them.
+- Tests proving a spec scenario carry it in `@Test("spec:<capability>/<scenario-slug>")`, or one `.spec(…)` trait
+  per scenario (`keel-ios:testing` §18.6), so `keel-specs coverage` finds them; a comment is not a tag.
 
 ## Commands
 
@@ -77,7 +77,9 @@ consumable through SwiftPM), and folders `Feature/` and `Foundation/` rather tha
 Splitting into packages (and the layering check) is a roadmap row; until then keep the folder layering by hand:
 Feature never imports another Feature, and Foundation holds no business logic. Gate: `xcodegen generate && pod
 install`, `swiftlint lint --strict`, then `scripts/coverage.sh` (≥ 90 % on the app's own sources, views and
-platform-edge adapters excluded). The design system tokens are in `docs/DESIGN_SYSTEM.md`.
+platform-edge adapters excluded). The design system tokens are in `docs/DESIGN_SYSTEM.md`. Where Keel's block
+above does not hold yet: there is no `scripts/check-layers` or package graph (R1), and Keel's skeleton commands that
+name them do not apply; `scripts/coverage.sh` is the coverage gate.
 
 **The encryption boundary** (`Foundation/Encryption`, wrapping libsignal):
 - Callers see `Data` in and ciphertext out; no libsignal type appears above the boundary. No custom crypto.

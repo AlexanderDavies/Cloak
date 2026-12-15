@@ -1,7 +1,7 @@
 import Foundation
 import GRDB
 
-/// Opens a SQLCipher-encrypted GRDB database (guide §6). Holds all private key material at rest.
+/// Opens a SQLCipher-encrypted GRDB database (keel-ios:data-and-sync). Holds all private key material at rest.
 enum EncryptedDatabase {
     /// Opens (creating if needed) an encrypted DB at `path` using `passphrase` as the SQLCipher key.
     static func open(path: String, passphrase: String) throws -> DatabaseQueue {

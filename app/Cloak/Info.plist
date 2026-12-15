@@ -5,7 +5,7 @@
   <!-- Only the custom keys live here; GENERATE_INFOPLIST_FILE injects the standard ones
        (CFBundleIdentifier/Executable/version) and the launch screen. -->
   <!-- Local-dev only: allow cleartext http/ws to the locally-run server + Keycloak (localhost).
-       Production uses TLS (https/wss) with pinning (guide §16) — no ATS exception there. -->
+       Production uses TLS (https/wss) with pinning (keel-ios:auth-and-security) — no ATS exception there. -->
   <key>NSAppTransportSecurity</key>
   <dict>
     <key>NSAllowsLocalNetworking</key>

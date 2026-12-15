@@ -20,13 +20,10 @@ public class KeycloakAdminConfig {
   @Bean
   RestClient keycloakAdminRestClient() {
     // Finite timeouts are what make a hung dependency retryable/breakable rather than a stuck
-    // thread,
-    // and they are also the bound on total latency (keel-spring-boot:resilience): with no
-    // TimeLimiter,
-    // the worst case per lookup is read-timeout (3s) × max-attempts (3) per call — a token grant
-    // and
-    // an exact-match search answer in well under a second, so 3s is generous — and the circuit
-    // breaker cuts sustained outages short.
+    // thread, and they are also the bound on total latency (keel-spring-boot:resilience): with no
+    // TimeLimiter, the worst case per lookup is read-timeout (3s) × max-attempts (3) per call — a
+    // token grant and an exact-match search answer in well under a second, so 3s is generous — and
+    // the circuit breaker cuts sustained outages short.
     var factory = new SimpleClientHttpRequestFactory();
     factory.setConnectTimeout(Duration.ofSeconds(2));
     factory.setReadTimeout(Duration.ofSeconds(3));

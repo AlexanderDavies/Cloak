@@ -9,16 +9,16 @@
 
 **Tech Stack:** Spring Boot 4.0.6, Micrometer (`micrometer-registry-otlp`), Micrometer Tracing
 
-**Spec:** `docs/specs/changes/2026-06-11-observability-foundation/design.md` (+ its deltas in `specs/`)
+**Spec:** `docs/specs/changes/archive/2026-06-11-observability-foundation/design.md` (+ its deltas in `specs/`)
 
-**Change:** `docs/specs/changes/2026-06-11-observability-foundation/`
+**Change:** `docs/specs/changes/archive/2026-06-11-observability-foundation/`
 
 ## Pinned inputs
 
 | Input | Version | Commit |
 |-------|---------|--------|
-| `docs/specs/changes/2026-06-11-observability-foundation/design.md` | 1.0 | `1e3e7467865e` |
-| `docs/specs/changes/2026-06-11-observability-foundation/specs/observability/spec.md` | — | `1e3e7467865e` |
+| `docs/specs/changes/archive/2026-06-11-observability-foundation/design.md` | 1.0 | `1e3e7467865e` |
+| `docs/specs/changes/archive/2026-06-11-observability-foundation/specs/observability/spec.md` | — | `1e3e7467865e` |
 | `docs/specs/capabilities/observability/spec.md` | — | `new` |
 
 ## Scenario coverage

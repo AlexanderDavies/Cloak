@@ -2,13 +2,13 @@
 # Runs the Cloak test suite with coverage and fails if line coverage on
 # meaningful code is below the threshold. Only the app's own sources under Cloak/ count;
 # third-party packages (AppAuth, …) and pure views / app entry / generated code are excluded
-# (root CLAUDE.md > quality gates; guide §14.5).
+# (root CLAUDE.md > quality gates; keel-ios:testing).
 set -euo pipefail
 
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 THRESHOLD=${COVERAGE_THRESHOLD:-90}
 SIM=${SIM:-iPhone 17}
-# Excluded from the denominator (not meaningful unit-test surface, guide §14.5):
+# Excluded from the denominator (not meaningful unit-test surface, keel-ios:testing):
 #  - pure SwiftUI views (*View.swift), the app entry, generated code;
 #  - platform-edge adapters that only delegate to Apple/third-party SDKs and are verified by manual
 #    E2E, not units — the real WebSocket transport and the AppAuth client. (The iOS app can't

@@ -1,7 +1,8 @@
 import Foundation
 import GRDB
 
-/// GRDB/SQLCipher-backed ``MessageRepository`` — the authoritative local message history (guide §6, §7).
+/// GRDB/SQLCipher-backed ``MessageRepository`` — the authoritative local message history
+/// (keel-ios:data-and-sync, app/CLAUDE.md encryption boundary).
 ///
 /// Double-Ratchet decryption is destructive: once a ciphertext is decrypted the ratchet advances and
 /// it can never be decrypted again, so this table (not the server's ciphertext queue) is the only

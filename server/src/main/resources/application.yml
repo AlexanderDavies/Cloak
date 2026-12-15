@@ -20,7 +20,7 @@ spring:
       enabled: true          # keel-spring-boot:tooling-and-release
   kafka:
     # Record keys are plain strings (recipient sub); values are Avro via Confluent serdes
-    # (queue/CLAUDE.md → Serialization). The registry URL is overridden per-environment.
+    # (keel-kafka:topics-and-schemas; queue/CLAUDE.md Project notes). The registry URL is overridden per-environment.
     properties:
       schema.registry.url: http://localhost:8085
     producer:

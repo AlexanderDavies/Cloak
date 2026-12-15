@@ -2,7 +2,7 @@ import Foundation
 import GRDB
 import LibSignalClient
 
-/// Stores freshly generated device private key material into the encrypted store (guide §7).
+/// Stores freshly generated device private key material into the encrypted store (app/CLAUDE.md encryption boundary).
 ///
 /// This is the seam the registration orchestration depends on, so the private keys backing the
 /// published public bundle survive across launches and can be served to libsignal later.
