@@ -1,22 +1,29 @@
 # Contracts
 
-Single source of truth for client ↔ server contracts (REST/WebSocket envelopes,
-Kafka record shapes). The **server is the authority**; iOS test fixtures are
-copied/generated from these documents so the app's mocked `Service` cannot drift
-from the real contract (iOS does not use Testcontainers — see `app/CLAUDE.md`).
+Single source of truth for client ↔ server shapes: REST requests/responses, real-time frames, and Kafka
+records. **The server is the authority.** App fakes and decode tests use the fixtures in `fixtures/`, so the
+mocked client can't drift from the real server (the app doesn't run Testcontainers).
 
-Rules:
-- Every cross-boundary shape used by a slice has a contract file here.
-- A contract change is a deliberate, reviewed change — update the file in the
-  same PR as the code, and refresh the iOS fixtures.
-- Cleartext envelope fields carry routing/delivery metadata only; everything
-  else is inside the encrypted payload (root `CLAUDE.md` principle 6).
+## Rules
 
-## Contracts
+- Every cross-boundary shape has a contract file here, **written during brainstorming alongside the change's
+  deltas and approved with its design**. Plans pin the approved version and add fixtures and code.
+- Bump `Version` on every change and add a Changelog row.
+- A contract change updates the file, its fixtures, the server, and the app **in the same PR**.
+- Within an API version, changes are **additive only** (root `CLAUDE.md` §8). Breaking changes need a new
+  version and a supersession note.
+- Cleartext fields carry only what routing/delivery needs; justify each one (root §7.3).
+- Fixtures are real, valid examples — one success and one per meaningful error.
 
-- slice1-device-key-bundle.md — `PUT /v1/keys` public prekey bundle publish (Slice 1).
-- slice2-user-lookup.md — `GET /v1/users/lookup` exact-match handle → sub (Slice 2).
-- slice2-prekey-bundle.md — `GET /v1/keys/{sub}` prekey bundle fetch with PQXDH Kyber key (Slice 2).
-- slice2-message-envelope.md — WebSocket message envelope with integer device ids and messageType (Slice 2; supersedes phase0-message-envelope).
-- slice3-message-envelope.md — WebSocket message envelope with `conversationId` (Slice 3; supersedes slice2-message-envelope).
-- slice3-message-history.md — `GET /v1/messages` stateless keyset-paginated backlog pull (Slice 3).
+## Naming
+
+`<feature>-<shape>.md` (e.g. `feature1-place-order.md`), fixtures in `fixtures/<feature>-<shape>-<case>.json`.
+When a contract replaces another, the new file says "supersedes …" and the old one says "superseded by …".
+
+New contracts start from keel-core's contract template (used by `/keel-core:change-spec`).
+
+## Index
+
+| Contract | Shape | Feature | Status |
+|----------|-------|-------|--------|
+| <!-- TEMPLATE --> | | | |

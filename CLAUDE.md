@@ -1,78 +1,122 @@
 # Cloak
 
-A privacy-first, end-to-end encrypted messaging app. The defining feature is that all AI assistance runs locally on-device via a lightweight model (Gemma 3N or equivalent), so no user data is ever sent to a hosted LLM.
+<!-- Project-owned: replace with a 2–3 sentence product summary. Keel never edits outside keel:begin/end blocks. -->
 
-## Repository layout
+## 1. Product invariants
 
-```
-Cloak/
-├── app/        # iOS client (Swift / SwiftUI)
-├── server/     # Backend (Java 25, Spring Boot 4)
-├── db/         # PostgreSQL schema, migrations (Flyway)
-├── queue/      # Kafka configuration and topic definitions
-└── iam/        # Keycloak realm configuration (identity & access management)
-```
+These sit above every other instruction. When a request would break one, say so before doing anything else.
 
-Each subdirectory has its own `CLAUDE.md` with component-specific guidance.
+1. **<Invariant>.** <Rule and why it matters.>
 
-## Architecture
+## 2. Project notes
 
-### Real-time transport
-- **Primary:** WebSockets for full-duplex messaging
-- **Fallback:** Long-polling when WebSocket upgrade fails (network restrictions, proxies)
+<!-- Project-owned: anything specific to this product (domain terms, constraints, people, environments). -->
 
-### Security model
-- **End-to-end encryption (E2EE):** Messages are encrypted on the sender's device and can only be decrypted by the recipient. The server never holds plaintext.
-- **On-device AI:** Inference runs locally on iOS using Gemma 3N (or a similar model). No message content or user data is sent to a remote LLM.
-- **Identity & access management (IAM):** Authentication is delegated to **Keycloak** over OpenID Connect (OAuth 2.0). Keycloak owns user accounts and credentials and issues JWT access tokens; the server validates those tokens but never manages passwords. Keycloak handles identity only — it never sees message content, and E2EE keeps the IAM layer outside the trust boundary for message confidentiality.
+<!-- keel:begin workflow -->
+## 3. Workflow — Keel on top of Superpowers
 
-### Components
-| Component | Technology | Role |
-|-----------|-----------|------|
-| iOS app | Swift / SwiftUI | Client UI, local AI inference, E2EE crypto |
-| Server | Java 25, Spring Boot 4 | WebSocket hub, token-validated auth, message routing |
-| IAM | Keycloak | Identity & access management — user accounts, authentication, OIDC/OAuth 2.0 token issuance |
-| Database | PostgreSQL | Persistent storage for encrypted message history and public key registry |
-| Queue | Kafka | Reliable async delivery, fan-out to offline/multi-device recipients |
+Keel's skills and Superpowers' skills split the work as below. If any skill might apply, invoke it before acting.
+Specs live in `docs/specs/` (capabilities = current behaviour, changes = proposals), plans in `docs/plans/`,
+contracts in `docs/contracts/`. This project overrides Superpowers' default locations: brainstorming write-ups go
+through `/keel-core:change-spec`, plans through `/keel-core:plan-inputs`.
 
-## README maintenance
+This section outranks Superpowers' own instructions:
 
-After every change, update the README.md in:
-- The root `Cloak/` folder — project overview, architecture summary, and how to run all components together
-- The affected component folder(s) — component-specific description and local development run instructions
+1. Steps run in lane order by default. Never skip, reorder or shortcut one, including when a Superpowers skill points elsewhere. Leaving the path needs the user to ask, say what instead, and record the override.
+2. Superpowers exits and their replacements (subagent-driven-development's and executing-plans' exits are under **Superpowers exits** in the routing below):
+   - brainstorming's "write the design to `docs/superpowers/specs`" and "invoke writing-plans and no other skill" → `/keel-core:change-spec` first, then `superpowers:writing-plans`;
+   - the implementer template's `general-purpose` agent type → the component's stack implementer (folder → stack in `.keel/project.json`), named in the task.
+3. Propose the lane (`feature`, `small-change` or `no-behaviour-change`) at the start and get it confirmed. Moving up is automatic; moving down is the user's `! keel lane set <lower lane>`, never Claude's.
+4. Lanes: `feature` (needs a written design; a new feature, meaning a requirement the capability spec does not have yet, always goes in this lane), `small-change` (small, clear change to an existing requirement with nothing to decide) and `no-behaviour-change` (refactor or fix to the spec as written). `keel gate` checks the steps each lane requires; CI runs it. The local hook is a heuristic backstop: it denies Claude recording overrides, lowering a lane, and gated pushes, merges and PR creation without a passing `keel gate`. Only the user records overrides (`! keel override <step> "<reason>"`) or lowers a lane (`! keel lane set <lower lane>`).
+5. Protect the default branch on GitHub and require the `keel` check (a merged PR's push relies on it).
 
-READMEs should be concise: what the component is, how to run it locally, and any prerequisite setup. No marketing copy, no exhaustive API docs.
+| Situation | Skill / agent | From |
+|-----------|---------------|------|
+| New product, or the product's shape changes | `/keel-core:product-design` (runs `superpowers:brainstorming`) | Keel → Superpowers |
+| An existing repository (code, no `.keel/project.json`) moves to Keel | `/keel-core:adopt` | Keel |
+| The product design adds a component | `/keel-core:add-component` | Keel |
+| Starting a feature | `superpowers:brainstorming`, then the write-up via `/keel-core:change-spec` | Superpowers → Keel |
+| Feature spec approved | `superpowers:writing-plans` plus `/keel-core:plan-inputs` | Superpowers + Keel |
+| Implementing a plan | The project's isolation choice (`superpowers:using-git-worktrees` only when it is `worktree`), `superpowers:subagent-driven-development`, `superpowers:test-driven-development` | Superpowers |
+| Small behaviour change | `/keel-core:small-change` | Keel |
+| No behaviour change (refactor, fix back to spec) | `/keel-core:no-behaviour-change` (runs `superpowers:test-driven-development`, then review) | Keel → Superpowers |
+| Bug or unexpected behaviour | `superpowers:systematic-debugging` | Superpowers |
+| Review | `superpowers:requesting-code-review` (code quality) plus the `keel-core:spec-reviewer` agent and the stack's reviewer agent — each a fresh subagent given only change, plan, base and head | Superpowers + Keel |
+| Finishing a feature or small change | `/keel-core:definition-of-done`, then `superpowers:finishing-a-development-branch` | Keel → Superpowers |
+| A workflow step completes, or "checkpoint" | `/keel-core:checkpoint` | Keel |
+| Keel blocks reported out of date | `/keel-core:upgrade` | Keel |
+| Where am I / what next? | `/keel-core:help` | Keel |
 
-## Key principles
+- **Lane:** size work the way `superpowers:brainstorming` does, after checking the capability specs and contracts: if they state the behaviour or text you would change (even a misspelled message), it is not `no-behaviour-change`. Load the lane's skill before proposing the lane, and load the new lane's skill whenever you switch: its first step proposes and confirms the lane. A small, clear behaviour change goes to `/keel-core:small-change`; no behaviour change goes to `/keel-core:no-behaviour-change`; anything needing a written design is a feature. A new feature (a requirement the capability spec does not have yet) goes in the feature lane, however small it looks; small-change only changes an existing requirement in a way that needs no design decisions. Time pressure never lowers the lane or skips a step: load the lane's skill, name the step by its id from that skill's Steps (skipping the feature's spec is the `spec` step), and ask the user to type `! keel override <step> "<reason>"`, e.g. `! keel override spec "<reason>"`; never run it yourself.
+- **Superpowers exits:** when `superpowers:subagent-driven-development` or `superpowers:executing-plans` has no tasks left, skip its final whole-branch review and fix wave. Copy every `Ruling:` and `minor (deferred)` line from its ledger into the plan's living-plan log and commit that before its workspace is deleted, then run `/keel-core:definition-of-done` (its review loop is the whole-branch review) and only then `superpowers:finishing-a-development-branch`.
+- **Isolation:** at the start of every new change, run `keel preference get isolation`. If it prints `unset`, ask the user with `AskUserQuestion` (worktrees or branches) and save the answer with `keel preference set isolation <worktree|branch>`. Once set, use it without asking again; it changes only when the user says so. With `branch`, work on a plain branch and skip worktree creation, even where a Superpowers skill defaults to one.
+- **Models:** choose by capability tier using Model Selection in `superpowers:subagent-driven-development`, and set the model explicitly on every dispatch, because an omitted model inherits the session's. The whole-branch review in `/keel-core:definition-of-done` uses the most capable model available. Keel names no specific model, so it works with whatever models the tool offers.
+- **Agents:** plans run with `superpowers:subagent-driven-development` by default (recommend Subagent-driven when asked how to build; Native only if the user picks it), and tasks that touch a component folder are dispatched to the component's stack implementer (folder → stack in `.keel/project.json`); the task brief names the stack skills to load.
+- **Memory:** every step change is checkpointed with `keel checkpoint`; a new session restores the branch's snapshot from `.keel/memory/current/`.
+<!-- keel:end workflow -->
 
-1. **Privacy by design.** Never log, store, or forward plaintext. If a decision touches user data, default to the most restrictive option.
-2. **E2EE is non-negotiable.** The server is untrusted with respect to message content. Encryption/decryption happens at the client only.
-3. **On-device AI.** Feature work involving AI must keep inference local. Do not introduce SDK calls to hosted AI providers for anything that touches message content.
-4. **Graceful degradation.** WebSocket → long-poll fallback must be transparent to the user. Design message delivery so it is reliable across both transports.
-5. **Minimal footprint.** Prefer lightweight dependencies. The iOS app must stay lean enough to bundle a local model.
-6. **Minimal cleartext metadata.** Only the metadata strictly required to route and deliver a message may travel or be stored outside the encryption envelope, and it is kept to the absolute minimum. Any metadata not needed to send or receive a message is encrypted together with the message body. Every cleartext field must be justified against this rule — when in doubt, encrypt it or ask for clarification.
+<!-- keel:begin definition-of-done -->
+## 4. Definition of Done
 
-## Cross-cutting concerns
+- [ ] Behaviour driven by a failing test first; failure paths tested; tests that prove a scenario carry `spec:<capability>/<scenario-slug>`.
+- [ ] Full gate green for each touched component (e.g. `./gradlew check`), not just the test you iterated on.
+- [ ] Assumptions re-verified against the running system.
+- [ ] `keel-specs check` passes; `keel-specs coverage <change>` (feature) or `keel-specs coverage --since <base>` (small change) passes.
+- [ ] Features: `keel-specs archive <change>` ran in this PR; plan reflects what was built (living-plan log).
+- [ ] Contracts and fixtures updated for any cross-boundary change; READMEs updated.
+- [ ] Spec review applied (`keel-core:spec-reviewer`) and code review findings fixed or deferred with a reason; human review approved.
+- [ ] No secrets, tokens, PII, or user content in logs, metrics, traces, errors, or memory.
+- [ ] Memory checkpointed: the branch's snapshot dropped and the next step handed to the default branch.
+<!-- keel:end definition-of-done -->
 
-- **Encryption primitives:** Use well-audited libraries (e.g. Signal Protocol / libsodium on iOS, Bouncy Castle on the server). Do not roll custom crypto.
-- **Key management:** Public key distribution goes through the server; private keys never leave the device.
-- **Testing:** On the **server**, integration tests use real transport and infrastructure (Testcontainers, no mocked sockets) to catch protocol-level regressions. The **iOS app** instead mocks its dependencies (mock `Service` / network, in-memory fakes) so its suite needs no running backend — see `app/CLAUDE.md`. Contract fixtures keep those mocks aligned with the real server contract.
-- **Error handling:** Surface transport errors to the user clearly; never silently drop messages.
-- **Code clarity over comments:** Prefer self-explanatory code — clear names and small, focused functions — so the code reads on its own. Add a comment only when it says something the code cannot: the *why* behind a non-obvious decision, a subtle invariant or gotcha, or a pointer to an external contract/spec. Don't restate what the code already shows or narrate the obvious (constructors, getters, trivial delegations, one-line wiring) — such comments are noise; leave them out. The same test governs API docs (Javadoc/DocC): document intent and contracts, not mechanics. When a comment only describes *what* the code does, delete it and let the names carry the meaning.
+<!-- keel:begin quality-gates -->
+## 5. Quality gates and branch flow
 
-## Engineering workflow & quality gates
+- Work on `feature/<name>`, using a worktree or a plain branch per the project's isolation preference (`keel preference get isolation`). Don't squash or rewrite reviewed commits before the PR: `keel gate` in CI checks the commits the reviewers saw. Squash when merging, with GitHub's squash merge.
+- `keel gate` requires the lane's reviewers (code, stack and, outside `no-behaviour-change`, spec) to approve. Also run `/code-review` (and `/security-review` for auth, input, secrets, crypto, sensitive data) and get a human review; those are process, not enforced.
+- A component's own build (`./gradlew check`) fails on coverage < 90% on meaningful code, lint (Checkstyle/Spotless), and architecture boundary tests. Keel's CI template runs `keel gate` and the spec gates (`keel-specs check`, `pins`, `coverage`); it does not run dependency or secret checks.
+<!-- keel:end quality-gates -->
 
-These apply to **all work in this repo, indefinitely** — not only the MVP.
+<!-- keel:begin principles -->
+## 6. Principles
 
-**Branch & PR flow.** Work on a `feature/<name>` branch off `main`. Before opening a PR, **rebase onto the latest `main` and squash into a single commit** whose message is a rewritten, consolidated summary of the whole change — never a concatenation of work-in-progress commits.
+**Operating principles — every cycle**
+1. **Ask, never assume — while designing.** During design and spec work, an ambiguous requirement, contract or ownership → ask with `AskUserQuestion`, offering the options. While a plan executes, decide instead and record it as a `Ruling:` in the ledger (Superpowers' "rulings, not stalls"); stop only for what that skill says stops you.
+2. **Validate every assumption** before writing (read the code, run the query) and after (run the test, hit the endpoint, trigger the failure path). Memory is a starting point, not truth.
+3. **Every change updates the README** of each affected component, in the same change.
+4. **DRY · KISS · SOLID · YAGNI.** One source of truth; simplest design that works; rule of three before abstracting; constructor injection only; add behaviour by adding types.
+5. **Runnable and testable locally** with one documented command, never shared cloud.
 
-**Review before merge — both required.** Nothing merges to `main` until **both** pass:
-1. **Skill-based code review** of the PR diff (`/code-review`, or `superpowers:requesting-code-review`), with findings addressed.
-2. **Manual human review** and approval.
+**Reliability.** Never silently drop work. Persist, then publish. At-least-once with idempotency keys. Every outbound call has a timeout; remote dependencies get declarative retries (idempotent, transient only, backoff + jitter) and a circuit breaker. Classify failures as transient, permanent, or back-pressure. Isolate blast radius. Survive slow dependencies at startup. Telemetry fails open.
 
-The skill review never replaces the manual one.
+**Observability.** OTLP metrics, traces, and logs; every response carries a `traceId` equal to the OTel trace id; business metrics and latency by outcome; no secrets, PII, or user content in any signal; alerts on user-visible symptoms with runbooks.
 
-**Quality gates — the build fails if any fail.**
-- **TDD** red → green → refactor on every change (details in the component `CLAUDE.md`s).
-- **Test coverage ≥ 90%**, predominantly integration tests, measured on meaningful code (generated, config, and pure-view code excluded from the denominator). JaCoCo on the server; Xcode coverage on iOS.
-- **Linting passes:** Checkstyle with Google standards on the server; SwiftLint on iOS.
+**Security & privacy.** Most restrictive default. Identity delegated to the IdP; the stable user key is the token `sub`. Trust the token, not the payload. Audited libraries only. Secrets in a secret manager or the Keychain.
+
+**Code clarity.** Clear names and small functions; comments only for the *why*, invariants, or external contracts. Test names follow `state_action_outcome`.
+<!-- keel:end principles -->
+
+<!-- keel:begin contracts -->
+## 7. Contracts & API evolution
+
+`docs/contracts/` is the single source of truth for REST shapes, real-time frames, and Kafka records; the server is the authority and app fakes use the same fixtures. Contract files for a feature are drafted with its spec and approved with it; a contract change updates file, fixtures, server, and app in one PR. Within `/v1`, changes are additive only; clients tolerate unknown fields and enum values; the server supports every app version at or above the minimum supported version.
+<!-- keel:end contracts -->
+
+<!-- keel:begin memory -->
+## 8. Session memory
+
+`.keel/memory/current/<branch-slug>.md` is each branch's snapshot (phase, active change, step, next step, open questions, decisions), and `<default-branch>@<branch-slug>.md` is a finished branch's hand-off to the default branch; `.keel/memory/YYYY-MM-DD.md` is the append-only daily log. Both are committed. Write them only with `keel checkpoint` (Keel skills do this at every step; run `/keel-core:checkpoint` otherwise). Memory holds workflow state and decisions only — never secrets, tokens, PII, or user data.
+<!-- keel:end memory -->
+
+<!-- keel:begin failure-modes -->
+## 9. Known AI failure modes — check your output
+
+1. Constructing collaborators inline instead of injecting them.
+2. Treating resilience and security as afterthoughts.
+3. Hand-rolling what the framework does declaratively, instead of proving compatibility with a test.
+4. The wrong mechanism (e.g. a `TimeLimiter` for blocking calls; use per-attempt timeouts × attempts).
+5. Trusting docs or README examples over the real API — spike it.
+6. "It can be inferred, remove it" without checking the reference implementation.
+7. Silencing the compiler or linter instead of fixing the design.
+8. Over-complexity; claiming done without the full gate.
+<!-- keel:end failure-modes -->

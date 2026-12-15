@@ -1,0 +1,9 @@
+{
+  "AppName": "Cloak",
+  "adopted": true,
+  "app_name": "cloak",
+  "base_pkg": "com.cloak.server",
+  "default_branch": "feature/2026-12-15-adopt-keel",
+  "keel_ref": "stable",
+  "keel_repo": "AlexanderDavies/keel"
+}

@@ -1,0 +1,27 @@
+{
+  "delivered": {
+    ".gitattributes": [
+      "memory"
+    ],
+    ".github/workflows/keel.yml": [
+      "specs-job",
+      "components"
+    ],
+    "CLAUDE.md": [
+      "workflow",
+      "definition-of-done",
+      "quality-gates",
+      "principles",
+      "contracts",
+      "memory",
+      "failure-modes"
+    ],
+    "dev.sh": [
+      "components",
+      "dev-logic"
+    ],
+    "docs/specs/product.md": [
+      "component-map"
+    ]
+  }
+}
