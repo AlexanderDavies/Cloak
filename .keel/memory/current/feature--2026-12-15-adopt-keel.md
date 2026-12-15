@@ -2,5 +2,6 @@
 
 - **Updated:** 2026-12-16T10:36
 - **Phase:** adopt
-- **Current step:** db on Postgres 18 with owner, app and monitor roles
-- **Next step:** record product design approval; review loop
+- **Current step:** product design approved
+- **Next step:** review loop (code, spec, stack reviewers)
+- **Pending decisions:** User approved product.md, roadmap.md and the root CLAUDE.md invariants on 2026-12-16; Postgres 18 with owner/app/monitor roles adopted now
