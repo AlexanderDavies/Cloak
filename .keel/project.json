@@ -71,14 +71,14 @@
     "db": {
       "adopted": true,
       "database": "cloak",
-      "flyway_image": "flyway/flyway:10-alpine",
-      "image": "postgres:16-alpine",
+      "flyway_image": "flyway/flyway:13.13.0",
+      "image": "postgres:18.7",
       "kind": "postgres",
       "migrations": "migrations",
       "roles": {
-        "app": "cloak",
-        "monitor": "cloak_monitor",
-        "owner": "cloak"
+        "owner": "cloak_owner",
+        "app": "cloak_app",
+        "monitor": "cloak_monitor"
       },
       "timeouts": {
         "idle_in_transaction": "10s",

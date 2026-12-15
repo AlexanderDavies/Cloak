@@ -54,9 +54,10 @@ Keep this table current as tables are added.
 
 ## Project notes
 
-- **Adopted, not scaffolded.** This database runs Postgres 16 with one local role, `cloak` (owner and app), and
-  no `initdb/`: Keel's role split (owner runs Flyway, app has DML only, a monitor role for `obs`) and its timeouts
-  are an adoption-audit finding. `stacks.db` in `.keel/project.json` records what is really here.
+- **Roles** (moved to Keel's shape at adoption, 2026-12-16): `initdb/01-roles.sql` creates `cloak_owner` (owns the
+  schema, runs Flyway), `cloak_app` (what the server connects as: DML only, with statement, lock and
+  idle-in-transaction timeouts) and `cloak_monitor` (`pg_monitor` only, for a future Collector). The history the
+  migrations predate needs nothing: V1–V4 are plain DDL and run as the owner.
 - **Ciphertext only.** Message bodies are `bytea` ciphertext. Never add a column, index or generated value derived
   from plaintext. Users are referenced by Keycloak `sub` only; no emails, names or credentials.
 - **Cleartext metadata is minimal** (root invariant 3): `encrypted_message` keeps only routing fields (sender and

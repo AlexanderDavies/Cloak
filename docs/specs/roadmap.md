@@ -29,7 +29,7 @@ Each moves a component onto Keel's shape without changing behaviour; see the aud
 | # | Restructure | Status |
 |---|-------------|--------|
 | R1 | app: layered SwiftPM packages with the layering check (ADR 0005) | ⬜ |
-| R2 | db: owner, app and monitor roles in `initdb/`; Postgres 18 | ⬜ |
+| R2 | db: owner, app and monitor roles in `initdb/`; Postgres 18 (done during the adoption) | ✅ |
 | R3 | obs: Keel's Collector in front of otel-lgtm, receivers, SLOs, burn-rate alerts and runbooks | ⬜ |
 | R4 | queue: topics as code and schemas in `queue/schemas/` with a compatibility check | ⬜ |
 | R5 | iam: runbooks and production settings | ⬜ |

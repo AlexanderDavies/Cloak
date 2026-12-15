@@ -108,30 +108,38 @@ jobs:
 # keel:end specs-job
 # keel:begin components
   db:
-    # Adopted: Cloak's database runs Postgres 16 with one local role, `cloak` (no initdb role split yet; see the
-    # adoption audit in docs/specs/product.md).
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgres:18.7
         env:
           POSTGRES_DB: cloak
-          POSTGRES_USER: cloak
-          POSTGRES_PASSWORD: cloak
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: local-only-postgres
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U cloak -d cloak"
+          --health-cmd "pg_isready -U postgres -d cloak"
           --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
+      - name: Apply initdb (roles and privileges, as locally)
+        run: |
+          for f in db/initdb/*.sql; do
+            docker run --rm --network host -v "$PWD/db/initdb:/initdb:ro" -e PGPASSWORD=local-only-postgres \
+              postgres:18.7 psql -v ON_ERROR_STOP=1 -h localhost -U postgres -d cloak -f "/initdb/$(basename "$f")"
+          done
       - name: Flyway migrate and validate
         run: |
-          for command in migrate validate; do
-            docker run --rm --network host -v "$PWD/db/migrations:/flyway/sql:ro" \
-              -e FLYWAY_URL=jdbc:postgresql://localhost:5432/cloak -e FLYWAY_USER=cloak -e FLYWAY_PASSWORD=cloak \
-              flyway/flyway:10-alpine "$command"
-          done
+          docker run --rm --network host -v "$PWD/db/migrations:/flyway/sql:ro" \
+            -e FLYWAY_URL=jdbc:postgresql://localhost:5432/cloak \
+            -e FLYWAY_USER=cloak_owner -e FLYWAY_PASSWORD=local-only-owner \
+            -e "FLYWAY_INIT_SQL=SET lock_timeout = '5s'" -e FLYWAY_POSTGRESQL_TRANSACTIONAL_LOCK=false \
+            flyway/flyway:13.13.0 migrate
+          docker run --rm --network host -v "$PWD/db/migrations:/flyway/sql:ro" \
+            -e FLYWAY_URL=jdbc:postgresql://localhost:5432/cloak \
+            -e FLYWAY_USER=cloak_owner -e FLYWAY_PASSWORD=local-only-owner \
+            flyway/flyway:13.13.0 validate
   server:
     runs-on: ubuntu-latest
     defaults:
