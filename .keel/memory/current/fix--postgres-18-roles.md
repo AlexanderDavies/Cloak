@@ -1,6 +1,6 @@
 # Current state
 
-- **Updated:** 2026-12-16T11:44
-- **Phase:** build
-- **Current step:** R2 built
-- **Next step:** code and stack review (spring-boot, postgres)
+- **Updated:** 2026-12-16T11:47
+- **Phase:** review
+- **Current step:** R2 review fixes
+- **Next step:** reviewers re-check the wording diff; then gate, push, PR
