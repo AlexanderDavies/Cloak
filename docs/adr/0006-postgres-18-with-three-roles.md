@@ -26,5 +26,7 @@ The server connects as `cloak_app` with `statement_timeout=5s`, `lock_timeout=2s
 ## Consequences
 - The PG 16 volume `cloak-db_cloak-pgdata` cannot be opened by 18; local data is recreated (`db/README.md`).
 - A migration that needs more than DML runs only through Flyway as the owner.
+- New runtime limits, which no capability spec describes: a server statement over 5s, a lock wait over 2s or a
+  transaction idle over 10s now fails instead of hanging.
 - `cloak_monitor` waits for the Collector (roadmap R3).
 - Production role passwords come from the secret store; the `local-only-*` values are for local and test only.
