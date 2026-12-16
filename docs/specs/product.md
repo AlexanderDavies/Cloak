@@ -39,7 +39,7 @@ The authoritative list is root `CLAUDE.md` §1.
 <!-- keel:begin component-map -->
 | Component | Stack | Plugin |
 |-----------|-------|--------|
-| db | Postgres 18 (owner, app and monitor roles) | keel-postgres |
+| db | Postgres 16 (adopted: one role, no initdb) | keel-postgres |
 | server | Spring Boot 4 / Java 25 | keel-spring-boot |
 | obs | OpenTelemetry (Grafana LGTM; no Keel Collector yet) | keel-otel |
 | queue | Kafka (broker + Schema Registry) | keel-kafka |
@@ -64,8 +64,8 @@ The authoritative list is root `CLAUDE.md` §1.
 Cloak was built before Keel and adopted on 2026-12-15. Each stack's reviewer agent checked its whole folder against
 the stack's skills; every finding is below. **Fix now** items are contained and change no behaviour the specs
 describe; each is its own `no-behaviour-change` PR. **Roadmap** items are restructures (R) or behaviour changes (H)
-with their own design, tracked in `roadmap.md`. The db roles finding (one role, no timeouts, Postgres 16) was fixed
-during the adoption itself, on the user's call (ADR 0006).
+with their own design, tracked in `roadmap.md`. The db roles finding (R2) has its own PR, stacked on
+the adoption.
 
 ### Fix now
 
@@ -90,7 +90,8 @@ during the adoption itself, on the user's call (ADR 0006).
 | Row | Component | Finding | Skill |
 |-----|-----------|---------|-------|
 | R1 | app | One XcodeGen target with `Feature/` and `Foundation/` folders, not the layered SwiftPM package graph with `check-layers` (ADR 0005); libsignal stays behind one Foundation package (ADR 0004). The composition root lives in `RootView`; no String Catalog or accessibility pass; no UI or snapshot tests; app fakes do not read `docs/contracts/fixtures/`; no dedicated test simulator; `os.Logger` not used consistently. Keel's block in `app/CLAUDE.md` describes this target shape. | `keel-ios:architecture`, `keel-ios:accessibility-and-localization`, `keel-ios:testing`, `keel-ios:observability`, `keel-ios:tooling-and-release` |
-| R3 | obs | `otel-lgtm` alone: no Keel Collector, no receivers for Postgres (`cloak_monitor` is ready), Kafka and Keycloak, no SLOs, burn-rate alerts or runbooks. Dashboards live in `obs/dashboards/` with `allowUiUpdates: true`. The server reports `service.name` `cloak-server` (not `server`) with no `service.namespace` or `deployment.environment.name`, reads only `OTLP_HTTP_URL` (not `OTEL_EXPORTER_OTLP_ENDPOINT`), and emits Micrometer's `http.server.requests` in ms, not `http.server.request.duration` in seconds, which burn-rate rules need. | `keel-otel:telemetry`, `keel-otel:dashboards-and-alerts` |
+| R2 | db | One `cloak` role owns the schema, runs Flyway and serves the server, with no statement, lock or idle-in-transaction timeouts and no `lock_timeout` for Flyway; Keel separates owner (Flyway), app (DML only) and monitor roles in `initdb/` and runs Postgres 18 (Cloak: 16). | `keel-postgres:schema-and-data`, `keel-postgres:migrations` |
+| R3 | obs | `otel-lgtm` alone: no Keel Collector, no receivers for Postgres (needs R2's monitor role), Kafka and Keycloak, no SLOs, burn-rate alerts or runbooks. Dashboards live in `obs/dashboards/` with `allowUiUpdates: true`. The server reports `service.name` `cloak-server` (not `server`) with no `service.namespace` or `deployment.environment.name`, reads only `OTLP_HTTP_URL` (not `OTEL_EXPORTER_OTLP_ENDPOINT`), and emits Micrometer's `http.server.requests` in ms, not `http.server.request.duration` in seconds, which burn-rate rules need. | `keel-otel:telemetry`, `keel-otel:dashboards-and-alerts` |
 | R4 | queue | Topics from `create-topics.sh` and Avro schemas in `server/src/main/avro/`; Keel keeps topics as code (`topics.sh`) and schemas in `queue/schemas/` with a `history-check` in CI. No retention set; the compatibility level is the registry default (BACKWARD, not `BACKWARD_TRANSITIVE`); the DLQ is one shared `cloak.messages.dlq`, not `<topic>.dlq`; `outbound` is not a past-tense event name. The producer may register schemas (`auto.register.schemas` and `use.latest.version` unset) and `KafkaTopicsConfig` creates the topic from code; both go once `topics-lib.sh` registers schemas and creates topics, or a fresh stack could not send. | `keel-kafka:topics-and-schemas` |
 | R5 | iam | No runbooks; production settings (external database, HTTPS, secrets) not described; no `cloak-api` client scope, roles or default roles. | `keel-keycloak:realm` |
 | R6 | server | Entry class `ServerApplication` rather than Keel's `<Name>Application`. | `keel-spring-boot:architecture` |
