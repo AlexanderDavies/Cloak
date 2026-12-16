@@ -176,8 +176,6 @@ jobs:
       - name: Host ports bind 127.0.0.1 only
         run: scripts/check-loopback-ports.py queue/docker-compose.yml
   iam:
-    # Adopted: lib/realm-check.py reports nine findings on realm/cloak-realm.json (adoption audit, fix now 1); its CI
-    # step is added with that fix.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -188,6 +186,25 @@ jobs:
           python3 -m json.tool iam/realm/cloak-realm.json >/dev/null
       - name: Host ports bind 127.0.0.1 only
         run: scripts/check-loopback-ports.py iam/docker-compose.yml
+      - name: Check the realm files
+        working-directory: iam
+        run: python3 lib/realm-check.py realm cloak
+      - name: Start Keycloak with the realm
+        working-directory: iam
+        run: docker compose up -d --wait
+      - name: A dev-cli token for a test user carries the cloak-api audience
+        run: |
+          curl -sf http://127.0.0.1:8081/realms/cloak/protocol/openid-connect/token \
+            -d grant_type=password -d client_id=dev-cli -d username=alice -d password=dev-local-only \
+            | python3 -c 'import base64,json,sys; p=json.load(sys.stdin)["access_token"].split(".")[1]; c=json.loads(base64.urlsafe_b64decode(p+"="*(-len(p)%4))); a=c["aud"]; sys.exit(0 if "cloak-api" in (a if isinstance(a,list) else [a]) else "no cloak-api audience")'
+      - name: Keycloak logs
+        if: failure()
+        working-directory: iam
+        run: docker compose logs --tail 50
+      - name: Stop Keycloak
+        if: always()
+        working-directory: iam
+        run: docker compose down -v
   app:
     runs-on: macos-26
     timeout-minutes: 45

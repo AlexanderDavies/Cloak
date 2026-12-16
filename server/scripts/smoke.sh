@@ -2,7 +2,7 @@
 # Cloak server — local smoke test.
 #
 # Drives the running server (./gradlew bootRun) against the local infra (./dev.sh up).
-# Mints real Keycloak tokens via the seeded `cloak-test` client (direct-access grant)
+# Mints real Keycloak tokens via the local-only `dev-cli` client that iam's `setup` creates (password grant)
 # and exercises /v1/me and the /ws WebSocket round-trip.
 #
 # Deps: curl, jq, python3; `roundtrip` also needs websocat (brew install websocat).
@@ -12,8 +12,8 @@ set -euo pipefail
 KC_URL="${KC_URL:-http://localhost:8081/realms/cloak}"
 API_URL="${API_URL:-http://localhost:8080}"
 WS_URL="${WS_URL:-ws://localhost:8080/ws}"
-CLIENT_ID="${CLIENT_ID:-cloak-test}"
-PASSWORD="${PASSWORD:-password}"
+CLIENT_ID="${CLIENT_ID:-dev-cli}"
+PASSWORD="${PASSWORD:-dev-local-only}"
 
 die() { echo "error: $*" >&2; exit 1; }
 need() { command -v "$1" >/dev/null 2>&1 || die "missing dependency: $1${2:+ ($2)}"; }

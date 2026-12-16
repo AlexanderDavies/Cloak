@@ -26,26 +26,39 @@ docker compose down     # stop
   nothing on the network can reach the console or the login page: the app signs in from the simulator, not
   from a physical device.
 - OIDC discovery: `http://localhost:8081/realms/cloak/.well-known/openid-configuration`
+- A token for a test user (lasts about 5 minutes):
+
+  ```bash
+  curl -s http://localhost:8081/realms/cloak/protocol/openid-connect/token \
+    -d grant_type=password -d client_id=dev-cli -d username=alice -d password=dev-local-only
+  ```
 
 ## Realm
 
-The `cloak` realm is auto-imported from [`realm/cloak-realm.json`](realm/cloak-realm.json) (the single source of truth):
+The `cloak` realm is auto-imported from [`realm/cloak-realm.json`](realm/cloak-realm.json) (the single source of truth,
+what every environment imports), with the local test users from [`realm/cloak-users-0.json`](realm/cloak-users-0.json).
+After editing either, run `python3 lib/realm-check.py realm cloak` (CI runs it too).
 
 | Client | Type | Purpose |
 |--------|------|---------|
-| `cloak-ios` | Public, PKCE (S256) | The iOS app — redirect `com.cloak.app://oauth-callback/*` |
+| `cloak-ios` | Public, PKCE (S256) | The iOS app — redirect exactly `com.cloak.app://oauth-callback`, for login and logout |
 | `cloak-api` | Bearer-only | The server as resource server; tokens carry `aud: cloak-api` |
-| `cloak-test` | Public, direct-access grants | **Test-only.** Used exclusively to mint tokens in integration tests (direct password grant). Not used by the app. |
-| `cloak-server-admin` | Confidential, service account (client credentials) | **Slice 2 — server-side user lookup.** The server calls Keycloak's Admin REST API to resolve a handle to a `sub`. Requires the `view-users` realm role. Configured via `cloak.keycloak-admin.*` in `application.yml`. **Never used by clients.** |
+| `cloak-server-admin` | Confidential, service account (client credentials) | **Slice 2 — server-side user lookup.** The server calls Keycloak's Admin REST API to resolve a handle to a `sub`. Holds `realm-management`'s `view-users`, mapped to its scope (full scope is off). Its secret is the `${CLOAK_SERVER_ADMIN_SECRET}` placeholder, from `.env`. Configured via `cloak.keycloak-admin.*` in `application.yml`. **Never used by clients.** |
+
+Every client with a flow has full scope off; no client in the file has the password grant. Locally, `setup` creates
+`dev-cli` (public, password grant only, `aud: cloak-api`) on every `../dev.sh up`; the integration tests create their
+own `cloak-test`. Neither is ever in the realm file. Accounts lock after repeated failed logins, and each refresh
+token works once.
 
 ### Seeded users (local dev only)
 
-The realm seeds two users — used both by the server integration tests (direct grant) and to **sign into the app locally**:
+`realm/cloak-users-0.json` seeds two users — used both by the server integration tests and to **sign into the app
+locally**:
 
 | Username | Password | `sub` (stable, = Keycloak user id) |
 |----------|----------|------------------------------------|
-| `alice` | `password` | `aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa` |
-| `bob` | `password` | `bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb` |
+| `alice` | `dev-local-only` | `aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa` |
+| `bob` | `dev-local-only` | `bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb` |
 
 The `sub`s are **fixed in the realm import** so they're stable across re-imports and usable as message
 recipients (the server routes by `sub`). These users exist for local dev and automated testing only —

@@ -6,8 +6,8 @@ cloak:
     token-uri: http://localhost:8081/realms/cloak/protocol/openid-connect/token
     users-uri: http://localhost:8081/admin/realms/cloak/users
     client-id: cloak-server-admin
-    # Dev-only secret — never a real credential. Matches iam/realm/cloak-realm.json.
-    client-secret: cloak-server-admin-dev-secret
+    # From the environment; the fallback is the local-only value in iam/.env.example, never a real credential.
+    client-secret: ${CLOAK_SERVER_ADMIN_SECRET:cloak-server-admin-local-only}
   messages:
     # GET /v1/messages withholds rows younger than this, so a row whose transaction committed late
     # can never land behind a client's cursor (see MessageHistoryQueries).

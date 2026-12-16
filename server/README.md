@@ -169,7 +169,7 @@ server-stamped sender `sub` (not client-supplied); `conversationId` is forwarded
 the validated inbound frame.
 
 **Auth model:** JWKS-validated Keycloak tokens (issuer `http://localhost:8081/realms/cloak`,
-audience `cloak-api`). Local-dev seed users `alice` / `bob` (password `password`) are available
+audience `cloak-api`). Local-dev seed users `alice` / `bob` (password `dev-local-only`) are available
 via the seeded realm (`iam/realm/cloak-realm.json`).
 
 ### `GET /v1/messages`
@@ -209,8 +209,8 @@ row can never land behind a cursor already handed out.
 ## Local smoke test
 
 With the infra (`./dev.sh up`, from repo root) and the server (`./gradlew bootRun`) running,
-[`scripts/smoke.sh`](scripts/smoke.sh) drives the local flow using the seeded `cloak-test`
-client (users `alice`/`bob`, password `password`):
+[`scripts/smoke.sh`](scripts/smoke.sh) drives the local flow using the local-only `dev-cli`
+client that `../iam`'s `setup` creates (users `alice`/`bob`, password `dev-local-only`):
 
 ```bash
 ./scripts/smoke.sh health            # GET /actuator/health
