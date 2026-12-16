@@ -159,6 +159,8 @@ jobs:
         run: |
           docker compose -f obs/docker-compose.yml config -q
           for f in obs/dashboards/*.json; do python3 -m json.tool "$f" >/dev/null; done
+      - name: Host ports bind 127.0.0.1 only
+        run: scripts/check-loopback-ports.py obs/docker-compose.yml
   queue:
     # Adopted: Cloak's Kafka creates topics with create-topics.sh and keeps its Avro schemas in server/src/main/avro
     # (Keel's topics-as-code and schema-history check are a roadmap row).

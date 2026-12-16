@@ -60,6 +60,7 @@ Keep this table current as services, SLOs and dashboards are added.
   reports `missing file obs/collector.yaml`, which is expected.
 - **Where Keel's block above does not hold yet:** there is no `collector.yaml`, `grafana/alerting/`, receivers or
   runbooks (R3), so `ports.queue.kafka_collector` and the `receivers` and `client_alerts` facts in `.keel/project.json`
-  name nothing yet; ports 4317, 4318 and 3000 bind every interface and Grafana gives anonymous users Admin (fix now 4).
+  point at Keel templates and a broker listener nothing here uses yet. Ports 4317, 4318 and 3000 bind `127.0.0.1`
+  only (CI runs `scripts/check-loopback-ports.py`); Grafana's anonymous Admin is reachable from this machine alone.
 - **Privacy:** no ciphertext, message bodies, tokens or PII in any signal; `sub` may be a trace or log attribute but
   never a metric label. `TelemetryPrivacyIntegrationTest` checks all three signals.
