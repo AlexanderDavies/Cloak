@@ -2,38 +2,54 @@ name: cloak-db
 
 services:
   postgres:
-    image: postgres:16-alpine
-    container_name: cloak-postgres
+    image: postgres:18.7
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+      - -c
+      - log_min_duration_statement=200ms
     environment:
       POSTGRES_DB: cloak
-      POSTGRES_USER: cloak
-      # Local development credential only — never reused outside local dev.
-      POSTGRES_PASSWORD: cloak
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: local-only-postgres
     ports:
       - "5432:5432"
     volumes:
-      - cloak-pgdata:/var/lib/postgresql/data
+      - pgdata:/var/lib/postgresql
+      - ./initdb:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U cloak -d cloak"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d cloak"]
       interval: 5s
-      timeout: 3s
+      timeout: 5s
       retries: 10
 
-  # Applies Flyway migrations from ./migrations against the Postgres above.
-  # Idempotent: Flyway tracks applied versions and only runs new ones.
   flyway:
-    image: flyway/flyway:10-alpine
-    container_name: cloak-flyway
+    image: flyway/flyway:13.13.0
+    command: migrate
+    environment:
+      FLYWAY_URL: jdbc:postgresql://postgres:5432/cloak
+      FLYWAY_USER: cloak_owner
+      FLYWAY_PASSWORD: local-only-owner
+      FLYWAY_INIT_SQL: SET lock_timeout = '5s'
+      # Session-level lock: Flyway's default keeps a transaction open, and CREATE INDEX CONCURRENTLY waits on it.
+      FLYWAY_POSTGRESQL_TRANSACTIONAL_LOCK: "false"
+    volumes:
+      - ./migrations:/flyway/sql:ro
     depends_on:
       postgres:
         condition: service_healthy
-    command: >
-      -url=jdbc:postgresql://postgres:5432/cloak
-      -user=cloak -password=cloak
-      -connectRetries=10
-      migrate
-    volumes:
-      - ./migrations:/flyway/sql:ro
+    restart: "no"
+
+  # `docker compose up --wait` counts a started one-shot as ready. This idle service starts only once Flyway exits 0,
+  # so `../dev.sh up` returns after the migrations are applied and fails when one fails.
+  migrated:
+    image: postgres:18.7
+    entrypoint: ["sleep", "infinity"]
+    init: true
+    depends_on:
+      flyway:
+        condition: service_completed_successfully
 
 volumes:
-  cloak-pgdata:
+  pgdata:
