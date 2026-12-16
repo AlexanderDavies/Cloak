@@ -29,3 +29,5 @@ app/build/
 DerivedData/
 .swiftpm/
 .worktrees/
+__pycache__/
+*.pyc
