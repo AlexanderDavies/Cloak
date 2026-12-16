@@ -183,8 +183,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Compose file and realm are valid
         run: |
+          cp iam/.env.example iam/.env
           docker compose -f iam/docker-compose.yml config -q
           python3 -m json.tool iam/realm/cloak-realm.json >/dev/null
+      - name: Host ports bind 127.0.0.1 only
+        run: scripts/check-loopback-ports.py iam/docker-compose.yml
   app:
     runs-on: macos-26
     timeout-minutes: 45

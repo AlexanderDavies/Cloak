@@ -59,17 +59,22 @@ Keep this table current as servers and apps join the realm.
 
 ## Project notes
 
-- **Adopted, not scaffolded.** Keycloak 26.0 runs in dev mode on host port **8081** with the realm imported from
+- **Adopted, not scaffolded.** Keycloak 26.0.8 (pinned; the server's integration tests use the same image) runs in
+  dev mode on host port **8081**, `127.0.0.1` only, with the realm imported from
   `realm/cloak-realm.json` and a branded login theme in `themes/cloak/` (`loginTheme: cloak`, self-registration on).
   Issuer: `http://localhost:8081/realms/cloak`.
 - `lib/realm-check.py` (Keel's) reports nine findings on the realm today (brute-force protection, refresh-token
   revocation, the admin client's literal secret, the iOS wildcard redirect, full-scope clients, the test client's
   direct grants, users in the realm file). They are adoption-audit **fix now** item 1; CI runs the check once they
   are fixed.
-- **Where Keel's block above does not hold yet:** there is no `realm/cloak-users-0.json`, `.env.example`,
-  `lib/export-realm.sh`, `runbooks/`, or `setup` / `ready` services; test users are in the realm file; the admin
-  console binds every interface with `admin` / `admin` (fix now 1–3, roadmap R5). Export realm changes by hand from
-  the admin console until `export-realm.sh` lands.
+- **Where Keel's block above does not hold yet:** there is no `realm/cloak-users-0.json`, `lib/export-realm.sh`,
+  `runbooks/`, or `setup` / `ready` services, and test users are in the realm file (fix now 1 and 3, roadmap R5).
+  Keycloak listens on 8081 with no published management port; its health check reads port 9000 inside the
+  container. Export realm changes by hand from the admin console until `export-realm.sh` lands.
+- **Not yet in the realm (roadmap H6):** a password policy, email verification and OTP / WebAuthn required actions.
+  Turning them on changes self-registration (the onboarding spec), and email verification needs a local mail catcher.
+- The admin console login comes from `.env` (copied from `.env.example` by `../dev.sh up`); `docker-compose.yml`
+  refuses to start without it.
 - **Identity only:** Keycloak never sees message content. `sub` is the stable user key everywhere downstream; never
   key off email or username. Changing the realm name, client ids, the redirect scheme or the audience mapper is a
   contract change for the app and server.
