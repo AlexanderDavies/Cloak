@@ -7,11 +7,12 @@ services:
     image: grafana/otel-lgtm:0.28.0
     container_name: cloak-otel-lgtm
     ports:
-      - "4317:4317"   # OTLP gRPC
-      - "4318:4318"   # OTLP HTTP
-      - "3000:3000"   # Grafana UI
+      # Loopback only: nothing on the network can send telemetry or reach Grafana.
+      - "127.0.0.1:4317:4317"   # OTLP gRPC
+      - "127.0.0.1:4318:4318"   # OTLP HTTP
+      - "127.0.0.1:3000:3000"   # Grafana UI
     environment:
-      # Grafana anonymous admin for local dev only.
+      # Grafana anonymous admin for local dev only; reachable from this machine alone (ports above).
       GF_AUTH_ANONYMOUS_ENABLED: "true"
       GF_AUTH_ANONYMOUS_ORG_ROLE: "Admin"
     volumes:

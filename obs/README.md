@@ -13,6 +13,8 @@ The server exports **metrics, logs, and traces over OTLP** to this stack:
 - OTLP HTTP — `localhost:4318`
 - Grafana UI — `http://localhost:3000` (anonymous admin, **local dev only**)
 
+Every port binds `127.0.0.1` only, so nothing on the network can reach Grafana or send telemetry.
+
 In Grafana you can find a single request by its `X-Trace-Id` (Tempo), see correlated logs (Loki), and
 view service metrics (Prometheus).
 
