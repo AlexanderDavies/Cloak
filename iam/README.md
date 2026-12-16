@@ -17,13 +17,14 @@ From the repo root (starts the infra stack):
 Or IAM-only, from this folder:
 
 ```bash
-cp -n .env.example .env   # once: the local-only admin login (../dev.sh up does this for you)
+cp -n .env.example .env   # once: the local-only admin login; every compose command needs it (../dev.sh does it)
 docker compose up -d --wait   # starts Keycloak on 127.0.0.1:8081, imports the cloak realm, waits until healthy
 docker compose down     # stop
 ```
 
 - Admin console: `http://localhost:8081`, with the login in `.env` (local dev only). Every port binds `127.0.0.1`, so
-  nothing on the network can reach the console or the login page.
+  nothing on the network can reach the console or the login page: the app signs in from the simulator, not
+  from a physical device.
 - OIDC discovery: `http://localhost:8081/realms/cloak/.well-known/openid-configuration`
 
 ## Realm

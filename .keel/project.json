@@ -94,7 +94,7 @@
         "lib/export-realm.sh"
       ],
       "client_label": "sign-in via",
-      "image": "quay.io/keycloak/keycloak:26.0",
+      "image": "quay.io/keycloak/keycloak:26.0.8",
       "kind": "keycloak",
       "realm": "realm",
       "role": "shared"
