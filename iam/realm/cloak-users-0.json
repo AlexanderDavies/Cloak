@@ -1,0 +1,45 @@
+{
+  "realm": "cloak",
+  "users": [
+    {
+      "id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+      "username": "alice",
+      "enabled": true,
+      "email": "alice@example.com",
+      "emailVerified": true,
+      "firstName": "Alice",
+      "lastName": "Example",
+      "requiredActions": [],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "dev-local-only",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "default-roles-cloak"
+      ]
+    },
+    {
+      "id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+      "username": "bob",
+      "enabled": true,
+      "email": "bob@example.com",
+      "emailVerified": true,
+      "firstName": "Bob",
+      "lastName": "Example",
+      "requiredActions": [],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "dev-local-only",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "default-roles-cloak"
+      ]
+    }
+  ]
+}

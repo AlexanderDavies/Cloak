@@ -1,6 +1,7 @@
 package com.cloak.server.support;
 
 import dasniko.testcontainers.keycloak.KeycloakContainer;
+import org.keycloak.admin.client.Keycloak;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -54,12 +55,17 @@ public abstract class IntegrationTestBase {
           .withEnv("SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS", "PLAINTEXT://kafka:19092")
           .withEnv("SCHEMA_REGISTRY_LISTENERS", "http://0.0.0.0:8081");
 
-  // Imports the seeded realm (alice/bob + cloak-test client) from iam/realm/cloak-realm.json,
-  // copied onto the integrationTest classpath under realms/ by processIntegrationTestResources.
+  // Imports iam/realm (the realm and its test users, alice and bob), copied onto the
+  // integrationTest classpath under realms/ by processIntegrationTestResources; TestRealm then
+  // adds the password-grant client the tests mint tokens with.
   // The cloak login theme is copied into the container so LoginThemeIntegrationTest can assert it.
+  // The cloak-server-admin secret the realm's ${CLOAK_SERVER_ADMIN_SECRET} placeholder takes.
+  static final String ADMIN_SECRET = "cloak-server-admin-local-only";
+
   static final KeycloakContainer KEYCLOAK =
       new KeycloakContainer("quay.io/keycloak/keycloak:26.0.8")
-          .withRealmImportFile("/realms/cloak-realm.json")
+          .withRealmImportFiles("/realms/cloak-realm.json", "/realms/cloak-users-0.json")
+          .withEnv("CLOAK_SERVER_ADMIN_SECRET", ADMIN_SECRET)
           .withCopyFileToContainer(
               MountableFile.forHostPath("../iam/themes/cloak"), "/opt/keycloak/themes/cloak");
 
@@ -70,6 +76,12 @@ public abstract class IntegrationTestBase {
 
   static {
     Startables.deepStart(POSTGRES, KAFKA, SCHEMA_REGISTRY, KEYCLOAK, LGTM).join();
+    TestRealm.addTestClient(KEYCLOAK.getKeycloakAdminClient());
+  }
+
+  /** Admin API client for the test Keycloak (master realm), for tests that add users. */
+  protected static Keycloak keycloakAdmin() {
+    return KEYCLOAK.getKeycloakAdminClient();
   }
 
   /** Base URL of the stack's embedded Prometheus (metrics query API). */
@@ -127,7 +139,7 @@ public abstract class IntegrationTestBase {
         "cloak.keycloak-admin.users-uri",
         () -> KEYCLOAK.getAuthServerUrl() + "/admin/realms/cloak/users");
     r.add("cloak.keycloak-admin.client-id", () -> "cloak-server-admin");
-    r.add("cloak.keycloak-admin.client-secret", () -> "cloak-server-admin-dev-secret");
+    r.add("cloak.keycloak-admin.client-secret", () -> ADMIN_SECRET);
     // Point the OTLP exporters at the LGTM container; push metrics every second so assertions
     // don't wait on the default step.
     r.add("management.otlp.metrics.export.url", () -> LGTM.getOtlpHttpUrl() + "/v1/metrics");

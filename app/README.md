@@ -76,7 +76,7 @@ secret stored in the iOS Keychain (`kSecAttrAccessibleAfterFirstUnlockThisDevice
 Registration is idempotent: if the app is force-quit during setup, the next launch retries without
 regenerating keys.
 
-**Sign in** with a seeded local user — `alice` or `bob`, password `password` (see `../iam/README.md`) —
+**Sign in** with a seeded local user — `alice` or `bob`, password `dev-local-only` (see `../iam/README.md`) —
 or self-register a new account via the branded login page. Use the iOS **Simulator** so `localhost`
 reaches your local server.
 

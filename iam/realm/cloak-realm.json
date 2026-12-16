@@ -3,52 +3,40 @@
   "loginTheme": "cloak",
   "enabled": true,
   "sslRequired": "external",
+  "bruteForceProtected": true,
+  "accessTokenLifespan": 300,
+  "revokeRefreshToken": true,
+  "refreshTokenMaxReuse": 0,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 36000,
+  "defaultSignatureAlgorithm": "RS256",
   "registrationAllowed": true,
   "loginWithEmailAllowed": true,
   "duplicateEmailsAllowed": false,
   "users": [
     {
-      "id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
-      "username": "alice",
-      "enabled": true,
-      "email": "alice@example.com",
-      "emailVerified": true,
-      "firstName": "Alice",
-      "lastName": "Example",
-      "requiredActions": [],
-      "credentials": [{ "type": "password", "value": "password", "temporary": false }]
-    },
-    {
-      "id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
-      "username": "bob",
-      "enabled": true,
-      "email": "bob@example.com",
-      "emailVerified": true,
-      "firstName": "Bob",
-      "lastName": "Example",
-      "requiredActions": [],
-      "credentials": [{ "type": "password", "value": "password", "temporary": false }]
-    },
-    {
       "username": "service-account-cloak-server-admin",
       "enabled": true,
       "serviceAccountClientId": "cloak-server-admin",
       "clientRoles": {
-        "realm-management": ["view-users"]
+        "realm-management": [
+          "view-users"
+        ]
       }
     }
   ],
   "clients": [
     {
       "clientId": "cloak-server-admin",
-      "name": "Cloak server admin service account (dev only — never production)",
+      "name": "Cloak server admin service account (dev only \u2014 never production)",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": false,
       "serviceAccountsEnabled": true,
       "standardFlowEnabled": false,
       "directAccessGrantsEnabled": false,
-      "secret": "cloak-server-admin-dev-secret"
+      "secret": "${CLOAK_SERVER_ADMIN_SECRET}",
+      "fullScopeAllowed": false
     },
     {
       "clientId": "cloak-ios",
@@ -60,14 +48,11 @@
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": false,
       "redirectUris": [
-        "com.cloak.app://oauth-callback/*"
-      ],
-      "webOrigins": [
-        "+"
+        "com.cloak.app://oauth-callback"
       ],
       "attributes": {
         "pkce.code.challenge.method": "S256",
-        "post.logout.redirect.uris": "com.cloak.app://oauth-callback/*"
+        "post.logout.redirect.uris": "com.cloak.app://oauth-callback"
       },
       "protocolMappers": [
         {
@@ -80,7 +65,8 @@
             "access.token.claim": "true"
           }
         }
-      ]
+      ],
+      "fullScopeAllowed": false
     },
     {
       "clientId": "cloak-api",
@@ -88,23 +74,16 @@
       "enabled": true,
       "protocol": "openid-connect",
       "bearerOnly": true
-    },
-    {
-      "clientId": "cloak-test",
-      "name": "Cloak integration-test client (test only)",
-      "enabled": true,
-      "protocol": "openid-connect",
-      "publicClient": true,
-      "standardFlowEnabled": false,
-      "directAccessGrantsEnabled": true,
-      "protocolMappers": [
-        {
-          "name": "audience-cloak-api",
-          "protocol": "openid-connect",
-          "protocolMapper": "oidc-audience-mapper",
-          "config": { "included.client.audience": "cloak-api", "id.token.claim": "false", "access.token.claim": "true" }
-        }
-      ]
     }
-  ]
+  ],
+  "clientScopeMappings": {
+    "realm-management": [
+      {
+        "client": "cloak-server-admin",
+        "roles": [
+          "view-users"
+        ]
+      }
+    ]
+  }
 }

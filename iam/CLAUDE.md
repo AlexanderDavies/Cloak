@@ -54,8 +54,9 @@ Keep this table current as servers and apps join the realm.
 |--------|-----------------------------|------|----------------------------------|
 | `cloak-ios` | app | Authorization code + PKCE (S256), public | adds `cloak-api` via an audience mapper |
 | `cloak-api` | server (resource server) | bearer-only | `cloak-api` (what the server validates) |
-| `cloak-server-admin` | service (server → Admin API, user lookup) | client credentials | Keycloak Admin API (secret is a literal in the realm today: fix now 1) |
-| `cloak-test` | local tests only (public) | direct access grants | `cloak-api` (moves to a test-only import: fix now 1) |
+| `cloak-server-admin` | service (server → Admin API, user lookup) | client credentials | Keycloak Admin API (`view-users`, scope-mapped; secret `${CLOAK_SERVER_ADMIN_SECRET}`) |
+| `dev-cli` | local only, created by `setup` (never in the realm file) | password grant | `cloak-api` via an audience mapper |
+| `cloak-test` | integration tests only, created by the tests (never in the realm file) | password grant | `cloak-api` via an audience mapper |
 
 ## Project notes
 
@@ -63,13 +64,11 @@ Keep this table current as servers and apps join the realm.
   dev mode on host port **8081**, `127.0.0.1` only, with the realm imported from
   `realm/cloak-realm.json` and a branded login theme in `themes/cloak/` (`loginTheme: cloak`, self-registration on).
   Issuer: `http://localhost:8081/realms/cloak`.
-- `lib/realm-check.py` (Keel's) reports nine findings on the realm today (brute-force protection, refresh-token
-  revocation, the admin client's literal secret, the iOS wildcard redirect, full-scope clients, the test client's
-  direct grants, users in the realm file). They are adoption-audit **fix now** item 1; CI runs the check once they
-  are fixed.
-- **Where Keel's block above does not hold yet:** there is no `realm/cloak-users-0.json`, `lib/export-realm.sh`,
-  `runbooks/`, or `setup` / `ready` services; test users are in the realm file (fix now 1); no login or admin events
-  are recorded (fix now 3); roadmap R5 covers the rest.
+- `lib/realm-check.py` passes and CI runs it, then starts Keycloak with the realm and mints a `dev-cli` token.
+  The server's `RealmHardeningIntegrationTest` proves lockout, single-use refresh tokens and the exact iOS redirect.
+- **Where Keel's block above does not hold yet:** there is no `lib/export-realm.sh` or `runbooks/`; no login or admin
+  events are recorded (fix now 3); the realm has no `clientScopes` (each client carries its own `cloak-api` audience
+  mapper instead of a `cloak-api` scope), so `setup` gives `dev-cli` that mapper; roadmap R5 covers the rest.
   Keycloak listens on 8081 with no published management port; its health check reads port 9000 inside the
   container. Export realm changes by hand from the admin console until `export-realm.sh` lands.
 - **Not yet in the realm (roadmap H6):** a password policy, email verification and OTP / WebAuthn required actions.

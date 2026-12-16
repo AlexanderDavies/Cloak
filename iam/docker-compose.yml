@@ -12,6 +12,8 @@ services:
       # unset. Local-dev admin login only, never reused outside local dev.
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_BOOTSTRAP_ADMIN_USERNAME:?set it in .env (see .env.example)}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_BOOTSTRAP_ADMIN_PASSWORD:?set it in .env (see .env.example)}
+      # The value of each ${NAME} placeholder in realm/: Keycloak would import an unset one as the literal text.
+      CLOAK_SERVER_ADMIN_SECRET: ${CLOAK_SERVER_ADMIN_SECRET:?set it in .env (see .env.example)}
       KC_HTTP_PORT: "8081"
       KC_HEALTH_ENABLED: "true"
       KC_SPI_THEME_CACHE_THEMES: "false"
@@ -31,3 +33,43 @@ services:
       interval: 2s
       timeout: 5s
       retries: 90
+
+  # Creates the local-only `dev-cli` client (public, password grant only, never in the realm file) with the
+  # `cloak-api` audience, so a `dev-cli` token for a test user works on the server. Safe to rerun: `../dev.sh up`
+  # reruns it; `docker compose restart` wipes `dev-cli` and does not.
+  setup:
+    image: quay.io/keycloak/keycloak:26.0.8
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        set -euo pipefail
+        kcadm() { /opt/keycloak/bin/kcadm.sh "$$@" --config /tmp/kcadm.config; }
+        kcadm config credentials --server http://keycloak:8081 --realm master \
+          --user "$$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$$KC_BOOTSTRAP_ADMIN_PASSWORD"
+        id=$$(kcadm get clients -r cloak -q clientId=dev-cli --fields id --format csv --noquotes)
+        if [ -z "$$id" ]; then
+          id=$$(kcadm create clients -r cloak -s clientId=dev-cli -s publicClient=true \
+            -s directAccessGrantsEnabled=true -s standardFlowEnabled=false -s fullScopeAllowed=false -i)
+          kcadm create "clients/$$id/protocol-mappers/models" -r cloak -s name=audience-cloak-api \
+            -s protocol=openid-connect -s protocolMapper=oidc-audience-mapper \
+            -s 'config."included.client.audience"=cloak-api' -s 'config."access.token.claim"=true' \
+            -s 'config."id.token.claim"=false'
+          echo "created dev-cli"
+        fi
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_BOOTSTRAP_ADMIN_USERNAME:?set it in .env (see .env.example)}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_BOOTSTRAP_ADMIN_PASSWORD:?set it in .env (see .env.example)}
+    depends_on:
+      keycloak:
+        condition: service_healthy
+    restart: "no"
+
+  # `docker compose up --wait` counts a started one-shot as ready. This idle service starts only once setup exits 0,
+  # so `../dev.sh up` returns after `dev-cli` exists and fails when setup fails.
+  ready:
+    image: quay.io/keycloak/keycloak:26.0.8
+    entrypoint: ["sleep", "infinity"]
+    init: true
+    depends_on:
+      setup:
+        condition: service_completed_successfully
