@@ -75,7 +75,7 @@ after the adoption (ADR 0006).
 | 2 | iam | The admin console listens on every interface with `admin` / `admin`; the image is the floating `26.0` tag with no healthcheck. Bind `127.0.0.1:8081`, move the admin credentials to `.env` (with `.env.example`), pin the patch version, add a healthcheck. | `keel-keycloak:realm` |
 | 3 | iam | No login or admin events: turn on events with an expiry, admin events with details off. | `keel-keycloak:realm` |
 | 4 | obs | Ports 4317, 4318 and 3000 are published on every interface, and Grafana gives anonymous users Admin. Bind them to `127.0.0.1`. Done (CI checks it). | `keel-otel:telemetry` |
-| 5 | queue | Kafka (9092) and the Schema Registry (8085) are published on every interface. Bind them to `127.0.0.1`. | `keel-kafka:producers-and-consumers` |
+| 5 | queue | Kafka (9092) and the Schema Registry (8085) are published on every interface. Bind them to `127.0.0.1`. Done (CI checks it). | `keel-kafka:producers-and-consumers` |
 | 6 | server | The Kafka producer has no `delivery.timeout.ms` / `request.timeout.ms`; bound them. | `keel-kafka:producers-and-consumers` |
 | 7 | server | No OTLP export timeout and no test that the server keeps serving with the telemetry backend unreachable. | `keel-otel:telemetry` |
 | 8 | server | No tests that an expired, wrongly signed or wrong-audience token is refused. | `keel-keycloak:tokens-and-clients` |

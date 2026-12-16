@@ -5,7 +5,7 @@ services:
     image: apache/kafka:3.8.0
     container_name: cloak-kafka
     ports:
-      - "9092:9092"
+      - "127.0.0.1:9092:9092"   # loopback only: nothing on the network can reach the broker
     environment:
       # Single-node KRaft mode. The node is both broker and controller.
       KAFKA_NODE_ID: 1
@@ -39,7 +39,7 @@ services:
       kafka:
         condition: service_healthy
     ports:
-      - "8085:8081"   # host 8085 (8081 is Keycloak) -> container 8081
+      - "127.0.0.1:8085:8081"   # loopback only; host 8085 (8081 is Keycloak) -> container 8081
     environment:
       SCHEMA_REGISTRY_HOST_NAME: schema-registry
       SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS: PLAINTEXT://kafka:29092

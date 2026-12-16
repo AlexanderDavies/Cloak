@@ -173,6 +173,8 @@ jobs:
         run: |
           docker compose -f queue/docker-compose.yml config -q
           bash -n queue/create-topics.sh
+      - name: Host ports bind 127.0.0.1 only
+        run: scripts/check-loopback-ports.py queue/docker-compose.yml
   iam:
     # Adopted: lib/realm-check.py reports nine findings on realm/cloak-realm.json (adoption audit, fix now 1); its CI
     # step is added with that fix.
