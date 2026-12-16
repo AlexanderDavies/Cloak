@@ -3,20 +3,20 @@
   "reviews": {
     "code": {
       "verdict": "approve",
-      "sha": "38fa06db2b3a3716da7709db1e9bfaad19f61dc9",
-      "tree": "fb9306caf7735023a0cc28d5d29cfb06ac818cd3",
+      "sha": "497526dc17eee1cfa87c2aff595ce69456e6cc80",
+      "tree": "3c44225bbefac36b4660102e80f52e05a0262534",
       "fork_tree": "e30dcf08a4ef8abac15ca22fb7acd0d6967bb08a"
     },
     "spec": {
       "verdict": "approve",
-      "sha": "38fa06db2b3a3716da7709db1e9bfaad19f61dc9",
-      "tree": "fb9306caf7735023a0cc28d5d29cfb06ac818cd3",
+      "sha": "497526dc17eee1cfa87c2aff595ce69456e6cc80",
+      "tree": "3c44225bbefac36b4660102e80f52e05a0262534",
       "fork_tree": "e30dcf08a4ef8abac15ca22fb7acd0d6967bb08a"
     },
     "stack": {
-      "verdict": "changes",
-      "sha": "38fa06db2b3a3716da7709db1e9bfaad19f61dc9",
-      "tree": "fb9306caf7735023a0cc28d5d29cfb06ac818cd3",
+      "verdict": "approve",
+      "sha": "497526dc17eee1cfa87c2aff595ce69456e6cc80",
+      "tree": "3c44225bbefac36b4660102e80f52e05a0262534",
       "fork_tree": "e30dcf08a4ef8abac15ca22fb7acd0d6967bb08a"
     }
   }

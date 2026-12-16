@@ -71,7 +71,7 @@ during the adoption itself, on the user's call (ADR 0006).
 
 | # | Component | Finding | Skill |
 |---|-----------|---------|-------|
-| 1 | iam | `realm-check.py` reports 9 findings: brute-force protection off, refresh tokens not revoked on use, `cloak-server-admin`'s secret is a literal, a `*` redirect URI on `cloak-ios`, three clients with full scope, the test client's direct grants and test users in the realm file. Harden the realm (narrow `cloak-ios` to the exact redirect URI the app sends today, keeping its scheme; H4 changes the scheme), move the test client and users to a test-only import, then run the check in CI and have the `iam` job prove Keycloak loads the realm. | `keel-keycloak:realm` |
+| 1 | iam | `realm-check.py` reports 9 findings: brute-force protection off, refresh tokens not revoked on use, `cloak-server-admin`'s secret is a literal, a `*` redirect URI on `cloak-ios`, three clients with full scope, the test client's direct grants and test users in the realm file. Harden the realm (narrow `cloak-ios` to the exact redirect URI the app sends today, keeping its scheme, for login and post-logout redirects alike; H4 changes the scheme), move the test client and users to a test-only import, then run the check in CI and have the `iam` job prove Keycloak loads the realm. | `keel-keycloak:realm` |
 | 2 | iam | The admin console listens on every interface with `admin` / `admin`; the image is the floating `26.0` tag with no healthcheck. Bind `127.0.0.1:8081`, move the admin credentials to `.env` (with `.env.example`), pin the patch version, add a healthcheck. | `keel-keycloak:realm` |
 | 3 | iam | No login or admin events: turn on events with an expiry, admin events with details off. | `keel-keycloak:realm` |
 | 4 | obs | Ports 4317, 4318 and 3000 are published on every interface, and Grafana gives anonymous users Admin. Bind them to `127.0.0.1`. | `keel-otel:telemetry` |
@@ -80,7 +80,7 @@ during the adoption itself, on the user's call (ADR 0006).
 | 7 | server | No OTLP export timeout and no test that the server keeps serving with the telemetry backend unreachable. | `keel-otel:telemetry` |
 | 8 | server | No tests that an expired, wrongly signed or wrong-audience token is refused. | `keel-keycloak:tokens-and-clients` |
 | 9 | server | No `Dockerfile`; add Keel's layered, non-root image, with migrations on the classpath (`processResources`) instead of `filesystem:../db/migrations`. | `keel-spring-boot:tooling-and-release` |
-| 10 | db | No length `CHECK` on unbounded `text` columns (`device.owner_sub`, `device.algorithm`, `encrypted_message.sender_sub`, `recipient_sub`, `conversation_id`); no closed-set `CHECK` on `message_type`; no range `CHECK` on `device_number` and `registration_id`; `device.registration_id` is nullable, and `PreKeyBundleQueryAdapter` would serve a NULL as 0, which the app rejects. A fix-forward migration (`NOT VALID`, then `VALIDATE`; for `registration_id`, check no NULL rows exist, then `SET NOT NULL`). | `keel-postgres:schema-and-data` |
+| 10 | db | No length `CHECK` on unbounded `text` columns (`device.owner_sub`, `device.algorithm`, `encrypted_message.sender_sub`, `recipient_sub`, `conversation_id`); no closed-set `CHECK` on `message_type`; no range `CHECK` on `device_number` and `registration_id`; `device.registration_id` is nullable, and `PreKeyBundleQueryAdapter` would serve a NULL as 0, outside the contract's 1..16383. A fix-forward migration (`NOT VALID`, then `VALIDATE`; for `registration_id`, `CHECK (registration_id IS NOT NULL) NOT VALID`, `VALIDATE`, then `SET NOT NULL`). | `keel-postgres:schema-and-data` |
 | 11 | app | Errors swallowed with `try?` (`ChatThreadViewModel`, `GRDBBacklogCursor`, `GRDBRegistrationState`, `CloakApp`); `PreKeyBundleClient` ignores the envelope's `traceId` and `errors`. Surface or log them by code. | `keel-ios:api-and-errors` |
 | 12 | app | Server and Keycloak URLs are hard-coded; move them to `.xcconfig` per configuration. | `keel-ios:tooling-and-release` |
 | 13 | app | No `PrivacyInfo.xcprivacy` in the app target. | `keel-ios:tooling-and-release` |
@@ -99,4 +99,9 @@ during the adoption itself, on the user's call (ADR 0006).
 | H3 | db, server | `device.id` is a random v4 UUID (rule: `bigint` identity or `uuidv7()`); the `device` aggregate has no `version` column or `@Version`; `encrypted_message` has no retention (decide with Feature 4). | `keel-postgres:schema-and-data` |
 | H4 | iam, app | The iOS redirect URI `com.cloak.app://oauth-callback/*` differs from Keel's `com.cloak.app:/oauth2redirect`, and `webOrigins` is `+`: a contract change for both sides. | `keel-keycloak:realm` |
 | H5 | app | Logout does not wipe local state; no `X-App-Version` header or 426 handling for a minimum supported version. | `keel-ios:auth-and-security`, `keel-ios:api-and-errors`, `keel-ios:tooling-and-release` |
-| H6 | iam | No password policy, `verifyEmail`, or OTP / WebAuthn required actions. Turning them on changes self-registration (onboarding spec), and `verifyEmail` needs SMTP or a local mail catcher. | `keel-keycloak:realm` |
+| H6 | iam, app | No password policy, `verifyEmail`, or OTP / WebAuthn required actions. Turning them on changes self-registration (onboarding spec), and `verifyEmail` needs SMTP or a local mail catcher. | `keel-keycloak:realm` |
+
+**Carried into the first PR that touches each file** (reviewers' minor notes on files that are closed after review):
+`iam/CLAUDE.md` names H6 beside fix now 1–2; `queue/CLAUDE.md` says the server still creates its topic and registers
+schemas (R4) and that consumers do not yet dedupe (H1); `obs/CLAUDE.md` says the Keel facts point at templates and a
+broker listener nothing here uses yet.
