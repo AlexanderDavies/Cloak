@@ -26,11 +26,15 @@ import org.testcontainers.utility.MountableFile;
 @ActiveProfiles("integration-test")
 public abstract class IntegrationTestBase {
 
+  // Postgres as db/ runs it: the bootstrap superuser applies db/initdb (cloak_owner, cloak_app,
+  // cloak_monitor) once; Flyway then migrates as cloak_owner and the server connects as cloak_app.
   static final PostgreSQLContainer<?> POSTGRES =
-      new PostgreSQLContainer<>("postgres:16-alpine")
+      new PostgreSQLContainer<>("postgres:18.7")
           .withDatabaseName("cloak")
-          .withUsername("cloak")
-          .withPassword("cloak");
+          .withUsername("postgres")
+          .withPassword("local-only-postgres")
+          .withCopyFileToContainer(
+              MountableFile.forHostPath("../db/initdb"), "/docker-entrypoint-initdb.d");
 
   // Shared Docker network so Schema Registry can reach the Kafka broker by hostname.
   static final Network NET = Network.newNetwork();
@@ -104,9 +108,11 @@ public abstract class IntegrationTestBase {
     // Tests seed rows and read them back immediately, some with JVM-clock timestamps; a negative
     // lag tolerates JVM↔container clock skew so those rows count as settled.
     r.add("cloak.messages.backlog-settle-lag", () -> "-60s");
-    r.add("spring.datasource.username", POSTGRES::getUsername);
-    r.add("spring.datasource.password", POSTGRES::getPassword);
-    // Flyway runs against the same datasource; migrations come from ../db/migrations.
+    r.add("spring.datasource.username", () -> "cloak_app");
+    r.add("spring.datasource.password", () -> "local-only-app");
+    // Flyway migrates ../db/migrations as the schema owner; the app role has DML only.
+    r.add("spring.flyway.user", () -> "cloak_owner");
+    r.add("spring.flyway.password", () -> "local-only-owner");
     r.add("spring.kafka.bootstrap-servers", KAFKA::getBootstrapServers);
     r.add("spring.kafka.properties.schema.registry.url", IntegrationTestBase::schemaRegistryUrl);
     r.add("spring.threads.virtual.enabled", () -> "true");

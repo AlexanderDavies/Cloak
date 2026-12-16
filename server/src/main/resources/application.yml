@@ -46,12 +46,21 @@ spring:
           issuer-uri: http://localhost:8081/realms/cloak
   datasource:
     url: jdbc:postgresql://localhost:5432/cloak
-    username: cloak
-    password: cloak
+    username: cloak_app              # DML only: no DDL, no access to flyway_schema_history
+    password: local-only-app         # local development only (db/initdb/01-roles.sql)
+    hikari:
+      data-source-properties:
+        options: "-c statement_timeout=5s -c lock_timeout=2s -c idle_in_transaction_session_timeout=10s"
   flyway:
     enabled: true
     # Single source of truth for the schema (root db/ folder), per db/CLAUDE.md.
     locations: filesystem:../db/migrations
+    user: cloak_owner                # owns the schema; keep flyway.table and the schema at their defaults
+    password: local-only-owner
+    init-sqls: SET lock_timeout = '5s'
+    fail-on-missing-locations: true
+    postgresql:
+      transactional-lock: false      # CREATE INDEX CONCURRENTLY would wait on Flyway's own lock
   jpa:
     open-in-view: false
     hibernate:
