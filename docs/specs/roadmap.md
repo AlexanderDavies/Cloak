@@ -38,7 +38,7 @@ onto Keel's shape without changing behaviour; hardening (H) changes behaviour an
 | H1 | server, queue: awaited send with an outbox, idempotent consumers, dead-lettering (with Feature 4) | ⬜ |
 | H2 | server: start without Keycloak and answer 503 while it is unreachable | ⬜ |
 | H3 | db, server: uuidv7 device keys, optimistic locking on `device`, message retention (with Feature 4) | ⬜ |
-| H4 | iam, app: Keel's redirect URI and web origins (contract change) | ⬜ |
+| H4 | iam, app: Keel's redirect URI scheme (contract change) | ⬜ |
 | H5 | app: logout wipe; minimum app version (`X-App-Version`, 426) | ⬜ |
 | H6 | iam, app: password policy, email verification (with a local mail catcher), OTP / WebAuthn | ⬜ |
 

@@ -24,6 +24,9 @@ import org.keycloak.representations.idm.UserRepresentation;
  */
 class RealmHardeningIntegrationTest extends IntegrationTestBase {
 
+  // failureFactor in iam/realm/cloak-realm.json: failed logins before the account locks.
+  private static final int FAILURE_FACTOR = 30;
+
   private static final ObjectMapper MAPPER = new ObjectMapper();
   private static final HttpClient HTTP =
       HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
@@ -58,13 +61,15 @@ class RealmHardeningIntegrationTest extends IntegrationTestBase {
     String username = "lockout-" + UUID.randomUUID();
     String password = "right-local-only";
     createUser(username, password);
+    assertThat(Tokens.tryGrant(issuerUri(), username, password).has("access_token")).isTrue();
 
-    for (int attempt = 0; attempt < 30; attempt++) {
+    for (int attempt = 0; attempt < FAILURE_FACTOR; attempt++) {
       Tokens.tryGrant(issuerUri(), username, "wrong-local-only");
     }
 
     JsonNode answer = Tokens.tryGrant(issuerUri(), username, password);
     assertThat(answer.has("access_token")).isFalse();
+    assertThat(answer.get("error").asText()).isEqualTo("invalid_grant");
   }
 
   private static HttpResponse<String> refresh(String refreshToken) throws Exception {

@@ -4,6 +4,7 @@
   "enabled": true,
   "sslRequired": "external",
   "bruteForceProtected": true,
+  "failureFactor": 30,
   "accessTokenLifespan": 300,
   "revokeRefreshToken": true,
   "refreshTokenMaxReuse": 0,

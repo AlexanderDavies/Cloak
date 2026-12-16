@@ -62,9 +62,9 @@ sourceSets {
     }
 }
 
-// Single-source the Keycloak realm export from iam/: copy it onto the integrationTest
-// classpath under realms/ at build time so the test container can import it via
-// .withRealmImportFile("/realms/cloak-realm.json"). No hand-copied file in source control.
+// Single-source the Keycloak realm files from iam/: copy them onto the integrationTest
+// classpath under realms/ at build time so the test container imports the realm and its test
+// users (withRealmImportFiles). No hand-copied file in source control.
 tasks.named('processIntegrationTestResources') {
     from('../iam/realm') { into 'realms' }
 }

@@ -66,7 +66,8 @@ Keep this table current as servers and apps join the realm.
   Issuer: `http://localhost:8081/realms/cloak`.
 - `lib/realm-check.py` passes and CI runs it, then starts Keycloak with the realm and mints a `dev-cli` token.
   The server's `RealmHardeningIntegrationTest` proves lockout, single-use refresh tokens and the exact iOS redirect.
-- **Where Keel's block above does not hold yet:** there is no `lib/export-realm.sh` or `runbooks/`; no login or admin
+- **Where Keel's block above does not hold yet:** Keycloak's data is not on tmpfs, so a `restart` keeps console
+  changes and `dev-cli` (only `../dev.sh down` drops them); there is no `lib/export-realm.sh` or `runbooks/`; no login or admin
   events are recorded (fix now 3); the realm has no `clientScopes` (each client carries its own `cloak-api` audience
   mapper instead of a `cloak-api` scope), so `setup` gives `dev-cli` that mapper; roadmap R5 covers the rest.
   Keycloak listens on 8081 with no published management port; its health check reads port 9000 inside the
