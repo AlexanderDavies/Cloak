@@ -58,7 +58,7 @@ Keep this table current as topics and consumers are added.
 - **Adopted, not scaffolded.** Topics are created by `create-topics.sh` (12 partitions for message topics, 1 for the
   DLQ, replication 1 locally), not Keel's `topics.sh`; the Avro schemas live in `server/src/main/avro/`, not
   `queue/schemas/`. The Schema Registry is on host port **8085** (8081 is Keycloak). Until roadmap R4 moves topics and
-  schemas to code with a schema-history check, the server also creates its topic and registers schemas at startup.
+  schemas to code with a schema-history check, the server also creates its topic at startup and registers schemas on its first send.
 - **Where Keel's block above does not hold yet:** `topics.sh`, `schemas/`, `lib/topics-lib.sh`, `runbooks/` and the
   `setup` / `ready` services do not exist, so its topic and schema commands fail; `create-topics.sh` (run by
   `./dev.sh up`) is the source of topics. Consumers do not yet dedupe on message id or dead-letter (roadmap H1).
@@ -68,4 +68,4 @@ Keep this table current as topics and consumers are added.
   topic names or schemas, and no record values in logs.
 - **Partition by recipient `sub`:** per-recipient ordering; multi-device fan-out resolves devices downstream.
 - **At-least-once (target, roadmap H1):** consumers dedupe on message id; failures go to `cloak.messages.dlq` once
-  retries are exhausted (Slice 4), never dropped.
+  retries are exhausted (Slice 4), never dropped. Today a record that fails is logged and skipped.
