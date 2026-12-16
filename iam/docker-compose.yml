@@ -2,20 +2,32 @@ name: cloak-iam
 
 services:
   keycloak:
-    image: quay.io/keycloak/keycloak:26.0
+    image: quay.io/keycloak/keycloak:26.0.8
     container_name: cloak-keycloak
     # Dev mode: embedded storage + HTTP, self-contained and disposable.
     # --import-realm loads /opt/keycloak/data/import on startup.
     command: ["start-dev", "--import-realm"]
     environment:
-      # Local-dev admin credential only — never reused outside local dev.
-      KC_BOOTSTRAP_ADMIN_USERNAME: admin
-      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      # From .env, which `../dev.sh up` copies from .env.example when it is missing. `:?` makes `up` fail when one is
+      # unset. Local-dev admin login only, never reused outside local dev.
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_BOOTSTRAP_ADMIN_USERNAME:?set it in .env (see .env.example)}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_BOOTSTRAP_ADMIN_PASSWORD:?set it in .env (see .env.example)}
       KC_HTTP_PORT: "8081"
+      KC_HEALTH_ENABLED: "true"
       KC_SPI_THEME_CACHE_THEMES: "false"
       KC_SPI_THEME_STATIC_MAX_AGE: "-1"
     ports:
-      - "8081:8081"
+      # Loopback only: the login page and the admin console are reachable from this machine alone.
+      - "127.0.0.1:8081:8081"
     volumes:
       - ./realm:/opt/keycloak/data/import:ro
       - ./themes/cloak:/opt/keycloak/themes/cloak:ro
+    healthcheck:
+      # The image has no curl or wget, and /bin/sh is bash. Health is served on the management port (9000, not
+      # published); check the status line, since the nested checks also say UP.
+      test:
+        - CMD-SHELL
+        - exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\r\n\r\n' >&3 && head -1 <&3 | grep -q ' 200'
+      interval: 2s
+      timeout: 5s
+      retries: 90

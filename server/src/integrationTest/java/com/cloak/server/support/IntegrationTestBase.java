@@ -58,7 +58,7 @@ public abstract class IntegrationTestBase {
   // copied onto the integrationTest classpath under realms/ by processIntegrationTestResources.
   // The cloak login theme is copied into the container so LoginThemeIntegrationTest can assert it.
   static final KeycloakContainer KEYCLOAK =
-      new KeycloakContainer("quay.io/keycloak/keycloak:26.0")
+      new KeycloakContainer("quay.io/keycloak/keycloak:26.0.8")
           .withRealmImportFile("/realms/cloak-realm.json")
           .withCopyFileToContainer(
               MountableFile.forHostPath("../iam/themes/cloak"), "/opt/keycloak/themes/cloak");

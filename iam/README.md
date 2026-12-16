@@ -17,11 +17,13 @@ From the repo root (starts the infra stack):
 Or IAM-only, from this folder:
 
 ```bash
-docker compose up -d   # starts Keycloak on localhost:8081 and imports the cloak realm
+cp -n .env.example .env   # once: the local-only admin login (../dev.sh up does this for you)
+docker compose up -d --wait   # starts Keycloak on 127.0.0.1:8081, imports the cloak realm, waits until healthy
 docker compose down     # stop
 ```
 
-- Admin console: `http://localhost:8081` — `admin` / `admin` (local dev only)
+- Admin console: `http://localhost:8081`, with the login in `.env` (local dev only). Every port binds `127.0.0.1`, so
+  nothing on the network can reach the console or the login page.
 - OIDC discovery: `http://localhost:8081/realms/cloak/.well-known/openid-configuration`
 
 ## Realm
@@ -46,7 +48,7 @@ The realm seeds two users — used both by the server integration tests (direct 
 
 The `sub`s are **fixed in the realm import** so they're stable across re-imports and usable as message
 recipients (the server routes by `sub`). These users exist for local dev and automated testing only —
-**never in production**. (Admin console: `admin`/`admin`, also local-dev only.)
+**never in production**. (The admin console login in `.env` is local-dev only too.)
 
 Edit `cloak-realm.json` to change realm config (config-as-code). Changing the realm name, client ids, redirect scheme, or audience is a contract change — coordinate with the app and server.
 
