@@ -68,13 +68,16 @@ Keep this table current as servers and apps join the realm.
   direct grants, users in the realm file). They are adoption-audit **fix now** item 1; CI runs the check once they
   are fixed.
 - **Where Keel's block above does not hold yet:** there is no `realm/cloak-users-0.json`, `lib/export-realm.sh`,
-  `runbooks/`, or `setup` / `ready` services, and test users are in the realm file (fix now 1 and 3, roadmap R5).
+  `runbooks/`, or `setup` / `ready` services; test users are in the realm file (fix now 1); no login or admin events
+  are recorded (fix now 3); roadmap R5 covers the rest.
   Keycloak listens on 8081 with no published management port; its health check reads port 9000 inside the
   container. Export realm changes by hand from the admin console until `export-realm.sh` lands.
 - **Not yet in the realm (roadmap H6):** a password policy, email verification and OTP / WebAuthn required actions.
   Turning them on changes self-registration (the onboarding spec), and email verification needs a local mail catcher.
 - The admin console login comes from `.env` (copied from `.env.example` by `../dev.sh up`); `docker-compose.yml`
-  refuses to start without it.
+  refuses to run without it.
+- Loopback only means the app signs in from the simulator (`localhost:8081`) but not from a physical device against
+  this Mac's Keycloak.
 - **Identity only:** Keycloak never sees message content. `sub` is the stable user key everywhere downstream; never
   key off email or username. Changing the realm name, client ids, the redirect scheme or the audience mapper is a
   contract change for the app and server.
