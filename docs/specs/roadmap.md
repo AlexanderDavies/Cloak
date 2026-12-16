@@ -30,7 +30,7 @@ onto Keel's shape without changing behaviour; hardening (H) changes behaviour an
 | # | Change | Status |
 |---|--------|--------|
 | R1 | app: layered SwiftPM packages with the layering check (ADR 0005), composition root, String Catalog and accessibility, UI tests, contract fixtures, test simulator, logging | ⬜ |
-| R2 | db: owner, app and monitor roles in `initdb/`, connection and migration timeouts; Postgres 18 | ⬜ |
+| R2 | db: owner, app and monitor roles in `initdb/`, connection and migration timeouts; Postgres 18 (ADR 0006) | ✅ |
 | R3 | obs: Keel's Collector in front of otel-lgtm, receivers, SLOs, burn-rate alerts, runbooks; server resource attributes and semantic-convention metrics | ⬜ |
 | R4 | queue: topics as code and schemas in `queue/schemas/` with a `history-check` in CI; retention, per-topic DLQs, compatibility level; producers stop registering schemas and creating topics | ⬜ |
 | R5 | iam: runbooks, production settings, the `cloak-api` scope and roles | ⬜ |

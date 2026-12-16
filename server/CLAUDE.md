@@ -68,5 +68,9 @@ with message content** (root invariants 1 and 3): it routes, fans out and stores
 - Integration tests assert ciphertext is stored and forwarded byte-for-byte unchanged and that no plaintext appears in
   any log, column or event (`TelemetryPrivacyIntegrationTest`, `MessagePersistenceIntegrationTest`).
 
+**Database:** wired to `db/` as `cloak_app` (DML only, statement/lock/idle timeouts on every connection); Flyway runs
+as `cloak_owner` from `../db/migrations`. `./gradlew bootRun` needs `../dev.sh up` first; the tests need Docker
+(`IntegrationTestBase` applies `db/initdb` to a Postgres 18 container).
+
 **Adopted, not scaffolded:** the entry class is `ServerApplication`, there is no `/v1/ping` and no `Dockerfile` yet;
 the adoption audit in `docs/specs/product.md` lists the gaps against Keel's skeleton.
