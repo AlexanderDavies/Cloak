@@ -36,7 +36,7 @@ services:
 
   # Creates the local-only `dev-cli` client (public, password grant only, never in the realm file) with the
   # `cloak-api` audience, so a `dev-cli` token for a test user works on the server. Safe to rerun: `../dev.sh up`
-  # reruns it; `docker compose restart` wipes `dev-cli` and does not.
+  # reruns it. Keycloak's data has no tmpfs here, so it survives `restart` and goes with `down`.
   setup:
     image: quay.io/keycloak/keycloak:26.0.8
     entrypoint: ["/bin/bash", "-c"]

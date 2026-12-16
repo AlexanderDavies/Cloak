@@ -18,6 +18,7 @@ Or IAM-only, from this folder:
 
 ```bash
 cp -n .env.example .env   # once: the local-only admin login; every compose command needs it (../dev.sh does it)
+# An older .env lacks CLOAK_SERVER_ADMIN_SECRET: add that line from .env.example, or compose refuses to run.
 docker compose up -d --wait   # starts Keycloak on 127.0.0.1:8081, imports the cloak realm, waits until healthy
 docker compose down     # stop
 ```
