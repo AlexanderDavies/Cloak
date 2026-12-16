@@ -39,4 +39,3 @@ supersedes the old one; the old one is marked, not deleted.
 | [0003](0003-avro-and-schema-registry.md) | Avro records with Confluent Schema Registry | accepted |
 | [0004](0004-ios-dependencies-through-cocoapods.md) | iOS: libsignal and GRDB/SQLCipher through CocoaPods | accepted |
 | [0005](0005-ios-architecture-from-keel-ios.md) | iOS architecture: Keel's keel-ios guide replaces Cloak's own | accepted |
-| [0006](0006-postgres-18-with-three-roles.md) | Postgres 18 with owner, app and monitor roles | accepted |

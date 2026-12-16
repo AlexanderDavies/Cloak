@@ -1,6 +1,6 @@
 # Cloak — Database
 
-PostgreSQL 18, run as a Docker container. System of record for **encrypted message history** and the **public-key / device registry**. Stores ciphertext only — the database never holds plaintext. Identity lives in Keycloak (`../iam/`); users are referenced by their Keycloak `sub`.
+PostgreSQL 16, run as a Docker container. System of record for **encrypted message history** and the **public-key / device registry**. Stores ciphertext only — the database never holds plaintext. Identity lives in Keycloak (`../iam/`); users are referenced by their Keycloak `sub`.
 
 ## Prerequisites
 
@@ -21,17 +21,7 @@ docker compose up -d   # starts Postgres on localhost:5432 and runs Flyway migra
 docker compose down    # stop (add -v to also wipe the data volume)
 ```
 
-Roles (local development only; passwords are not secrets), created once by `initdb/01-roles.sql`:
-
-| Role | Use | Local connection |
-|------|-----|------------------|
-| `cloak_owner` | Owns the schema; runs Flyway (here and in the server) | `postgresql://cloak_owner:local-only-owner@localhost:5432/cloak` |
-| `cloak_app` | The server: DML only, no DDL, no access to `flyway_schema_history` | `postgresql://cloak_app:local-only-app@localhost:5432/cloak` |
-| `cloak_monitor` | Telemetry (`pg_monitor` only) | `postgresql://cloak_monitor:local-only-monitor@localhost:5432/cloak` |
-
-**Moving from Postgres 16:** the data volume is new (`pgdata`); the old `cloak-pgdata` volume holds a Postgres 16
-cluster that 18 cannot open. Remove it once (`docker volume rm cloak-db_cloak-pgdata`); local data is disposable
-pre-release (the device holds the readable history).
+Connection (local dev): `postgresql://cloak:cloak@localhost:5432/cloak`
 
 ## Migrations
 

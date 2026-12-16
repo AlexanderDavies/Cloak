@@ -71,20 +71,13 @@
     "db": {
       "adopted": true,
       "database": "cloak",
-      "flyway_image": "flyway/flyway:13.13.0",
-      "image": "postgres:18.7",
+      "flyway_image": "flyway/flyway:10-alpine",
+      "image": "postgres:16-alpine",
       "kind": "postgres",
       "migrations": "migrations",
       "roles": {
-        "app": "cloak_app",
-        "monitor": "cloak_monitor",
-        "owner": "cloak_owner"
-      },
-      "timeouts": {
-        "idle_in_transaction": "10s",
-        "lock": "2s",
-        "migration_lock": "5s",
-        "statement": "5s"
+        "app": "cloak",
+        "owner": "cloak"
       }
     },
     "iam": {
