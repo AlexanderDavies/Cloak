@@ -22,6 +22,8 @@ docker compose up -d   # starts Kafka (localhost:9092) + Schema Registry (localh
 docker compose down     # stop
 ```
 
+Both ports bind `127.0.0.1` only, so nothing on the network can reach the broker or the registry.
+
 Record values are Avro; schemas are managed by the Schema Registry at `http://localhost:8085`. See [`CLAUDE.md`](CLAUDE.md) → Serialization.
 
 ## Topics
