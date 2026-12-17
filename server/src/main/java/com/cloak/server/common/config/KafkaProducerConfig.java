@@ -16,18 +16,18 @@ import org.springframework.kafka.support.LoggingProducerListener;
  * satisfy the adapter's generic injection point, so a dedicated factory + template are declared
  * here. Both inherit the resolved {@code spring.kafka.producer.*} properties (Avro serializers,
  * registry URL, delivery bounds). The template logs a failed send by topic and cause only, and
- * Spring Kafka's debug lines name a record by topic and partition, never its key or value: keep
- * both if this is ever simplified back to Boot's defaults.
+ * Spring Kafka's debug lines name a record by its topic, never its key or value: keep both if this
+ * is ever simplified back to Boot's defaults.
  */
 @Configuration
 public class KafkaProducerConfig {
 
   static {
     // KafkaTemplate's DEBUG and TRACE lines ("Failed to send", "Sending", "Sent ok") print a record
-    // with ProducerRecord::toString: its key (the recipient sub) and the envelope. Name only where
-    // it went, so turning on DEBUG to chase a send problem logs no one (root invariant 3). The
+    // with ProducerRecord::toString: its key (the recipient sub) and the envelope. Name only its
+    // topic, so turning on DEBUG to chase a send problem logs no one (root invariant 3). The
     // producer factory's own TRACE lines ignore this formatter: never TRACE that package.
-    KafkaUtils.setProducerRecordFormatter(r -> r.topic() + "-" + r.partition());
+    KafkaUtils.setProducerRecordFormatter(r -> r.topic());
   }
 
   @Bean
