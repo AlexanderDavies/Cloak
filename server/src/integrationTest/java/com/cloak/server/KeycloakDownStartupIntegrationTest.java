@@ -16,8 +16,9 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.test.web.servlet.client.RestTestClient;
 
 /**
- * The server starts and reports healthy while Keycloak is unreachable: it makes no call to Keycloak
- * at start, and readiness does not include it (keel-keycloak:tokens-and-clients §6).
+ * The server starts and reports healthy while the JWT decoder's Keycloak is unreachable: it makes
+ * no call to Keycloak at start, and readiness does not include it (keel-keycloak:tokens-and-clients
+ * §6). The Admin API client calls nothing at start either.
  */
 class KeycloakDownStartupIntegrationTest extends IntegrationTestBase {
 
