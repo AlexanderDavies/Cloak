@@ -2,6 +2,7 @@ package com.cloak.server;
 
 import com.cloak.server.support.IntegrationTestBase;
 import com.cloak.server.support.Tokens;
+import java.util.List;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -85,5 +86,22 @@ class WhoAmIIntegrationTest extends IntegrationTestBase {
         .isEqualTo("NOT_FOUND")
         .jsonPath("$.traceId")
         .exists();
+  }
+
+  @Test
+  void protectedResourceMetadata_isPublic_namesTheRealm_claimsNoCertificateBinding() {
+    // RFC 9728's page, which every 401's WWW-Authenticate points to: open by the standard, and it
+    // must not claim certificate-bound tokens (Keycloak issues plain bearer tokens here).
+    client()
+        .get()
+        .uri("/.well-known/oauth-protected-resource")
+        .exchange()
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.tls_client_certificate_bound_access_tokens")
+        .isEqualTo(false)
+        .jsonPath("$.authorization_servers")
+        .isEqualTo(List.of(issuerUri()));
   }
 }

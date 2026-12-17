@@ -33,7 +33,8 @@ public class SecurityConfig {
   SecurityFilterChain filterChain(
       HttpSecurity http,
       ApiAuthenticationEntryPoint authenticationEntryPoint,
-      ApiAccessDeniedHandler accessDeniedHandler)
+      ApiAccessDeniedHandler accessDeniedHandler,
+      AuthProperties auth)
       throws Exception {
     http.csrf(csrf -> csrf.disable())
         .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -44,6 +45,15 @@ public class SecurityConfig {
         .oauth2ResourceServer(
             o ->
                 o.jwt(jwt -> {})
+                    // RFC 9728's /.well-known/oauth-protected-resource, which Spring serves open
+                    // and every 401 points to: name the realm, and claim plain bearer tokens (its
+                    // default says certificate-bound, which Keycloak does not issue here).
+                    .protectedResourceMetadata(
+                        metadata ->
+                            metadata.protectedResourceMetadataCustomizer(
+                                m ->
+                                    m.authorizationServer(auth.issuerUri())
+                                        .tlsClientCertificateBoundAccessTokens(false)))
                     .authenticationEntryPoint(authenticationEntryPoint)
                     .accessDeniedHandler(accessDeniedHandler))
         .exceptionHandling(
