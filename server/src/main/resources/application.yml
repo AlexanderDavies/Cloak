@@ -1,6 +1,8 @@
 cloak:
   auth:
-    issuer-uri: http://localhost:8081/realms/cloak
+    # Issuer and key URL apart: no discovery call to Keycloak at start (keel-keycloak:tokens-and-clients §3).
+    issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8081/realms/cloak}
+    jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:http://localhost:8081/realms/cloak/protocol/openid-connect/certs}
     audience: cloak-api
   keycloak-admin:
     token-uri: http://localhost:8081/realms/cloak/protocol/openid-connect/token
@@ -48,11 +50,6 @@ spring:
     listener:
       ack-mode: record
       observation-enabled: true
-  security:
-    oauth2:
-      resourceserver:
-        jwt:
-          issuer-uri: http://localhost:8081/realms/cloak
   datasource:
     url: jdbc:postgresql://localhost:5432/cloak
     username: cloak_app              # DML only: no DDL, no access to flyway_schema_history
