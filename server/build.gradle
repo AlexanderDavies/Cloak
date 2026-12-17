@@ -62,9 +62,6 @@ sourceSets {
     }
 }
 
-// Single-source the Keycloak realm files from iam/: copy them onto the integrationTest
-// classpath under realms/ at build time so the test container imports the realm and its test
-// users (withRealmImportFiles). No hand-copied file in source control.
 // The migrations stay in ../db/migrations, the one copy of the schema; the build puts them on the
 // classpath so bootRun, the tests and the boot jar (which the Dockerfile packs) run the same ones
 // (keel-spring-boot:wire-postgres §2). *.sql.conf carries executeInTransaction=false.
@@ -80,6 +77,9 @@ tasks.named('jar') {
     enabled = false
 }
 
+// Single-source the Keycloak realm files from iam/: copy them onto the integrationTest
+// classpath under realms/ at build time so the test container imports the realm and its test
+// users (withRealmImportFiles). No hand-copied file in source control.
 tasks.named('processIntegrationTestResources') {
     from('../iam/realm') { into 'realms' }
 }

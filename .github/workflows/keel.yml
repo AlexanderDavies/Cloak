@@ -153,9 +153,13 @@ jobs:
       - name: Build the image (keel-spring-boot:tooling-and-release §20.1)
         run: |
           ./gradlew bootJar
+          # The jar carries the migrations (no grep -q: under pipefail it can fail the pipe early).
+          test -n "$(unzip -Z1 build/libs/*.jar | grep '^BOOT-INF/classes/db/migration/V1__')"
           docker build -t "cloak-server:${GITHUB_SHA::12}" .
       - name: The image runs as a non-root user
-        run: test "$(docker run --rm --entrypoint id "cloak-server:${GITHUB_SHA::12}" -u)" != 0
+        run: |
+          uid="$(docker run --rm --entrypoint id "cloak-server:${GITHUB_SHA::12}" -u)"
+          test -n "$uid" && test "$uid" != 0
   obs:
     # Adopted: Cloak's obs is grafana/otel-lgtm on its own (no Keel Collector in front yet; a roadmap row).
     runs-on: ubuntu-latest
