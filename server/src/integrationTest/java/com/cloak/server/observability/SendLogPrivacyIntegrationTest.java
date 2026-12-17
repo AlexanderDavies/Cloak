@@ -25,7 +25,8 @@ import org.springframework.kafka.KafkaException;
  * the record's key (the recipient {@code sub}) or the envelope, which carries who messaged whom and
  * the ciphertext (root invariant 3; server privacy guardrails). The record is made larger than the
  * producer's 1 MiB request limit, so Kafka fails it at once instead of after the delivery timeout.
- * Spring Kafka's own TRACE lines for a send are held to the same rule.
+ * Spring Kafka runs at DEBUG here, so its "Failed to send" line is held to the same rule. (Its
+ * producer factory's TRACE lines print records whatever the formatter: never TRACE that package.)
  */
 @ExtendWith(OutputCaptureExtension.class)
 class SendLogPrivacyIntegrationTest extends IntegrationTestBase {
@@ -63,9 +64,8 @@ class SendLogPrivacyIntegrationTest extends IntegrationTestBase {
       assertThat(thrown)
           .isInstanceOf(KafkaException.class)
           .hasRootCauseInstanceOf(RecordTooLargeException.class);
-      // Positive controls: the listener and Spring Kafka's DEBUG line both logged the failure, so
-      // an
-      // absent id means "not logged".
+      // Positive controls: the listener and Spring Kafka's DEBUG line both logged the failure,
+      // so an absent id means "not logged".
       assertThat(output.getAll()).contains("RecordTooLargeException").contains("Failed to send: ");
       // The key is the recipient; the envelope's text starts with the message id, then both subs.
       assertThat(output.getAll())

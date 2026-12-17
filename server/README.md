@@ -36,7 +36,7 @@ Edit `src/main/resources/application.yml` for local overrides (port, database UR
 The Kafka producer sends with `acks=all` and idempotence on; `send()` waits at most 10 s for metadata or buffer space
 (Kafka's default is 60 s), and a record handed to the producer is given up on after 30 s, each request 10 s (default
 2 minutes). `KafkaProducerSettingsIntegrationTest` checks the template the publisher uses. A failed send is logged by
-topic and cause only, and Spring Kafka's DEBUG lines name a record by topic and partition, never its key or envelope
+topic and cause only, and Spring Kafka's DEBUG lines name a record by its topic, never its key or envelope
 (`SendLogPrivacyIntegrationTest`). Never turn on TRACE for `org.springframework.kafka.core` outside your own machine:
 its producer factory prints whole records there.
 
