@@ -6,6 +6,10 @@ import static org.awaitility.Awaitility.await;
 import com.cloak.server.common.config.AuthProperties;
 import com.cloak.server.support.IntegrationTestBase;
 import com.cloak.server.support.Tokens;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
@@ -41,25 +45,37 @@ class ExpiredTokenIntegrationTest extends IntegrationTestBase {
     me(token).expectStatus().isOk();
 
     // Refused once exp passes: polled, so a slow request or clock drift cannot pass it early.
+    // Status only, through a plain client: a failed RestTestClient assertion logs the token.
     await()
         .atMost(Duration.ofSeconds(Tokens.SHORT_LIFESPAN_SECONDS + 30))
         .pollInterval(Duration.ofMillis(250))
-        .untilAsserted(
-            () ->
-                me(token)
-                    .expectStatus()
-                    .isEqualTo(HttpStatus.UNAUTHORIZED)
-                    .expectHeader()
-                    .value(
-                        HttpHeaders.WWW_AUTHENTICATE,
-                        header ->
-                            assertThat(header).contains("error_description=\"Invalid token\""))
-                    .expectBody()
-                    .jsonPath("$.errors[0].code")
-                    .isEqualTo("UNAUTHORIZED"));
+        .until(() -> status(token) == HttpStatus.UNAUTHORIZED.value());
+    me(token)
+        .expectStatus()
+        .isEqualTo(HttpStatus.UNAUTHORIZED)
+        .expectHeader()
+        .value(
+            HttpHeaders.WWW_AUTHENTICATE,
+            header -> assertThat(header).contains("error_description=\"Invalid token\""))
+        .expectBody()
+        .jsonPath("$.errors[0].code")
+        .isEqualTo("UNAUTHORIZED");
     assertThat(Instant.now())
         .as("refused only after the token's exp")
         .isAfterOrEqualTo(Instant.ofEpochSecond(Tokens.claim(token, "exp").asLong()));
+  }
+
+  private int status(String token) throws Exception {
+    return HttpClient.newBuilder()
+        .connectTimeout(Duration.ofSeconds(30))
+        .build()
+        .send(
+            HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/v1/me"))
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                .timeout(Duration.ofSeconds(30))
+                .build(),
+            HttpResponse.BodyHandlers.discarding())
+        .statusCode();
   }
 
   private ResponseSpec me(String token) {

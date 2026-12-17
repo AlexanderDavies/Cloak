@@ -1,7 +1,6 @@
 package com.cloak.server;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assumptions.assumeThat;
 
 import com.cloak.server.support.IntegrationTestBase;
 import com.cloak.server.support.Tokens;
@@ -12,6 +11,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Base64;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -60,7 +60,7 @@ class TokenRejectionIntegrationTest extends IntegrationTestBase {
     // The same realm and keys reached through another host name: Keycloak names the host the
     // token was asked through in iss, so the signature holds and only iss is wrong.
     String otherIssuer = issuerUri().replace("://localhost:", "://127.0.0.1:");
-    assumeThat(otherIssuer)
+    assertThat(otherIssuer)
         .as("the test Keycloak is reached as localhost (not a remote Docker host)")
         .isNotEqualTo(issuerUri());
     String token = Tokens.accessToken(otherIssuer, "alice");
@@ -98,7 +98,8 @@ class TokenRejectionIntegrationTest extends IntegrationTestBase {
 
   @Test
   void tokenSignedWithHmacOverThePublicKey_isUnauthorized() throws Exception {
-    // Algorithm confusion: HS256 keyed with the realm's public RSA modulus, which anyone can read.
+    // HS256 keyed with public material (the realm's RSA modulus), as an algorithm-confusion attack
+    // would: the decoder takes RS256 only, so any HMAC token is refused.
     JsonNode keys =
         MAPPER.readTree(get(issuerUri() + "/protocol/openid-connect/certs")).get("keys");
     byte[] publicKey = null;
@@ -124,8 +125,12 @@ class TokenRejectionIntegrationTest extends IntegrationTestBase {
   }
 
   private static String get(String url) throws Exception {
-    return HttpClient.newHttpClient()
-        .send(HttpRequest.newBuilder(URI.create(url)).build(), HttpResponse.BodyHandlers.ofString())
+    return HttpClient.newBuilder()
+        .connectTimeout(Duration.ofSeconds(30))
+        .build()
+        .send(
+            HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(30)).build(),
+            HttpResponse.BodyHandlers.ofString())
         .body();
   }
 

@@ -77,9 +77,11 @@ validation yields one per field). `traceId` is on every body and also returned a
 or generates one). Error `message`s are sanitised, stable text — never stack traces, SQL,
 ciphertext, or PII. Auth failures (401/403) emit the same envelope from the Spring Security
 entry point / access-denied handler. A 401 also carries `WWW-Authenticate` (RFC 6750), set by
-Spring's bearer entry point: with no token, `Bearer
-resource_metadata="<server>/.well-known/oauth-protected-resource"`; with a refused one, `Bearer error="invalid_token", error_description="Invalid token", error_uri=…,
-resource_metadata=…`, never which check failed.
+Spring's bearer entry point. With no token it is `Bearer resource_metadata="…"`, the URL of the open
+`/.well-known/oauth-protected-resource` (RFC 9728: the realm as authorization server, plain bearer
+tokens); with a refused one,
+`Bearer error="invalid_token", error_description="Invalid token", error_uri=…, resource_metadata=…`,
+never which check failed.
 
 ### `GET /v1/me`
 
