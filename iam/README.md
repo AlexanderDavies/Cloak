@@ -52,8 +52,9 @@ own `cloak-test`. Neither is ever in the realm file. Accounts lock after repeate
 token works once.
 
 Login and admin events are recorded and kept 7 days, since they hold IP addresses and usernames; admin events
-leave out request bodies. See them in the admin console under **Realm settings → Events** (user events and admin
-events tabs) or through the Admin API (`/admin/realms/cloak/events`, `/admin-events`).
+leave out request bodies. See them in the admin console under **Events** (User events and Admin events tabs) or
+through the Admin API (`/admin/realms/cloak/events`, `/admin-events`); they are configured under **Realm settings →
+Events**, from the realm file.
 
 ### Seeded users (local dev only)
 
