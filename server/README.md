@@ -33,6 +33,11 @@ the Flyway migrations from `../db/migrations`. Quality gates (Checkstyle, JaCoCo
 
 Edit `src/main/resources/application.yml` for local overrides (port, database URL, Kafka broker address, etc.).
 
+The Kafka producer sends with `acks=all` and idempotence on, and gives up on a send after 30 s (each request 10 s)
+rather than Kafka's 2-minute default; `KafkaProducerSettingsIntegrationTest` checks the template the publisher uses.
+A failed send is logged by topic and cause only, never the record's key or envelope
+(`FailedSendPrivacyIntegrationTest`).
+
 ## Observability
 
 The server exports **metrics, traces, and logs over OTLP** to a local `grafana/otel-lgtm` stack
