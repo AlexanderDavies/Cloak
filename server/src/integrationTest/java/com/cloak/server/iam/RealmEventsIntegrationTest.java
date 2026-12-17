@@ -26,7 +26,7 @@ class RealmEventsIntegrationTest extends IntegrationTestBase {
 
   // Seven days, in seconds: the retention iam/realm/cloak-realm.json sets for both kinds.
   private static final long SEVEN_DAYS = 604_800L;
-  private static final String PASSWORD = "right-local-only";
+  private static final String PASSWORD = "events-local-only";
 
   private static final ObjectMapper MAPPER = new ObjectMapper();
   private static final HttpClient HTTP = HttpClient.newHttpClient();
