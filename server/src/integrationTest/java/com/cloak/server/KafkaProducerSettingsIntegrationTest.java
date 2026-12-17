@@ -12,9 +12,10 @@ import org.springframework.kafka.core.KafkaTemplate;
 
 /**
  * The message producer's delivery settings (keel-kafka:producers-and-consumers §1): every record is
- * acknowledged by all in-sync replicas, sent idempotently, and a send gives up within a bounded
- * time instead of Kafka's 2-minute default (Kafka itself refuses a delivery timeout below linger
- * plus request timeout). Read from the template the publisher actually uses.
+ * acknowledged by all in-sync replicas, sent idempotently, and neither {@code send()} nor delivery
+ * waits longer than a bounded time (Kafka's defaults: 60 s and 2 minutes) (Kafka itself refuses a
+ * delivery timeout below linger plus request timeout). Read from the template the publisher
+ * actually uses.
  */
 class KafkaProducerSettingsIntegrationTest extends IntegrationTestBase {
 
@@ -26,6 +27,7 @@ class KafkaProducerSettingsIntegrationTest extends IntegrationTestBase {
 
     assertThat(setting(config, ProducerConfig.ACKS_CONFIG)).isEqualTo("all");
     assertThat(setting(config, ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG)).isEqualTo("true");
+    assertThat(setting(config, ProducerConfig.MAX_BLOCK_MS_CONFIG)).isEqualTo("10000");
     assertThat(setting(config, ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG)).isEqualTo("30000");
     assertThat(setting(config, ProducerConfig.REQUEST_TIMEOUT_MS_CONFIG)).isEqualTo("10000");
   }

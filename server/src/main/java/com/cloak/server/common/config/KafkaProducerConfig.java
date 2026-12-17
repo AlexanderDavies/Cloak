@@ -7,6 +7,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.core.ProducerFactory;
+import org.springframework.kafka.support.KafkaUtils;
 import org.springframework.kafka.support.LoggingProducerListener;
 
 /**
@@ -14,10 +15,20 @@ import org.springframework.kafka.support.LoggingProducerListener;
  * Spring Boot's auto-configured template is {@code KafkaTemplate<Object, Object>}, which does not
  * satisfy the adapter's generic injection point, so a dedicated factory + template are declared
  * here. Both inherit the resolved {@code spring.kafka.producer.*} properties (Avro serializers,
- * registry URL).
+ * registry URL, delivery bounds). The template logs a failed send by topic and cause only, and
+ * Spring Kafka's debug lines name a record by topic and partition, never its key or value: keep
+ * both if this is ever simplified back to Boot's defaults.
  */
 @Configuration
 public class KafkaProducerConfig {
+
+  static {
+    // KafkaTemplate's DEBUG and TRACE lines ("Failed to send", "Sending", "Sent ok") print a record
+    // with ProducerRecord::toString: its key (the recipient sub) and the envelope. Name only where
+    // it went, so turning on DEBUG to chase a send problem logs no one (root invariant 3). The
+    // producer factory's own TRACE lines ignore this formatter: never TRACE that package.
+    KafkaUtils.setProducerRecordFormatter(r -> r.topic() + "-" + r.partition());
+  }
 
   @Bean
   ProducerFactory<String, OutboundEnvelope> envelopeProducerFactory(KafkaProperties properties) {

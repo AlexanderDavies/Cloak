@@ -27,10 +27,12 @@ spring:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: io.confluent.kafka.serializers.KafkaAvroSerializer
       # Durable and bounded (keel-kafka:producers-and-consumers §1): all in-sync replicas acknowledge, sends are
-      # idempotent, and a send gives up after 30 s (each request 10 s) instead of Kafka's 2-minute default.
+      # idempotent; send() waits at most 10 s for metadata or buffer space (default 60 s), and a record handed to
+      # the producer is given up on after 30 s, each request 10 s (default 2 minutes).
       acks: all
       properties:
         enable.idempotence: true
+        max.block.ms: 10000
         delivery.timeout.ms: 30000
         request.timeout.ms: 10000
     consumer:
