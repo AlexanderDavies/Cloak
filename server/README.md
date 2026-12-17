@@ -54,10 +54,12 @@ The server exports **metrics, traces, and logs over OTLP** to a local `grafana/o
 - **Privacy:** no ciphertext, message body, or PII is ever exported; `sub` is never a metric label
   (asserted by `TelemetryPrivacyIntegrationTest`).
 - **Fail-open:** the OTLP exporters are non-blocking — if the stack is down the server keeps serving.
-  Spans and logs are batched off the request path (span queue 2048, dropped when full); every export
-  gives up after 10 s (2 s to connect; metrics 1 s), set in `application.yml`
-  (`OtlpExportBoundsIntegrationTest`). `TelemetryFailsOpenIntegrationTest` points every exporter at
-  an endpoint that accepts connections and never answers, and requests still succeed within a second.
+  Spans and logs are batched off the request path (span queue 2048, dropped when full); every span
+  and log export gives up after 10 s (2 s to connect) and the span processor waits 10 s at most, set
+  in `application.yml` and read back by `OtlpExportBoundsIntegrationTest`. Metrics use Micrometer's
+  OTLP sender, fixed at 1 s to connect and 10 s to read (not configurable).
+  `TelemetryFailsOpenIntegrationTest` starts the server with every exporter pointed at an endpoint
+  that accepts connections and never answers; requests still succeed within a second.
 
 Endpoints are overridable per environment via `OTLP_HTTP_URL`; in production the same OTLP target is a
 standalone OpenTelemetry Collector (no app change). See `keel-spring-boot:observability` and `obs/README.md`.
