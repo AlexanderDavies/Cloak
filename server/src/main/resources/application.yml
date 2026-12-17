@@ -5,6 +5,8 @@ cloak:
     issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8081/realms/cloak}
     jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:${cloak.auth.issuer-uri}/protocol/openid-connect/certs}
     audience: cloak-api
+    # Allowed on exp and nbf; 60s at most (keel-keycloak:tokens-and-clients §3).
+    clock-skew: 60s
   keycloak-admin:
     token-uri: http://localhost:8081/realms/cloak/protocol/openid-connect/token
     users-uri: http://localhost:8081/admin/realms/cloak/users

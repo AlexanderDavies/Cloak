@@ -23,7 +23,8 @@ class SecurityConfigTest {
         new AuthProperties(
             keycloak + "/realms/cloak",
             keycloak + "/realms/cloak/protocol/openid-connect/certs",
-            "cloak-api");
+            "cloak-api",
+            null);
 
     assertThat(new SecurityConfig().jwtDecoder(props)).isNotNull();
   }
@@ -40,7 +41,8 @@ class SecurityConfigTest {
                   new AuthProperties(
                       keycloak + "/realms/cloak",
                       keycloak + "/realms/cloak/protocol/openid-connect/certs",
-                      "cloak-api"));
+                      "cloak-api",
+                      null));
 
       assertTimeoutPreemptively(
           Duration.ofSeconds(5),

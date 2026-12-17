@@ -4,6 +4,9 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
+import org.springframework.security.oauth2.server.resource.InvalidBearerTokenException;
+import org.springframework.security.oauth2.server.resource.web.BearerTokenAuthenticationEntryPoint;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -11,11 +14,15 @@ import tools.jackson.databind.json.JsonMapper;
  * Emits the standard {@link WrappedResponse} envelope for 401 responses. Spring Security raises
  * authentication failures in the filter chain before the dispatcher, so {@link
  * GlobalExceptionHandler} never sees them — this entry point serialises the same envelope (code
- * {@code UNAUTHORIZED}).
+ * {@code UNAUTHORIZED}). Spring's bearer entry point sets {@code WWW-Authenticate} first (RFC
+ * 6750): {@code Bearer} with no token, {@code invalid_token} with one that failed, described only
+ * as "Invalid token", never which check failed (keel-keycloak:tokens-and-clients §7).
  */
 public class ApiAuthenticationEntryPoint implements AuthenticationEntryPoint {
 
   private final JsonMapper jsonMapper;
+  private final BearerTokenAuthenticationEntryPoint bearer =
+      new BearerTokenAuthenticationEntryPoint();
 
   /**
    * Creates the entry point with the Boot-provided {@link JsonMapper} for envelope serialisation.
@@ -30,6 +37,12 @@ public class ApiAuthenticationEntryPoint implements AuthenticationEntryPoint {
       HttpServletResponse response,
       AuthenticationException authException)
       throws IOException {
+    bearer.commence(
+        request,
+        response,
+        authException instanceof OAuth2AuthenticationException
+            ? new InvalidBearerTokenException("Invalid token")
+            : authException);
     SecurityErrorResponses.write(
         response,
         jsonMapper,

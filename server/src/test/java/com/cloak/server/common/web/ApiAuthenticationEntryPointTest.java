@@ -9,6 +9,7 @@ import org.slf4j.MDC;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.authentication.InsufficientAuthenticationException;
+import org.springframework.security.oauth2.server.resource.InvalidBearerTokenException;
 import tools.jackson.databind.json.JsonMapper;
 
 class ApiAuthenticationEntryPointTest {
@@ -46,5 +47,35 @@ class ApiAuthenticationEntryPointTest {
     assertThat(response.getStatus()).isEqualTo(HttpServletResponse.SC_UNAUTHORIZED);
     assertThat(response.getHeader("X-Trace-Id")).isNull();
     assertThat(response.getContentAsString()).contains("\"code\":\"UNAUTHORIZED\"");
+  }
+
+  @Test
+  void noToken_asksForBearerToken() throws Exception {
+    MockHttpServletResponse response = new MockHttpServletResponse();
+
+    entryPoint.commence(
+        new MockHttpServletRequest(), response, new InsufficientAuthenticationException("nope"));
+
+    assertThat(response.getHeader("WWW-Authenticate")).startsWith("Bearer");
+    assertThat(response.getHeader("WWW-Authenticate")).doesNotContain("error=");
+  }
+
+  @Test
+  void invalidToken_saysInvalidToken_neverWhichCheckFailed() throws Exception {
+    MockHttpServletResponse response = new MockHttpServletResponse();
+
+    entryPoint.commence(
+        new MockHttpServletRequest(),
+        response,
+        new InvalidBearerTokenException("The iss claim is not valid"));
+
+    assertThat(response.getStatus()).isEqualTo(HttpServletResponse.SC_UNAUTHORIZED);
+    assertThat(response.getHeader("WWW-Authenticate"))
+        .contains("error=\"invalid_token\"")
+        .contains("error_description=\"Invalid token\"")
+        .doesNotContain("iss");
+    assertThat(response.getContentAsString())
+        .contains("\"code\":\"UNAUTHORIZED\"")
+        .doesNotContain("iss");
   }
 }

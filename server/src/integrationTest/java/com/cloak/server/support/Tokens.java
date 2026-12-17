@@ -18,6 +18,15 @@ public final class Tokens {
   /** The password-grant client {@link TestRealm} creates. */
   public static final String CLIENT_ID = TestRealm.CLIENT_ID;
 
+  /** A test client whose tokens lack the cloak-api audience. */
+  public static final String NO_AUDIENCE_CLIENT_ID = TestRealm.NO_AUDIENCE_CLIENT_ID;
+
+  /** A test client whose access tokens last {@link #SHORT_LIFESPAN_SECONDS}. */
+  public static final String SHORT_LIVED_CLIENT_ID = TestRealm.SHORT_LIVED_CLIENT_ID;
+
+  /** How long a {@link #SHORT_LIVED_CLIENT_ID} access token lasts. */
+  public static final int SHORT_LIFESPAN_SECONDS = TestRealm.SHORT_LIFESPAN_SECONDS;
+
   /** The seeded test users' password (iam/realm/cloak-users-0.json). */
   public static final String PASSWORD = "dev-local-only";
 
@@ -30,18 +39,36 @@ public final class Tokens {
    * by tests that must address a recipient by their Keycloak subject without a directory lookup.
    */
   public static String subject(String accessToken) {
-    try {
-      String payload =
-          new String(java.util.Base64.getUrlDecoder().decode(accessToken.split("\\.")[1]));
-      return MAPPER.readTree(payload).get("sub").asText();
-    } catch (Exception e) {
-      throw new IllegalStateException("decode sub failed", e);
+    JsonNode sub = claim(accessToken, "sub");
+    if (!sub.isTextual()) {
+      throw new IllegalStateException("no sub in token");
     }
+    return sub.asText();
   }
 
   /** Mints an access token for a seeded user via the test client (password grant). */
   public static String accessToken(String issuerUri, String username) {
-    return grant(issuerUri, username).get("access_token").asText();
+    return accessToken(issuerUri, username, CLIENT_ID);
+  }
+
+  /** Mints an access token for a seeded user via the given test client (password grant). */
+  public static String accessToken(String issuerUri, String username, String clientId) {
+    JsonNode json = tryGrant(issuerUri, clientId, username, PASSWORD);
+    if (!json.has("access_token")) {
+      throw new IllegalStateException("no access_token in response: " + json);
+    }
+    return json.get("access_token").asText();
+  }
+
+  /** A claim of an access token, read by base64url-decoding the JWT payload; never verified. */
+  public static JsonNode claim(String accessToken, String name) {
+    try {
+      String payload =
+          new String(java.util.Base64.getUrlDecoder().decode(accessToken.split("\\.")[1]));
+      return MAPPER.readTree(payload).path(name);
+    } catch (Exception e) {
+      throw new IllegalStateException("decode " + name + " failed", e);
+    }
   }
 
   /** The whole token response for a seeded user; fails when Keycloak issues no access token. */
@@ -55,10 +82,15 @@ public final class Tokens {
 
   /** Keycloak's answer to a password grant, successful or not. */
   public static JsonNode tryGrant(String issuerUri, String username, String password) {
+    return tryGrant(issuerUri, CLIENT_ID, username, password);
+  }
+
+  private static JsonNode tryGrant(
+      String issuerUri, String clientId, String username, String password) {
     try {
       String body =
           "grant_type=password&client_id="
-              + CLIENT_ID
+              + clientId
               + "&username="
               + URLEncoder.encode(username, StandardCharsets.UTF_8)
               + "&password="
