@@ -39,9 +39,13 @@ public class SecurityConfig {
         .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
         .authorizeHttpRequests(
             a -> a.requestMatchers("/actuator/health").permitAll().anyRequest().authenticated())
-        // A refused token answers through the same entry point as a missing one: the envelope.
+        // A refused token answers through the same handlers as a missing one: the envelope
+        // (keel-spring-boot:api-and-errors §14.3).
         .oauth2ResourceServer(
-            o -> o.jwt(jwt -> {}).authenticationEntryPoint(authenticationEntryPoint))
+            o ->
+                o.jwt(jwt -> {})
+                    .authenticationEntryPoint(authenticationEntryPoint)
+                    .accessDeniedHandler(accessDeniedHandler))
         .exceptionHandling(
             e ->
                 e.authenticationEntryPoint(authenticationEntryPoint)

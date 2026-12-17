@@ -1,11 +1,20 @@
 package com.cloak.server;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assumptions.assumeThat;
 
 import com.cloak.server.support.IntegrationTestBase;
 import com.cloak.server.support.Tokens;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.HttpHeaders;
@@ -21,14 +30,26 @@ import org.springframework.test.web.servlet.client.RestTestClient;
  */
 class TokenRejectionIntegrationTest extends IntegrationTestBase {
 
+  private static final ObjectMapper MAPPER = new ObjectMapper();
+
   @LocalServerPort int port;
 
   @Test
-  void tokenWithoutTheServersAudience_isUnauthorized() {
-    String token = Tokens.accessToken(issuerUri(), "alice", Tokens.NO_AUDIENCE_CLIENT_ID);
+  void tokenForAnotherServer_isUnauthorized() {
+    String token = Tokens.accessToken(issuerUri(), "alice", Tokens.OTHER_AUDIENCE_CLIENT_ID);
     assertThat(Tokens.claim(token, "aud").toString())
-        .as("the token is for no cloak-api audience")
+        .as("the token names another server's audience, not cloak-api")
+        .contains("other-api")
         .doesNotContain("cloak-api");
+    assertThat(Tokens.claim(token, "iss").asText()).isEqualTo(issuerUri());
+
+    expectUnauthorized(token);
+  }
+
+  @Test
+  void tokenWithNoAudience_isUnauthorized() {
+    String token = Tokens.accessToken(issuerUri(), "alice", Tokens.NO_AUDIENCE_CLIENT_ID);
+    assertThat(Tokens.claim(token, "aud").isMissingNode()).as("the token has no aud").isTrue();
     assertThat(Tokens.claim(token, "iss").asText()).isEqualTo(issuerUri());
 
     expectUnauthorized(token);
@@ -39,8 +60,8 @@ class TokenRejectionIntegrationTest extends IntegrationTestBase {
     // The same realm and keys reached through another host name: Keycloak names the host the
     // token was asked through in iss, so the signature holds and only iss is wrong.
     String otherIssuer = issuerUri().replace("://localhost:", "://127.0.0.1:");
-    assertThat(otherIssuer)
-        .as("the test Keycloak is reached as localhost")
+    assumeThat(otherIssuer)
+        .as("the test Keycloak is reached as localhost (not a remote Docker host)")
         .isNotEqualTo(issuerUri());
     String token = Tokens.accessToken(otherIssuer, "alice");
     assertThat(Tokens.claim(token, "iss").asText()).isEqualTo(otherIssuer);
@@ -73,6 +94,39 @@ class TokenRejectionIntegrationTest extends IntegrationTestBase {
             .encodeToString("{\"alg\":\"none\",\"typ\":\"JWT\"}".getBytes(StandardCharsets.UTF_8));
 
     expectUnauthorized(header + "." + parts[1] + ".");
+  }
+
+  @Test
+  void tokenSignedWithHmacOverThePublicKey_isUnauthorized() throws Exception {
+    // Algorithm confusion: HS256 keyed with the realm's public RSA modulus, which anyone can read.
+    JsonNode keys =
+        MAPPER.readTree(get(issuerUri() + "/protocol/openid-connect/certs")).get("keys");
+    byte[] publicKey = null;
+    for (JsonNode k : keys) {
+      if ("sig".equals(k.path("use").asText()) && "RSA".equals(k.path("kty").asText())) {
+        publicKey = Base64.getUrlDecoder().decode(k.get("n").asText());
+      }
+    }
+    assertThat(publicKey).as("the realm publishes an RSA signing key").isNotNull();
+    String header = b64("{\"alg\":\"HS256\",\"typ\":\"JWT\"}".getBytes(StandardCharsets.UTF_8));
+    Mac mac = Mac.getInstance("HmacSHA256");
+    mac.init(new SecretKeySpec(publicKey, "HmacSHA256"));
+    String claims = Tokens.accessToken(issuerUri(), "alice").split("\\.")[1];
+    String signingInput = header + "." + claims;
+    String token =
+        signingInput + "." + b64(mac.doFinal(signingInput.getBytes(StandardCharsets.US_ASCII)));
+
+    expectUnauthorized(token);
+  }
+
+  private static String b64(byte[] bytes) {
+    return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+  }
+
+  private static String get(String url) throws Exception {
+    return HttpClient.newHttpClient()
+        .send(HttpRequest.newBuilder(URI.create(url)).build(), HttpResponse.BodyHandlers.ofString())
+        .body();
   }
 
   private void expectUnauthorized(String token) {
