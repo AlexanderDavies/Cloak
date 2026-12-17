@@ -87,19 +87,29 @@ management:
       export:
         url: ${OTLP_HTTP_URL:http://localhost:4318}/v1/metrics
         step: 5s
+        connect-timeout: 1s
+        read-timeout: 10s
   # Boot 4 namespaces OTLP tracing/logging export separately from metrics (management.otlp.metrics.*),
   # and the OTel resource attributes (service.name) flow onto every signal here.
   opentelemetry:
     resource-attributes:
       service.name: cloak-server
+    # Telemetry fails open (keel-otel:telemetry §8): batched off the request path, a bounded span
+    # queue that drops when full, and every export bounded to 10 s with a 2 s connect.
     tracing:
       export:
+        timeout: 10s
+        max-queue-size: 2048
         otlp:
           endpoint: ${OTLP_HTTP_URL:http://localhost:4318}/v1/traces
+          timeout: 10s
+          connect-timeout: 2s
     logging:
       export:
         otlp:
           endpoint: ${OTLP_HTTP_URL:http://localhost:4318}/v1/logs
+          timeout: 10s
+          connect-timeout: 2s
   tracing:
     sampling:
       probability: 1.0          # sample everything in dev/test; tune per environment later
