@@ -1,4 +1,4 @@
-# Build: ./gradlew bootJar ; then docker build -t cloak-server:$(git rev-parse --short HEAD) .
+# Build: ./gradlew clean bootJar ; then docker build -t cloak-server:$(git rev-parse --short=12 HEAD) .
 # (keel-spring-boot:tooling-and-release §20.1). The jar disables the plain jar, so build/libs holds only the boot
 # jar, and it carries the migrations from ../db/migrations on its classpath.
 

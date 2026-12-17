@@ -33,7 +33,7 @@ the Flyway migrations, which the build copies from `../db/migrations` onto the c
 ## Package
 
 ```bash
-./gradlew bootJar && docker build -t cloak-server:$(git rev-parse --short HEAD) .
+./gradlew clean bootJar && docker build -t cloak-server:$(git rev-parse --short=12 HEAD) .
 ```
 
 The jar carries the migrations, so `java -jar` and the image migrate as `bootRun` does. The `Dockerfile`
