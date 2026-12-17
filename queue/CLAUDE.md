@@ -69,3 +69,6 @@ Keep this table current as topics and consumers are added.
 - **Partition by recipient `sub`:** per-recipient ordering; multi-device fan-out resolves devices downstream.
 - **At-least-once (target, roadmap H1):** consumers dedupe on message id; failures go to `cloak.messages.dlq` once
   retries are exhausted (Slice 4), never dropped. Today a record that fails is logged and skipped.
+- **The server's producer** sends with `acks=all`, idempotence on, `delivery.timeout.ms` 30000 and
+  `request.timeout.ms` 10000. Its sends are not yet awaited (roadmap H1): a send that fails is logged by topic and cause, never
+  its key or value.

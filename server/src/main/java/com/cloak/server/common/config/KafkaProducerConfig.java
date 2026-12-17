@@ -7,6 +7,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.core.ProducerFactory;
+import org.springframework.kafka.support.LoggingProducerListener;
 
 /**
  * Provides a typed {@code KafkaTemplate<String, OutboundEnvelope>} for the message publisher.
@@ -31,6 +32,11 @@ public class KafkaProducerConfig {
     // Boot's auto-configured template) does not reach it. Enable it explicitly so the producer span
     // joins the message trace (§10); the ObservationRegistry is resolved from the context.
     template.setObservationEnabled(true);
+    // A failed send is logged by topic and cause only. The default listener also logs the key (the
+    // recipient sub) and the envelope's text, which names sender and recipient (root invariant 3).
+    LoggingProducerListener<String, OutboundEnvelope> failures = new LoggingProducerListener<>();
+    failures.setIncludeContents(false);
+    template.setProducerListener(failures);
     return template;
   }
 }
