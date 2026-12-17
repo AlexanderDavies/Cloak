@@ -13,6 +13,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.web.servlet.client.RestTestClient;
 
 /**
@@ -20,6 +21,7 @@ import org.springframework.test.web.servlet.client.RestTestClient;
  * no call to Keycloak at start, and readiness does not include it (keel-keycloak:tokens-and-clients
  * §6). The Admin API client calls nothing at start either.
  */
+@DirtiesContext
 class KeycloakDownStartupIntegrationTest extends IntegrationTestBase {
 
   @LocalServerPort int port;
