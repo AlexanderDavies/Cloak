@@ -12,11 +12,8 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
-import org.keycloak.representations.idm.CredentialRepresentation;
-import org.keycloak.representations.idm.UserRepresentation;
 
 /**
  * The realm's login and token hardening (keel-keycloak:realm §5, §7, §8), proved against the
@@ -60,16 +57,20 @@ class RealmHardeningIntegrationTest extends IntegrationTestBase {
   void repeatedFailedLogins_lockTheAccount_evenForTheRightPassword() throws Exception {
     String username = "lockout-" + UUID.randomUUID();
     String password = "right-local-only";
-    createUser(username, password);
-    assertThat(Tokens.tryGrant(issuerUri(), username, password).has("access_token")).isTrue();
+    String id = createUser(username, password);
+    try {
+      assertThat(Tokens.tryGrant(issuerUri(), username, password).has("access_token")).isTrue();
 
-    for (int attempt = 0; attempt < FAILURE_FACTOR; attempt++) {
-      Tokens.tryGrant(issuerUri(), username, "wrong-local-only");
+      for (int attempt = 0; attempt < FAILURE_FACTOR; attempt++) {
+        Tokens.tryGrant(issuerUri(), username, "wrong-local-only");
+      }
+
+      JsonNode answer = Tokens.tryGrant(issuerUri(), username, password);
+      assertThat(answer.has("access_token")).isFalse();
+      assertThat(answer.get("error").asText()).isEqualTo("invalid_grant");
+    } finally {
+      deleteUser(id);
     }
-
-    JsonNode answer = Tokens.tryGrant(issuerUri(), username, password);
-    assertThat(answer.has("access_token")).isFalse();
-    assertThat(answer.get("error").asText()).isEqualTo("invalid_grant");
   }
 
   private static HttpResponse<String> refresh(String refreshToken) throws Exception {
@@ -94,23 +95,5 @@ class RealmHardeningIntegrationTest extends IntegrationTestBase {
             .GET()
             .build(),
         HttpResponse.BodyHandlers.ofString());
-  }
-
-  private static void createUser(String username, String password) {
-    CredentialRepresentation credential = new CredentialRepresentation();
-    credential.setType(CredentialRepresentation.PASSWORD);
-    credential.setValue(password);
-    credential.setTemporary(false);
-    UserRepresentation user = new UserRepresentation();
-    user.setUsername(username);
-    user.setEmail(username + "@example.com");
-    user.setEmailVerified(true);
-    user.setFirstName("Lock");
-    user.setLastName("Out");
-    user.setEnabled(true);
-    user.setCredentials(List.of(credential));
-    try (var created = keycloakAdmin().realm("cloak").users().create(user)) {
-      assertThat(created.getStatus()).isEqualTo(201);
-    }
   }
 }

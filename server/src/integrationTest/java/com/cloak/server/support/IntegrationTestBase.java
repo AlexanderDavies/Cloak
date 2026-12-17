@@ -1,7 +1,11 @@
 package com.cloak.server.support;
 
 import dasniko.testcontainers.keycloak.KeycloakContainer;
+import jakarta.ws.rs.core.Response;
+import java.util.List;
 import org.keycloak.admin.client.Keycloak;
+import org.keycloak.representations.idm.CredentialRepresentation;
+import org.keycloak.representations.idm.UserRepresentation;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -82,6 +86,46 @@ public abstract class IntegrationTestBase {
   /** Admin API client for the test Keycloak (master realm), for tests that add users. */
   protected static Keycloak keycloakAdmin() {
     return KEYCLOAK.getKeycloakAdminClient();
+  }
+
+  /** Base URL of the test Keycloak (no realm), for Admin API calls the admin client cannot make. */
+  protected static String keycloakUrl() {
+    return KEYCLOAK.getAuthServerUrl();
+  }
+
+  /**
+   * Creates an enabled user in the {@code cloak} realm with a complete profile, so the password
+   * grant needs no required action, and returns its id. Pair with {@link #deleteUser(String)}.
+   */
+  protected static String createUser(String username, String password) {
+    CredentialRepresentation credential = new CredentialRepresentation();
+    credential.setType(CredentialRepresentation.PASSWORD);
+    credential.setValue(password);
+    credential.setTemporary(false);
+    UserRepresentation user = new UserRepresentation();
+    user.setUsername(username);
+    user.setEmail(username + "@example.com");
+    user.setEmailVerified(true);
+    user.setFirstName("Test");
+    user.setLastName("User");
+    user.setEnabled(true);
+    user.setCredentials(List.of(credential));
+    try (Response created = keycloakAdmin().realm("cloak").users().create(user)) {
+      if (created.getStatus() != 201) {
+        throw new IllegalStateException("creating a test user: HTTP " + created.getStatus());
+      }
+      String path = created.getLocation().getPath();
+      return path.substring(path.lastIndexOf('/') + 1);
+    }
+  }
+
+  /** Deletes a user {@link #createUser(String, String)} made, so the shared realm stays clean. */
+  protected static void deleteUser(String id) {
+    try (Response deleted = keycloakAdmin().realm("cloak").users().delete(id)) {
+      if (deleted.getStatus() != 204) {
+        throw new IllegalStateException("deleting a test user: HTTP " + deleted.getStatus());
+      }
+    }
   }
 
   /** Base URL of the stack's embedded Prometheus (metrics query API). */
