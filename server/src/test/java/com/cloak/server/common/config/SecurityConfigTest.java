@@ -1,7 +1,6 @@
 package com.cloak.server.common.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
@@ -26,8 +25,7 @@ class SecurityConfigTest {
             keycloak + "/realms/cloak/protocol/openid-connect/certs",
             "cloak-api");
 
-    assertThatCode(() -> assertThat(new SecurityConfig().jwtDecoder(props)).isNotNull())
-        .doesNotThrowAnyException();
+    assertThat(new SecurityConfig().jwtDecoder(props)).isNotNull();
   }
 
   @Test
@@ -48,7 +46,9 @@ class SecurityConfigTest {
           Duration.ofSeconds(5),
           () ->
               assertThatThrownBy(() -> decoder.decode(tokenNeedingKeys()))
-                  .isInstanceOf(JwtException.class));
+                  .isInstanceOf(JwtException.class)
+                  .hasMessageContaining("/protocol/openid-connect/certs")
+                  .hasMessageContaining("timed out"));
     }
   }
 

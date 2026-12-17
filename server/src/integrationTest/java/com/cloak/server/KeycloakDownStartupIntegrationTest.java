@@ -39,7 +39,7 @@ class KeycloakDownStartupIntegrationTest extends IntegrationTestBase {
   }
 
   @Test
-  void keycloakUnreachable_serverStarts_healthIsUp() {
+  void decoderKeycloakUnreachable_serverStarts_healthIsUp() {
     assertThat(auth.issuerUri())
         .as("the decoder's Keycloak is the unreachable one")
         .isNotEqualTo(issuerUri());

@@ -1,8 +1,9 @@
 cloak:
   auth:
-    # Issuer and key URL apart: no discovery call to Keycloak at start (keel-keycloak:tokens-and-clients §3).
+    # Issuer and key URL apart: no discovery call to Keycloak at start
+    # (keel-keycloak:tokens-and-clients §3). The key URL defaults to the issuer's.
     issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8081/realms/cloak}
-    jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:http://localhost:8081/realms/cloak/protocol/openid-connect/certs}
+    jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:${cloak.auth.issuer-uri}/protocol/openid-connect/certs}
     audience: cloak-api
   keycloak-admin:
     token-uri: http://localhost:8081/realms/cloak/protocol/openid-connect/token

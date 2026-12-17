@@ -11,6 +11,7 @@ import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
+import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtValidators;
@@ -47,7 +48,11 @@ public class SecurityConfig {
   @Bean
   JwtDecoder jwtDecoder(AuthProperties props) {
     // Keys from the key URL, never discovery: no call to Keycloak until the first token.
-    NimbusJwtDecoder decoder = NimbusJwtDecoder.withJwkSetUri(props.jwkSetUri()).build();
+    // RS256 only (keel-keycloak:tokens-and-clients §3), stated rather than left to the default.
+    NimbusJwtDecoder decoder =
+        NimbusJwtDecoder.withJwkSetUri(props.jwkSetUri())
+            .jwsAlgorithm(SignatureAlgorithm.RS256)
+            .build();
     OAuth2TokenValidator<Jwt> withIssuer = JwtValidators.createDefaultWithIssuer(props.issuerUri());
     OAuth2TokenValidator<Jwt> audience =
         jwt ->

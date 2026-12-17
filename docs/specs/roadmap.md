@@ -36,7 +36,7 @@ onto Keel's shape without changing behaviour; hardening (H) changes behaviour an
 | R5 | iam: runbooks, production settings, the `cloak-api` scope and roles | ⬜ |
 | R6 | server: entry class `CloakApplication` | ⬜ |
 | H1 | server, queue: awaited send with an outbox, idempotent consumers, dead-lettering (with Feature 4) | ⬜ |
-| H2 | server: answer 503 while Keycloak is unreachable, with a key cache (starting without Keycloak is done) | ⬜ |
+| H2 | server: 503 (not 401) while Keycloak is unreachable; key cache with outage tolerance and a rate-limited `kid` refetch; wrong-`iss` and wrong-`aud` tests (starting without Keycloak is done) | ⬜ |
 | H3 | db, server: uuidv7 device keys, optimistic locking on `device`, message retention (with Feature 4) | ⬜ |
 | H4 | iam, app: Keel's redirect URI scheme (contract change) | ⬜ |
 | H5 | app: logout wipe; minimum app version (`X-App-Version`, 426) | ⬜ |

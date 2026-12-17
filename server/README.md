@@ -176,9 +176,11 @@ server-stamped sender `sub` (not client-supplied); `conversationId` is forwarded
 the validated inbound frame.
 
 **Auth model:** JWKS-validated Keycloak tokens (issuer `http://localhost:8081/realms/cloak`,
-audience `cloak-api`). The issuer (`KEYCLOAK_ISSUER_URI`) and the realm's key URL
-(`KEYCLOAK_JWK_SET_URI`) are configured apart, so the server makes no call to Keycloak at start: it
-starts while Keycloak is down and fetches the keys with the first token. Local-dev seed users `alice` / `bob` (password `dev-local-only`) are available
+audience `cloak-api`, RS256 only). The issuer (`KEYCLOAK_ISSUER_URI`) and the realm's key URL
+(`KEYCLOAK_JWK_SET_URI`, defaulting to the issuer's) are configured apart, so the server makes no
+call to Keycloak at start: it starts while Keycloak is down and fetches the keys with the first
+token. Until Keycloak answers, valid tokens get 401 (not yet 503: roadmap H2), and each such
+request logs an error. Local-dev seed users `alice` / `bob` (password `dev-local-only`) are available
 via the seeded realm (`iam/realm/cloak-realm.json`).
 
 ### `GET /v1/messages`
