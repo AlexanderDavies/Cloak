@@ -172,9 +172,9 @@ public abstract class IntegrationTestBase {
     r.add("spring.kafka.bootstrap-servers", KAFKA::getBootstrapServers);
     r.add("spring.kafka.properties.schema.registry.url", IntegrationTestBase::schemaRegistryUrl);
     r.add("spring.threads.virtual.enabled", () -> "true");
-    // Resource-server issuer: both the typed config (cloak.auth) and Boot's JWT decoder.
+    // Resource server: the issuer tokens must name, and the realm's key URL.
     r.add("cloak.auth.issuer-uri", IntegrationTestBase::issuerUri);
-    r.add("spring.security.oauth2.resourceserver.jwt.issuer-uri", IntegrationTestBase::issuerUri);
+    r.add("cloak.auth.jwk-set-uri", () -> issuerUri() + "/protocol/openid-connect/certs");
     // Keycloak Admin API: point the service-account client at the test Keycloak container.
     r.add(
         "cloak.keycloak-admin.token-uri",
