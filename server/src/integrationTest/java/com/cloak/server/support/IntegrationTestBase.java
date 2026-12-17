@@ -166,7 +166,7 @@ public abstract class IntegrationTestBase {
     r.add("cloak.messages.backlog-settle-lag", () -> "-60s");
     r.add("spring.datasource.username", () -> "cloak_app");
     r.add("spring.datasource.password", () -> "local-only-app");
-    // Flyway migrates ../db/migrations as the schema owner; the app role has DML only.
+    // Flyway migrates the classpath copy of db/migrations as the owner; the app role has DML only.
     r.add("spring.flyway.user", () -> "cloak_owner");
     r.add("spring.flyway.password", () -> "local-only-owner");
     r.add("spring.kafka.bootstrap-servers", KAFKA::getBootstrapServers);

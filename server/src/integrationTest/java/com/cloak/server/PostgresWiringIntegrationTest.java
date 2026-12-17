@@ -4,6 +4,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.cloak.server.support.IntegrationTestBase;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.List;
+import java.util.stream.Stream;
+import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.MigrationInfo;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -16,6 +24,27 @@ import org.springframework.jdbc.core.JdbcTemplate;
 class PostgresWiringIntegrationTest extends IntegrationTestBase {
 
   @Autowired JdbcTemplate jdbc;
+  @Autowired Flyway flyway;
+
+  @Test
+  void migrationsComeFromTheClasspath_andAreEveryFileInDbMigrations() throws IOException {
+    // The build copies ../db/migrations into the jar, so java -jar and the image migrate too.
+    assertThat(Arrays.stream(flyway.getConfiguration().getLocations()).map(Object::toString))
+        .containsExactly("classpath:db/migration");
+
+    List<String> onDisk;
+    try (Stream<Path> files = Files.list(Path.of("../db/migrations"))) {
+      onDisk =
+          files
+              .map(f -> f.getFileName().toString())
+              .filter(n -> n.endsWith(".sql"))
+              .sorted()
+              .toList();
+    }
+    List<String> applied =
+        Arrays.stream(flyway.info().applied()).map(MigrationInfo::getScript).sorted().toList();
+    assertThat(applied).isNotEmpty().isEqualTo(onDisk);
+  }
 
   @Test
   void flywayRanAsOwner_andOwnsTheSchema() {

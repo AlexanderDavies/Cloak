@@ -62,8 +62,8 @@ spring:
         options: "-c statement_timeout=5s -c lock_timeout=2s -c idle_in_transaction_session_timeout=10s"
   flyway:
     enabled: true
-    # Single source of truth for the schema (root db/ folder), per db/CLAUDE.md.
-    locations: filesystem:../db/migrations
+    # The build copies ../db/migrations (the one copy of the schema) here, so the jar carries them.
+    locations: classpath:db/migration
     user: cloak_owner                # owns the schema; keep flyway.table and the schema at their defaults
     password: local-only-owner
     init-sqls: SET lock_timeout = '5s'

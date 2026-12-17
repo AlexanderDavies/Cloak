@@ -26,8 +26,22 @@ Server starts on `http://localhost:8080` by default.
 ```
 
 Integration tests start real Postgres, Kafka, and Keycloak containers and apply
-the Flyway migrations from `../db/migrations`. Quality gates (Checkstyle, JaCoCo
+the Flyway migrations, which the build copies from `../db/migrations` onto the classpath
+(`processResources`, `PostgresWiringIntegrationTest`). Quality gates (Checkstyle, JaCoCo
 ≥90%) fail the build on violation — see root `CLAUDE.md`.
+
+## Package
+
+```bash
+./gradlew bootJar && docker build -t cloak-server:$(git rev-parse --short HEAD) .
+```
+
+The jar carries the migrations, so `java -jar` and the image migrate as `bootRun` does. The `Dockerfile`
+(keel-spring-boot:tooling-and-release §20.1) has two stages: the first splits the boot jar into Boot's layers, and
+the second runs them as uid 1001 on `eclipse-temurin` 25 JRE, pinned by version and digest (bump both together).
+`.dockerignore` lets in only the jar. Point it at the platform with `SPRING_DATASOURCE_URL`,
+`SPRING_DATASOURCE_PASSWORD`, `SPRING_FLYWAY_PASSWORD` and the other relaxed-binding variables. CI builds the
+image after `check` and fails if it runs as root.
 
 ## Configuration
 
