@@ -17,33 +17,37 @@ final class TestRealm {
 
   static final String CLIENT_ID = "cloak-test";
 
-  /** Like {@link #CLIENT_ID} but without the cloak-api audience: its tokens are for no server. */
+  /** Like {@link #CLIENT_ID} but with no audience mapper: its tokens carry no {@code aud}. */
   static final String NO_AUDIENCE_CLIENT_ID = "cloak-test-no-audience";
+
+  /** Like {@link #CLIENT_ID} but its tokens are for another server: {@code aud} is other-api. */
+  static final String OTHER_AUDIENCE_CLIENT_ID = "cloak-test-other-audience";
 
   /** Like {@link #CLIENT_ID} but its access tokens last {@link #SHORT_LIFESPAN_SECONDS}. */
   static final String SHORT_LIVED_CLIENT_ID = "cloak-test-short-lived";
 
-  static final int SHORT_LIFESPAN_SECONDS = 5;
+  static final int SHORT_LIFESPAN_SECONDS = 10;
 
   private TestRealm() {}
 
   /**
-   * Creates the test clients unless they exist: {@link #CLIENT_ID}, {@link #NO_AUDIENCE_CLIENT_ID}
-   * and {@link #SHORT_LIVED_CLIENT_ID}.
+   * Creates the test clients unless they exist: {@link #CLIENT_ID}, {@link #NO_AUDIENCE_CLIENT_ID},
+   * {@link #OTHER_AUDIENCE_CLIENT_ID} and {@link #SHORT_LIVED_CLIENT_ID}.
    */
   static void addTestClients(Keycloak admin) {
     RealmResource realm = admin.realm("cloak");
-    addClient(realm, CLIENT_ID, true, null);
-    addClient(realm, NO_AUDIENCE_CLIENT_ID, false, null);
-    addClient(realm, SHORT_LIVED_CLIENT_ID, true, SHORT_LIFESPAN_SECONDS);
+    addClient(realm, CLIENT_ID, "cloak-api", null);
+    addClient(realm, NO_AUDIENCE_CLIENT_ID, null, null);
+    addClient(realm, OTHER_AUDIENCE_CLIENT_ID, "other-api", null);
+    addClient(realm, SHORT_LIVED_CLIENT_ID, "cloak-api", SHORT_LIFESPAN_SECONDS);
   }
 
   /**
-   * Public, password grant only, {@code fullScopeAllowed: false}; with the cloak-api audience
-   * mapper when {@code withAudience}, and its own access token lifespan when one is given.
+   * Public, password grant only, {@code fullScopeAllowed: false}; with an audience mapper for
+   * {@code audience} when one is given, and its own access token lifespan when one is given.
    */
   private static void addClient(
-      RealmResource realm, String clientId, boolean withAudience, Integer lifespanSeconds) {
+      RealmResource realm, String clientId, String audience, Integer lifespanSeconds) {
     if (!realm.clients().findByClientId(clientId).isEmpty()) {
       return;
     }
@@ -56,8 +60,8 @@ final class TestRealm {
     client.setStandardFlowEnabled(false);
     client.setDirectAccessGrantsEnabled(true);
     client.setFullScopeAllowed(false);
-    if (withAudience) {
-      client.setProtocolMappers(List.of(audienceMapper()));
+    if (audience != null) {
+      client.setProtocolMappers(List.of(audienceMapper(audience)));
     }
     if (lifespanSeconds != null) {
       client.setAttributes(Map.of("access.token.lifespan", lifespanSeconds.toString()));
@@ -69,16 +73,17 @@ final class TestRealm {
     }
   }
 
-  private static ProtocolMapperRepresentation audienceMapper() {
-    ProtocolMapperRepresentation audience = new ProtocolMapperRepresentation();
-    audience.setName("audience-cloak-api");
-    audience.setProtocol("openid-connect");
-    audience.setProtocolMapper("oidc-audience-mapper");
-    audience.setConfig(
+  private static ProtocolMapperRepresentation audienceMapper(String audience) {
+    ProtocolMapperRepresentation mapper = new ProtocolMapperRepresentation();
+    mapper.setName("audience-" + audience);
+    mapper.setProtocol("openid-connect");
+    mapper.setProtocolMapper("oidc-audience-mapper");
+    // included.custom.audience: the audience need not be a client in the realm.
+    mapper.setConfig(
         Map.of(
-            "included.client.audience", "cloak-api",
+            "included.custom.audience", audience,
             "id.token.claim", "false",
             "access.token.claim", "true"));
-    return audience;
+    return mapper;
   }
 }

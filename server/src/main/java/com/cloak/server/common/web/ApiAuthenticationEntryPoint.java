@@ -37,6 +37,8 @@ public class ApiAuthenticationEntryPoint implements AuthenticationEntryPoint {
       HttpServletResponse response,
       AuthenticationException authException)
       throws IOException {
+    // Any OAuth2 failure (a bad token, or a malformed one Spring would call invalid_request)
+    // becomes invalid_token: a 401 that never says which check failed.
     bearer.commence(
         request,
         response,

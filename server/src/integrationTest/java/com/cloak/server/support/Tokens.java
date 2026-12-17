@@ -18,8 +18,11 @@ public final class Tokens {
   /** The password-grant client {@link TestRealm} creates. */
   public static final String CLIENT_ID = TestRealm.CLIENT_ID;
 
-  /** A test client whose tokens lack the cloak-api audience. */
+  /** A test client whose tokens carry no {@code aud}. */
   public static final String NO_AUDIENCE_CLIENT_ID = TestRealm.NO_AUDIENCE_CLIENT_ID;
+
+  /** A test client whose tokens are for another server ({@code aud} other-api). */
+  public static final String OTHER_AUDIENCE_CLIENT_ID = TestRealm.OTHER_AUDIENCE_CLIENT_ID;
 
   /** A test client whose access tokens last {@link #SHORT_LIFESPAN_SECONDS}. */
   public static final String SHORT_LIVED_CLIENT_ID = TestRealm.SHORT_LIVED_CLIENT_ID;
