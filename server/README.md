@@ -76,7 +76,9 @@ validation yields one per field). `traceId` is on every body and also returned a
 `X-Trace-Id` response header (set by `CorrelationFilter`, which echoes an inbound `X-Trace-Id`
 or generates one). Error `message`s are sanitised, stable text — never stack traces, SQL,
 ciphertext, or PII. Auth failures (401/403) emit the same envelope from the Spring Security
-entry point / access-denied handler.
+entry point / access-denied handler. A 401 also carries `WWW-Authenticate`: `Bearer` with no
+token, `Bearer error="invalid_token", error_description="Invalid token"` with a refused one, never
+which check failed.
 
 ### `GET /v1/me`
 
@@ -86,7 +88,7 @@ Returns the authenticated caller's Keycloak `sub`.
 Authorization: Bearer <Keycloak access token>
 → 200 { "data": { "sub": "<sub>" }, "errors": null, "traceId": "<id>" }
 → 401 { "data": null, "errors": [ { "code": "UNAUTHORIZED", "message": "Authentication required" } ], "traceId": "<id>" }
-     when the token is missing, expired, or fails audience validation
+     when the token is missing, expired, wrongly signed, or has the wrong issuer or audience
 ```
 
 ### `PUT /v1/keys`
@@ -182,7 +184,10 @@ server-stamped sender `sub` (not client-supplied); `conversationId` is forwarded
 the validated inbound frame.
 
 **Auth model:** JWKS-validated Keycloak tokens (issuer `http://localhost:8081/realms/cloak`,
-audience `cloak-api`, RS256 only). The issuer (`KEYCLOAK_ISSUER_URI`) and the realm's key URL
+audience `cloak-api`, RS256 only, `exp`/`nbf` with 60 s clock skew: `cloak.auth.clock-skew`,
+at most 60 s). `TokenRejectionIntegrationTest` and `ExpiredTokenIntegrationTest` prove a wrong
+audience, a wrong issuer, an altered signature, `alg: none` and an expired token each get 401. The
+issuer (`KEYCLOAK_ISSUER_URI`) and the realm's key URL
 (`KEYCLOAK_JWK_SET_URI`, defaulting to the issuer's) are configured apart, so the server makes no
 call to Keycloak at start: it starts while Keycloak is down and fetches the keys with the first
 token. Until Keycloak answers, valid tokens get 401 (not yet 503: roadmap H2), and each such

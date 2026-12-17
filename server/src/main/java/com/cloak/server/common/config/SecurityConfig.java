@@ -2,18 +2,20 @@ package com.cloak.server.common.config;
 
 import com.cloak.server.common.web.ApiAccessDeniedHandler;
 import com.cloak.server.common.web.ApiAuthenticationEntryPoint;
+import java.util.List;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
-import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
-import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
-import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtClaimNames;
+import org.springframework.security.oauth2.jwt.JwtClaimValidator;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtIssuerValidator;
+import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
 import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.web.SecurityFilterChain;
@@ -37,7 +39,9 @@ public class SecurityConfig {
         .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
         .authorizeHttpRequests(
             a -> a.requestMatchers("/actuator/health").permitAll().anyRequest().authenticated())
-        .oauth2ResourceServer(o -> o.jwt(jwt -> {}))
+        // A refused token answers through the same entry point as a missing one: the envelope.
+        .oauth2ResourceServer(
+            o -> o.jwt(jwt -> {}).authenticationEntryPoint(authenticationEntryPoint))
         .exceptionHandling(
             e ->
                 e.authenticationEntryPoint(authenticationEntryPoint)
@@ -53,14 +57,17 @@ public class SecurityConfig {
         NimbusJwtDecoder.withJwkSetUri(props.jwkSetUri())
             .jwsAlgorithm(SignatureAlgorithm.RS256)
             .build();
-    OAuth2TokenValidator<Jwt> withIssuer = JwtValidators.createDefaultWithIssuer(props.issuerUri());
+    // A token with no aud at all fails here too, rather than throwing.
     OAuth2TokenValidator<Jwt> audience =
-        jwt ->
-            jwt.getAudience().contains(props.audience())
-                ? OAuth2TokenValidatorResult.success()
-                : OAuth2TokenValidatorResult.failure(
-                    new OAuth2Error("invalid_audience", "Missing required audience", null));
-    decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(withIssuer, audience));
+        new JwtClaimValidator<List<String>>(
+            JwtClaimNames.AUD, aud -> aud != null && aud.contains(props.audience()));
+    // Spring's defaults (token type, mTLS thumbprint) plus iss, exp and nbf with the stated skew.
+    decoder.setJwtValidator(
+        JwtValidators.createDefaultWithValidators(
+            List.of(
+                new JwtIssuerValidator(props.issuerUri()),
+                new JwtTimestampValidator(props.clockSkew()),
+                audience)));
     return decoder;
   }
 }

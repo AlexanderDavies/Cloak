@@ -80,7 +80,7 @@ public abstract class IntegrationTestBase {
 
   static {
     Startables.deepStart(POSTGRES, KAFKA, SCHEMA_REGISTRY, KEYCLOAK, LGTM).join();
-    TestRealm.addTestClient(KEYCLOAK.getKeycloakAdminClient());
+    TestRealm.addTestClients(KEYCLOAK.getKeycloakAdminClient());
   }
 
   /** Admin API client for the test Keycloak (master realm), for tests that add users. */

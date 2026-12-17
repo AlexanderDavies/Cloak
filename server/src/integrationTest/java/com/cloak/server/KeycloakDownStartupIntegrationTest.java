@@ -37,7 +37,7 @@ class KeycloakDownStartupIntegrationTest extends IntegrationTestBase {
     @Primary
     AuthProperties unreachableKeycloak() {
       String realm = "http://127.0.0.1:" + closedPort() + "/realms/cloak";
-      return new AuthProperties(realm, realm + "/protocol/openid-connect/certs", "cloak-api");
+      return new AuthProperties(realm, realm + "/protocol/openid-connect/certs", "cloak-api", null);
     }
   }
 
