@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 
 struct BacklogMessage: Codable, Equatable, Sendable {
     let messageId: String
@@ -20,8 +21,11 @@ protocol MessageHistoryClient: Sendable {
     func fetchHistory(cursor: String?, limit: Int, accessToken: String) async throws -> BacklogPage
 }
 
-/// Calls `GET /v1/messages?cursor=&limit=` with a bearer token and unwraps the `{ "data": … }` envelope.
+/// Calls `GET /v1/messages?cursor=&limit=` with a bearer token and unwraps the server's envelope. A failure
+/// is logged with the server's codes and `traceId` and rethrown unchanged.
 struct HTTPMessageHistoryClient: MessageHistoryClient {
+    private static let log = Log.logger(category: "network")
+
     let baseURL: URL
     let runner: HTTPGetRunner
 
@@ -37,9 +41,11 @@ struct HTTPMessageHistoryClient: MessageHistoryClient {
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
-        let data = try await runner.get(request)
-        return try JSONDecoder().decode(HistoryEnvelope.self, from: data).data
+        do {
+            return try WrappedResponse<BacklogPage>.data(from: try await runner.get(request))
+        } catch {
+            Self.log.requestFailed("messages.fetchHistory", error)
+            throw error
+        }
     }
-
-    private struct HistoryEnvelope: Decodable { let data: BacklogPage }
 }

@@ -69,6 +69,15 @@ since-replaced identity) is skipped and counted, and the conversation list says 
 wedge the messages behind it. A transient local failure (the dedupe check or the save) does **not**
 advance the mark: it is retried on every later sync and the list shows a banner until it succeeds.
 
+Every client decodes the server's `{data, errors, traceId}` envelope through one type,
+`WrappedResponse` (`Foundation/Network`). A failed request throws `HTTPStatusError`, carrying the
+status, the envelope's error codes and its `traceId`, and the client logs it under a fixed operation
+name (`keys.fetchBundle`, `users.lookup`, …), never its URL, which can hold a `sub` or a handle. A
+store that falls back on a failed read or write (the backlog mark, the registration flag, a session or
+identity load) logs the failure first. Logs go through `os.Logger` (`Log.logger(category:)`) and carry
+codes and ids only: `Log.kind(of:)` gives an SQLite or URL error code, or else the error's type name,
+never its description, which can hold SQL or payload. Filter them in Console by subsystem `com.cloak`.
+
 Key generation uses [LibSignalClient](https://github.com/signalapp/libsignal) (CocoaPods, prebuilt FFI
 binary). The on-device database is encrypted via GRDB/SQLCipher; the passphrase is a 32-byte random
 secret stored in the iOS Keychain (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`).

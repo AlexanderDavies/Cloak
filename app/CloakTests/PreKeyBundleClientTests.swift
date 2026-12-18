@@ -86,6 +86,28 @@ import Foundation
         #expect(bundle.oneTimePreKey?.keyId == 42)
         #expect(bundle.kyberPreKey.keyId == 1)
     }
+
+    // MARK: - Failures keep the server's codes and traceId (keel-ios:api-and-errors §7.2)
+
+    @Test func serverError_reachesTheCallerWithCodesAndTraceId() async throws {
+        let failure = HTTPStatusError(status: 503, codes: ["UNAVAILABLE"], traceId: "trace-503")
+        let client = HTTPPreKeyBundleClient(
+            baseURL: URL(string: "https://api")!, runner: MockGetRunner(result: .failure(failure)))
+
+        await #expect(throws: failure) {
+            try await client.fetchBundle(sub: "alice-uuid", accessToken: "my-token")
+        }
+    }
+
+    @Test func replyWithoutData_throwsWithItsTraceId() async throws {
+        let body = Data(#"{"data":null,"errors":[{"code":"NO_BUNDLE"}],"traceId":"trace-empty"}"#.utf8)
+        let client = HTTPPreKeyBundleClient(
+            baseURL: URL(string: "https://api")!, runner: MockGetRunner(result: .success(body)))
+
+        await #expect(throws: HTTPStatusError(status: 200, codes: ["NO_BUNDLE"], traceId: "trace-empty")) {
+            try await client.fetchBundle(sub: "alice-uuid", accessToken: "my-token")
+        }
+    }
 }
 
 // MARK: - Test helpers

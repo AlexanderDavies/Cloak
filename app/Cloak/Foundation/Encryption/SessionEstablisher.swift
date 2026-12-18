@@ -1,5 +1,6 @@
 import Foundation
 import LibSignalClient
+import OSLog
 
 /// Establishes an outbound PQXDH session with a remote peer from a `RemotePreKeyBundle`.
 ///
@@ -18,6 +19,8 @@ protocol SessionEstablishing: Sendable {
 }
 
 struct SessionEstablisher: SessionEstablishing {
+    private static let log = Log.logger(category: "encryption")
+
     let store: SignalKeyStore
     /// This device's address: `ProtocolAddress(name: mySub, deviceId: 1)`.
     let localAddress: ProtocolAddress
@@ -26,9 +29,13 @@ struct SessionEstablisher: SessionEstablishing {
         guard let address = try? ProtocolAddress(name: recipientSub, deviceId: deviceId) else {
             return false
         }
-        // `try?` yields SessionRecord?? — outer nil means the load threw; inner nil means no session.
-        let loaded = try? store.exclusively { try store.loadSession(for: address, context: NullContext()) }
-        return (loaded ?? nil) != nil
+        // A load that throws reads as "no session", as before: the caller establishes a fresh one.
+        do {
+            return try store.exclusively { try store.loadSession(for: address, context: NullContext()) } != nil
+        } catch {
+            Self.log.error("Session load failed \(Log.kind(of: error), privacy: .public)")
+            return false
+        }
     }
 
     func establishOutbound(with bundle: RemotePreKeyBundle, recipientSub: String) throws {

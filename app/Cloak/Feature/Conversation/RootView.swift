@@ -1,5 +1,6 @@
 import GRDB
 import LibSignalClient
+import OSLog
 import SwiftUI
 import UIKit
 
@@ -7,6 +8,8 @@ import UIKit
 /// conversation list. Pure UI wiring — verified by manual E2E (`./dev.sh up` + run) and the injected
 /// view models' units, not by units on the view itself (keel-ios:testing).
 struct RootView: View {
+    private static let log = Log.logger(category: "app")
+
     private let auth: AuthService
     private let registration: DeviceRegistrationService
     private let database: DatabaseQueue
@@ -36,8 +39,17 @@ struct RootView: View {
         self.registration = registration
         self.database = database
         self.baseURL = baseURL
-        self.repository = try? GRDBMessageRepository(database: database)
-        self.backlogCursor = try? GRDBBacklogCursor(database: database)
+        // Either failing shows `persistenceFailure`; the cause is logged, never shown.
+        do {
+            let repository = try GRDBMessageRepository(database: database)
+            let backlogCursor = try GRDBBacklogCursor(database: database)
+            self.repository = repository
+            self.backlogCursor = backlogCursor
+        } catch {
+            Self.log.error("Message store failed to open \(Log.kind(of: error), privacy: .public)")
+            self.repository = nil
+            self.backlogCursor = nil
+        }
     }
 
     var body: some View {

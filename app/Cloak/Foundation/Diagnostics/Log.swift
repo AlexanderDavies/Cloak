@@ -1,0 +1,39 @@
+import Foundation
+import GRDB
+import OSLog
+
+/// The app's `os.Logger`s (keel-ios:observability §15.1). Messages are fixed text plus ids, codes and the
+/// server `traceId`; never a body, token, `sub`, handle or an error's description, which can carry any of them.
+enum Log {
+    static let subsystem = "com.cloak"
+
+    static func logger(category: String) -> Logger {
+        Logger(subsystem: subsystem, category: category)
+    }
+
+    /// A safe label for a failure: the server's status, codes and `traceId`, an SQLite result code, a URL
+    /// error code, or else only the error's type name. Never `localizedDescription`: a GRDB error's text
+    /// carries its SQL and a decoding error's text carries the path into the payload.
+    static func kind(of error: Error) -> String {
+        switch error {
+        case let error as HTTPStatusError:
+            let codes = error.codes.isEmpty ? "-" : error.codes.joined(separator: ",")
+            return "http status=\(error.status) codes=\(codes) traceId=\(error.traceId ?? "-")"
+        case let error as DatabaseError:
+            return "sqlite code=\(error.extendedResultCode.rawValue)"
+        case let error as URLError:
+            return "url code=\(error.code.rawValue)"
+        default:
+            return "type=\(String(describing: type(of: error)))"
+        }
+    }
+}
+
+extension Logger {
+    /// Logs a failed request by a fixed operation name (never its URL, which can hold a `sub` or a handle)
+    /// with ``Log/kind(of:)``.
+    func requestFailed(_ operation: StaticString, _ error: Error) {
+        let kind = Log.kind(of: error)
+        self.error("\(String(describing: operation), privacy: .public) failed \(kind, privacy: .public)")
+    }
+}
