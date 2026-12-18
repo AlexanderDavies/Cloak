@@ -31,7 +31,7 @@ protocol BacklogSyncing: Sendable {
 /// local history (spec: decrypt-once → local plaintext is authoritative). Advances the high-water
 /// mark only past messages this device has actually consumed.
 struct BacklogSync: BacklogSyncing {
-    private static let log = Logger(subsystem: "com.cloak", category: "backlog")
+    private static let log = Log.logger(category: "backlog")
 
     let client: MessageHistoryClient
     let crypto: MessageCrypting
