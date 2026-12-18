@@ -6,9 +6,16 @@ import OSLog
 
 /// The fail-safe stores keep their fallback when the database fails, and the failure is now logged
 /// (keel-ios:api-and-errors §14.5: no `try?` swallowing) by its SQLite code, never its SQL.
-@Suite(.serialized) struct StoreFailureLoggingTests {
+@Suite(.serialized) final class StoreFailureLoggingTests {
+    private var paths: [String] = []
+
+    deinit {
+        for path in paths { try? FileManager.default.removeItem(atPath: path) }
+    }
+
     private func freshQueue() throws -> DatabaseQueue {
         let path = NSTemporaryDirectory() + "failing-\(UUID().uuidString).sqlite"
+        paths.append(path)
         return try EncryptedDatabase.open(path: path, passphrase: "k")
     }
 

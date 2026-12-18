@@ -5,7 +5,8 @@ import OSLog
 /// The app's `os.Logger`s (keel-ios:observability §15.1). Messages are fixed text plus ids, codes and the
 /// server `traceId`; never a body, token, `sub`, handle or an error's description, which can carry any of them.
 enum Log {
-    static let subsystem = "com.cloak"
+    /// The app's bundle id, so Console filters on it (keel-ios:observability).
+    static let subsystem = "com.cloak.app"
 
     static func logger(category: String) -> Logger {
         Logger(subsystem: subsystem, category: category)

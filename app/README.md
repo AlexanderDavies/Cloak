@@ -76,7 +76,7 @@ name (`keys.fetchBundle`, `users.lookup`, …), never its URL, which can hold a 
 store that falls back on a failed read or write (the backlog mark, the registration flag, a session or
 identity load) logs the failure first. Logs go through `os.Logger` (`Log.logger(category:)`) and carry
 codes and ids only: `Log.kind(of:)` gives an SQLite or URL error code, or else the error's type name,
-never its description, which can hold SQL or payload. Filter them in Console by subsystem `com.cloak`.
+never its description, which can hold SQL or payload. Filter them in Console by subsystem `com.cloak.app`, the bundle id.
 
 Key generation uses [LibSignalClient](https://github.com/signalapp/libsignal) (CocoaPods, prebuilt FFI
 binary). The on-device database is encrypted via GRDB/SQLCipher; the passphrase is a 32-byte random

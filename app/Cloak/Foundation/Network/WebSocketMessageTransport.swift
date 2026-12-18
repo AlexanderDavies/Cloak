@@ -11,7 +11,7 @@ enum WebSocketTransportError: Error {
 /// (keel-ios:concurrency, keel-ios:api-and-errors).
 /// Reconnection, backoff, and the persisted offline outbox (keel-ios:api-and-errors) are later slices.
 actor WebSocketMessageTransport: MessageTransport {
-    private static let log = Logger(subsystem: "com.cloak", category: "transport")
+    private static let log = Log.logger(category: "transport")
 
     private let url: URL
     private var task: URLSessionWebSocketTask?
