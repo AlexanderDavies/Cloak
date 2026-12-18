@@ -66,7 +66,9 @@ public class RouteMessageUseCase {
   public void route(RouteMessageCommand cmd) {
     // Checked first: a Keycloak sub is a 36-character UUID, and the column refuses longer ones, so
     // an over-long recipient is a bad frame to drop, not a database error that closes the session.
-    if (cmd.recipientSub() == null || cmd.recipientSub().length() > MAX_SUB_LENGTH) {
+    // Counted in code points, as the column's char_length is.
+    String recipient = cmd.recipientSub();
+    if (recipient == null || recipient.codePointCount(0, recipient.length()) > MAX_SUB_LENGTH) {
       throw new InvalidFrameException("recipient sub is missing or longer than 255 characters");
     }
     String expectedConversationId = ConversationId.canonical(cmd.senderSub(), cmd.recipientSub());

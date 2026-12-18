@@ -13,9 +13,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * The schema bounds every text column and closed set itself (keel-postgres:schema-and-data), so a
- * write that skipped the domain's checks still cannot store an out-of-contract value. Inserts run
- * as {@code cloak_app}, the role the server uses.
+ * The schema bounds its text columns, closed sets and contract ranges itself
+ * (keel-postgres:schema-and-data), so a write that skipped the domain's checks still cannot store
+ * an out-of-contract value. Inserts run as {@code cloak_app}, the role the server uses.
  */
 class SchemaConstraintsIntegrationTest extends IntegrationTestBase {
 
@@ -25,8 +25,8 @@ class SchemaConstraintsIntegrationTest extends IntegrationTestBase {
 
   @Autowired JdbcTemplate jdbc;
 
-  private void insertDevice(String ownerSub, String algorithm, Integer registrationId, int number) {
-    jdbc.update(
+  private int insertDevice(String ownerSub, String algorithm, Integer registrationId, int number) {
+    return jdbc.update(
         "insert into device (id, owner_sub, public_key, algorithm, registration_id, device_number)"
             + " values (?, ?, ?, ?, ?, ?)",
         UUID.randomUUID(),
@@ -37,8 +37,8 @@ class SchemaConstraintsIntegrationTest extends IntegrationTestBase {
         number);
   }
 
-  private void insertMessage(String sender, String recipient, String conversation, int type) {
-    jdbc.update(
+  private int insertMessage(String sender, String recipient, String conversation, int type) {
+    return jdbc.update(
         "insert into encrypted_message (id, sender_sub, recipient_sub, ciphertext,"
             + " conversation_id, sender_device_id, recipient_device_id, message_type)"
             + " values (?, ?, ?, ?, ?, 1, 1, ?)",
@@ -76,10 +76,21 @@ class SchemaConstraintsIntegrationTest extends IntegrationTestBase {
 
   @Test
   void inContractRows_areStored() {
-    insertDevice(sub(255), "CURVE25519", 16383, 1);
-    insertDevice(sub(36), "CURVE25519", 1, 2);
-    insertMessage(sub(255), sub(255), CONVERSATION, 2);
-    insertMessage(sub(36), sub(36), CONVERSATION, 3);
+    assertThat(insertDevice(sub(255), "CURVE25519", 16383, 1)).isEqualTo(1);
+    assertThat(insertDevice(sub(36), "CURVE25519", 1, 2)).isEqualTo(1);
+    assertThat(insertMessage(sub(255), sub(255), CONVERSATION, 2)).isEqualTo(1);
+    assertThat(insertMessage(sub(36), sub(36), CONVERSATION, 3)).isEqualTo(1);
+  }
+
+  @Test
+  void registrationIdNotNull_keepsPostgresDefaultName() {
+    // V5's temporary check must not take the name Postgres 18 gives the NOT NULL constraint.
+    assertThat(
+            jdbc.queryForList(
+                "select conname from pg_constraint where conrelid = 'device'::regclass"
+                    + " and contype = 'n' and conname like 'device_registration_id%'",
+                String.class))
+        .containsExactly("device_registration_id_not_null");
   }
 
   @ParameterizedTest(name = "device {0}")

@@ -254,4 +254,58 @@ class RoundTripIntegrationTest extends IntegrationTestBase {
 
     alice.close();
   }
+
+  @Test
+  @Tag("spec:messaging/missing-recipient-is-dropped")
+  void missingRecipient_frameIsDropped_sessionStaysOpen() throws Exception {
+    WebSocketSession alice = connect(Tokens.accessToken(issuerUri(), "alice"));
+    String id = UUID.randomUUID().toString();
+    String b64 = Base64.getEncoder().encodeToString(new byte[] {7, 8, 9});
+    String frame =
+        "{\"messageId\":\"%s\",\"toDeviceId\":1,\"fromDeviceId\":1,"
+            + "\"messageType\":3,\"conversationId\":\"%s\",\"ciphertext\":\"%s\"}";
+    alice.sendMessage(new TextMessage(frame.formatted(id, "a".repeat(64), b64)));
+
+    await()
+        .pollDelay(Duration.ofMillis(200))
+        .during(Duration.ofSeconds(2))
+        .atMost(Duration.ofSeconds(5))
+        .until(alice::isOpen);
+    assertThat(repository.find(new MessageId(id))).isEmpty();
+
+    alice.close();
+  }
+
+  /** 255 characters is the bound itself: the frame is routed, not dropped. */
+  @Test
+  void recipientOf255Characters_isRouted() throws Exception {
+    String aliceToken = Tokens.accessToken(issuerUri(), "alice");
+    String aliceSub = Tokens.subject(aliceToken);
+    WebSocketSession alice = connect(aliceToken);
+    String id = UUID.randomUUID().toString();
+    String sub255 = "y".repeat(255);
+    String b64 = Base64.getEncoder().encodeToString(new byte[] {7, 8, 9});
+    String frame =
+        "{\"messageId\":\"%s\",\"toSub\":\"%s\",\"toDeviceId\":1,\"fromDeviceId\":1,"
+            + "\"messageType\":3,\"conversationId\":\"%s\",\"ciphertext\":\"%s\"}";
+    alice.sendMessage(
+        new TextMessage(
+            frame.formatted(id, sub255, ConversationId.canonical(aliceSub, sub255), b64)));
+
+    await()
+        .atMost(Duration.ofSeconds(10))
+        .until(() -> repository.find(new MessageId(id)).isPresent());
+    assertThat(alice.isOpen()).isTrue();
+
+    alice.close();
+  }
+
+  private WebSocketSession connect(String token) throws Exception {
+    WebSocketHttpHeaders headers = new WebSocketHttpHeaders();
+    headers.setBearerAuth(token);
+    return new StandardWebSocketClient()
+        .execute(
+            new TextWebSocketHandler() {}, headers, URI.create("ws://localhost:" + port + "/ws"))
+        .get();
+  }
 }

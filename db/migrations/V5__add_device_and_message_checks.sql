@@ -9,7 +9,7 @@ ALTER TABLE device
   ADD CONSTRAINT device_owner_sub_length CHECK (char_length(owner_sub) <= 255) NOT VALID,
   ADD CONSTRAINT device_algorithm_known CHECK (algorithm IN ('CURVE25519')) NOT VALID,
   ADD CONSTRAINT device_registration_id_range CHECK (registration_id BETWEEN 1 AND 16383) NOT VALID,
-  ADD CONSTRAINT device_registration_id_not_null CHECK (registration_id IS NOT NULL) NOT VALID,
+  ADD CONSTRAINT device_registration_id_present CHECK (registration_id IS NOT NULL) NOT VALID,
   ADD CONSTRAINT device_device_number_positive CHECK (device_number >= 1) NOT VALID;
 
 ALTER TABLE encrypted_message

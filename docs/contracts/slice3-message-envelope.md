@@ -121,7 +121,8 @@ ownership validation remains deferred), **plus**:
   from the authenticated sender `sub` and the frame's `toSub` and compares it to the
   client-supplied value. On mismatch the frame is dropped: no delivery to the recipient, no
   persisted row.
-- **`toSub` is at most 255 characters** (1.1). A longer one is dropped the same way; a Keycloak
+- **`toSub` is required and at most 255 characters** (1.1). A missing or longer one is dropped the
+  same way; a Keycloak
   `sub` is a 36-character UUID, so no real client sends one. `encrypted_message.recipient_sub`
   has the same bound.
 
@@ -135,4 +136,4 @@ Unchanged from Slice 2 — contact discovery remains outside this slice's scope 
 | Version | Change |
 |---|---|
 | 1.0 | Slice 3: `conversationId` added, validated by the server. |
-| 1.1 | `toSub` longer than 255 characters is dropped (adoption fix now 10). |
+| 1.1 | A missing `toSub`, or one longer than 255 characters, is dropped (adoption fix now 10). |

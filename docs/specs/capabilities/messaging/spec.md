@@ -118,7 +118,7 @@ A 1:1 conversation's id SHALL be the SHA-256 hex of its two members' sorted `sub
 - **THEN** it matches the server's
 
 ### Requirement: Frame validation
-The server SHALL drop a frame whose conversation id does not match its sender and recipient, whose message type is unsupported, or whose recipient `sub` is longer than 255 characters, without persisting or delivering it.
+The server SHALL drop a frame whose conversation id does not match its sender and recipient, whose message type is unsupported, or whose recipient `sub` is missing or longer than 255 characters, without persisting or delivering it.
 
 #### Scenario: Mismatched conversation id is dropped
 - **WHEN** a frame's conversation id does not match its two members
@@ -130,6 +130,10 @@ The server SHALL drop a frame whose conversation id does not match its sender an
 
 #### Scenario: Over-long recipient is dropped
 - **WHEN** a frame's recipient `sub` is longer than 255 characters
+- **THEN** it is neither persisted nor delivered
+
+#### Scenario: Missing recipient is dropped
+- **WHEN** a frame has no recipient `sub`
 - **THEN** it is neither persisted nor delivered
 
 ### Requirement: Routing fields persisted

@@ -188,7 +188,7 @@ identity from the authenticated JWT `sub`. `conversationId` is a deterministic c
 against the authenticated sender and `toSub`, and **drops the frame** (no persistence, no publish)
 on mismatch. `messageType` is `2` (`SignalMessage`) or `3` (`PreKeySignalMessage`) — any other
 value is rejected the same way, since the recipient cannot decode it and a single undecodable row
-would break its whole backlog page. A `toSub` over 255 characters is dropped too (contract 1.1);
+would break its whole backlog page. A missing `toSub`, or one over 255 characters, is dropped too (contract 1.1);
 the database refuses one as well (`V5`), but the use case drops it first so the sender's session
 stays open (`RoundTripIntegrationTest`, `SchemaConstraintsIntegrationTest`).
 
