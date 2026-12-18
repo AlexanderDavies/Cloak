@@ -22,6 +22,9 @@ public class RouteMessageUseCase {
   /** libsignal {@code PreKeySignalMessage} — the first message in a new session. */
   private static final int TYPE_PREKEY_SIGNAL_MESSAGE = 3;
 
+  /** Longest recipient {@code sub} (slice3-message-envelope 1.1); the column has the same bound. */
+  private static final int MAX_SUB_LENGTH = 255;
+
   private final MessageRepositoryPort repository;
   private final MessagePublisherPort publisher;
   private final TransactionTemplate tx;
@@ -56,11 +59,16 @@ public class RouteMessageUseCase {
    * @param cmd the routing command (sender already resolved from the authenticated principal)
    * @throws InvalidFrameException if {@code cmd.conversationId()} does not match {@link
    *     ConversationId#canonical(String, String)} for the sender/recipient pair, or if {@code
-   *     cmd.messageType()} is not a supported libsignal type — the frame is rejected before
-   *     persistence or publication
+   *     cmd.messageType()} is not a supported libsignal type, or if {@code cmd.recipientSub()} is
+   *     longer than 255 characters — the frame is rejected before persistence or publication
    */
   @Observed(name = "cloak.message.route") // emits a use-case latency timer + a span (§10.4)
   public void route(RouteMessageCommand cmd) {
+    // Checked first: a Keycloak sub is a 36-character UUID, and the column refuses longer ones, so
+    // an over-long recipient is a bad frame to drop, not a database error that closes the session.
+    if (cmd.recipientSub() == null || cmd.recipientSub().length() > MAX_SUB_LENGTH) {
+      throw new InvalidFrameException("recipient sub is missing or longer than 255 characters");
+    }
     String expectedConversationId = ConversationId.canonical(cmd.senderSub(), cmd.recipientSub());
     if (!expectedConversationId.equals(cmd.conversationId())) {
       throw new InvalidFrameException("conversationId does not match sender/recipient");

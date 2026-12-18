@@ -22,7 +22,7 @@ class DeviceEntity {
   @Column(name = "algorithm", nullable = false)
   private String algorithm;
 
-  @Column(name = "registration_id")
+  @Column(name = "registration_id", nullable = false)
   private Integer registrationId;
 
   @Column(name = "device_number", nullable = false)

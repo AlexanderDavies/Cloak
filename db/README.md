@@ -43,6 +43,12 @@ Flyway SQL lives in `migrations/`, named `V{n}__{description}.sql`. It is the si
 | `V2` | Slice 1 — Signal prekey registry: `signed_prekey` and `one_time_prekey` (with `consumed_at` for atomic X3DH consumption) |
 | `V3` | Slice 2 — `kyber_prekey` table for ML-KEM-1024 (PQXDH last-resort Kyber key per device) |
 | `V4` | Slice 3 — `encrypted_message` gains `conversation_id`, `sender_device_id`, `recipient_device_id`, `message_type`; drops the always-null `device_id`. **Destructive:** truncates `encrypted_message` first (see below) |
+| `V5` | `CHECK`s added `NOT VALID`: `owner_sub`, `sender_sub`, `recipient_sub` at most 255 characters; `algorithm` is `CURVE25519`; `registration_id` 1..16383 and not null; `device_number` ≥ 1; `conversation_id` is 64 lowercase hex; `message_type` 2 or 3 |
+| `V6` | Validates V5's checks against existing rows (reads and writes go on during the scan) |
+| `V7` | `device.registration_id` `SET NOT NULL` (no scan: V6 validated the check), then drops the now-redundant check |
+
+**V6 fails on a developer database holding a row outside these bounds** (for example a `device` without a
+`registration_id`). No code path writes one, so it should not happen; if it does, remove the row and re-run.
 
 **V4 truncates `encrypted_message`.** The new columns are `NOT NULL` with no default, which cannot be added to a table that already holds rows. Pre-release this is safe and deliberate: the table is a delivery queue of ciphertext, and decrypt-once means a row already delivered can never be decrypted again — there is nothing to backfill and nothing of value to keep. A developer database that predates this branch loses its queued ciphertext, not any readable history (local device history is authoritative).
 
