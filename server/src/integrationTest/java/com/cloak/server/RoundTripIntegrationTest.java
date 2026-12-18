@@ -11,6 +11,7 @@ import com.cloak.server.support.Tokens;
 import java.net.URI;
 import java.time.Duration;
 import java.util.Base64;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Tag;
@@ -213,5 +214,44 @@ class RoundTripIntegrationTest extends IntegrationTestBase {
 
     alice.close();
     bob.close();
+  }
+
+  /**
+   * A recipient {@code sub} over 255 characters is dropped like any invalid frame: not persisted,
+   * not delivered, and the sender's session stays open (the database bound is only a backstop).
+   */
+  @Test
+  @Tag("spec:messaging/over-long-recipient-is-dropped")
+  void overLongRecipient_frameIsDropped_sessionStaysOpen() throws Exception {
+    String aliceToken = Tokens.accessToken(issuerUri(), "alice");
+    String aliceSub = Tokens.subject(aliceToken);
+    WebSocketHttpHeaders aliceHeaders = new WebSocketHttpHeaders();
+    aliceHeaders.setBearerAuth(aliceToken);
+    WebSocketSession alice =
+        new StandardWebSocketClient()
+            .execute(
+                new TextWebSocketHandler() {},
+                aliceHeaders,
+                URI.create("ws://localhost:" + port + "/ws"))
+            .get();
+
+    String id = UUID.randomUUID().toString(); // not one another test in this class stores
+    String longSub = "x".repeat(256);
+    String b64 = Base64.getEncoder().encodeToString(new byte[] {7, 8, 9});
+    // The canonical id for the pair, so only the recipient's length is wrong.
+    String conversationId = ConversationId.canonical(aliceSub, longSub);
+    String frame =
+        "{\"messageId\":\"%s\",\"toSub\":\"%s\",\"toDeviceId\":1,\"fromDeviceId\":1,"
+            + "\"messageType\":3,\"conversationId\":\"%s\",\"ciphertext\":\"%s\"}";
+    alice.sendMessage(new TextMessage(frame.formatted(id, longSub, conversationId, b64)));
+
+    await()
+        .pollDelay(Duration.ofMillis(200))
+        .during(Duration.ofSeconds(2))
+        .atMost(Duration.ofSeconds(5))
+        .until(alice::isOpen);
+    assertThat(repository.find(new MessageId(id))).isEmpty();
+
+    alice.close();
   }
 }
