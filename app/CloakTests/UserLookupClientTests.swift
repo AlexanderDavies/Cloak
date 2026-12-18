@@ -63,12 +63,24 @@ import Foundation
     }
 
     @Test func lookupMaps404ToNotFound() async throws {
-        let mockRunner = MockGetRunner(result: .failure(HTTPStatusError.status(404)))
+        let notFound = HTTPStatusError(status: 404, codes: ["NOT_FOUND"], traceId: "t")
+        let mockRunner = MockGetRunner(result: .failure(notFound))
         let client = HTTPUserLookupClient(
             baseURL: URL(string: "https://api.example.com")!,
             runner: mockRunner)
 
         await #expect(throws: UserLookupError.notFound) {
+            try await client.lookup(handle: "unknown", accessToken: "tok")
+        }
+    }
+
+    @Test func lookupKeepsOtherServerErrors() async throws {
+        let failure = HTTPStatusError(status: 500, codes: ["INTERNAL"], traceId: "trace-500")
+        let client = HTTPUserLookupClient(
+            baseURL: URL(string: "https://api.example.com")!,
+            runner: MockGetRunner(result: .failure(failure)))
+
+        await #expect(throws: failure) {
             try await client.lookup(handle: "unknown", accessToken: "tok")
         }
     }

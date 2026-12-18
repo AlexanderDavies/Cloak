@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 
 /// A single message bubble rendered in the chat thread.
 struct ChatBubble: Identifiable, Equatable, Sendable {
@@ -23,6 +24,8 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
 /// the transport boundary.
 /// keel-ios:api-and-errors: Every error path surfaces on `self.error`; nothing is silently dropped.
 @MainActor @Observable final class ChatThreadViewModel {
+    private static let log = Log.logger(category: "conversation")
+
     /// Ordered (by `sentAt`) list of message bubbles in this thread.
     private(set) var bubbles: [ChatBubble] = []
     /// Non-nil when a transport, encrypt, or decrypt operation fails.
@@ -146,12 +149,26 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
                 conversationId: conversationId,
                 ciphertext: payload.ciphertext.base64EncodedString())
             try await transport.send(envelope)
-            try? repository.updateStatus(messageId: messageId, status: .sent)
+            storeStatus(messageId, .sent)
             setStatus(messageId, .sent)
         } catch {
-            try? repository.updateStatus(messageId: messageId, status: .failed)
+            storeStatus(messageId, .failed)
             setStatus(messageId, .failed)
             self.error = error.localizedDescription
+        }
+    }
+
+    /// Records a send's outcome. A failed write is logged by message id and leaves the stored row as it
+    /// was: the bubble still shows the outcome, and a row left `sending` is marked failed on next launch.
+    private func storeStatus(_ messageId: String, _ status: MessageStatus) {
+        do {
+            try repository.updateStatus(messageId: messageId, status: status)
+        } catch {
+            Self.log.error(
+                """
+                Status write failed messageId=\(messageId, privacy: .public) \
+                status=\(status.rawValue, privacy: .public) \(Log.kind(of: error), privacy: .public)
+                """)
         }
     }
 

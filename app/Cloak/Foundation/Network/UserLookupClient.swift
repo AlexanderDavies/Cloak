@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 
 /// A user resolved from a handle (exact email address or username).
 struct ResolvedRecipient: Codable, Equatable, Hashable, Sendable {
@@ -19,8 +20,11 @@ protocol UserLookupClient: Sendable {
 }
 
 /// Calls `GET /v1/users/lookup?handle=<handle>` with a bearer token and unwraps the server's
-/// `{ "data": { … } }` envelope. HTTP 404 is mapped to `UserLookupError.notFound`.
+/// envelope. HTTP 404 is mapped to `UserLookupError.notFound`; any other failure is logged with the
+/// server's codes and `traceId` (never the handle) and rethrown unchanged.
 struct HTTPUserLookupClient: UserLookupClient {
+    private static let log = Log.logger(category: "network")
+
     let baseURL: URL
     let runner: HTTPGetRunner
 
@@ -42,16 +46,12 @@ struct HTTPUserLookupClient: UserLookupClient {
         request.httpMethod = "GET"
         request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
         do {
-            let data = try await runner.get(request)
-            return try JSONDecoder().decode(WrappedResponse<ResolvedRecipient>.self, from: data).data
-        } catch HTTPStatusError.status(404) {
+            return try WrappedResponse<ResolvedRecipient>.data(from: try await runner.get(request))
+        } catch let error as HTTPStatusError where error.status == 404 {
             throw UserLookupError.notFound
+        } catch {
+            Self.log.requestFailed("users.lookup", error)
+            throw error
         }
     }
-}
-
-// MARK: - Private
-
-private struct WrappedResponse<T: Decodable>: Decodable {
-    let data: T
 }

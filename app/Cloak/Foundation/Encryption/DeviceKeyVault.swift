@@ -1,6 +1,7 @@
 import Foundation
 import GRDB
 import LibSignalClient
+import OSLog
 
 /// Stores freshly generated device private key material into the encrypted store (app/CLAUDE.md encryption boundary).
 ///
@@ -15,6 +16,8 @@ protocol DeviceKeyVault: Sendable {
 
 /// GRDB/SQLCipher-backed ``DeviceKeyVault`` over the ``EncryptedDatabase`` queue.
 struct GRDBDeviceKeyVault: DeviceKeyVault {
+    private static let log = Log.logger(category: "encryption")
+
     private let database: DatabaseQueue
 
     init(database: DatabaseQueue) {
@@ -51,8 +54,12 @@ struct GRDBDeviceKeyVault: DeviceKeyVault {
     }
 
     func hasIdentity() -> Bool {
-        // `try?` yields a double optional; flatten so a successful-but-empty load and a throw both
-        // resolve to `false`.
-        ((try? SignalKeyStore.loadLocalIdentity(database)) ?? nil) != nil
+        // An empty store and a failed load both resolve to `false`; the failure is logged.
+        do {
+            return try SignalKeyStore.loadLocalIdentity(database) != nil
+        } catch {
+            Self.log.error("Identity load failed \(Log.kind(of: error), privacy: .public)")
+            return false
+        }
     }
 }

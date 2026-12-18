@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import OSLog
 
 protocol BacklogCursorStore: Sendable {
     func highWaterMark() -> String?
@@ -14,6 +15,8 @@ protocol BacklogCursorStore: Sendable {
 /// `message_id`). That asymmetry is why a read failure resolves to `nil` rather than throwing or
 /// guessing — fail-safe toward re-pulling, never toward skipping.
 struct GRDBBacklogCursor: BacklogCursorStore {
+    private static let log = Log.logger(category: "persistence")
+
     private let database: DatabaseQueue
 
     init(database: DatabaseQueue) throws {
@@ -29,17 +32,28 @@ struct GRDBBacklogCursor: BacklogCursorStore {
     }
 
     func highWaterMark() -> String? {
-        (try? database.read { conn in
-            try String.fetchOne(conn, sql: "SELECT cursor FROM backlog_cursor WHERE id = 1")
-        }) ?? nil
+        do {
+            return try database.read { conn in
+                try String.fetchOne(conn, sql: "SELECT cursor FROM backlog_cursor WHERE id = 1")
+            }
+        } catch {
+            Self.log.error("Backlog cursor read failed \(Log.kind(of: error), privacy: .public)")
+            return nil
+        }
     }
 
+    /// A failed write is logged and leaves the mark where it was: the next sync re-pulls, and
+    /// `BacklogSync` stops paging when the mark does not move.
     func advance(to cursor: String) {
-        try? database.write { conn in
-            try conn.execute(sql: """
-                INSERT INTO backlog_cursor(id, cursor) VALUES (1, ?)
-                ON CONFLICT(id) DO UPDATE SET cursor = excluded.cursor
-                """, arguments: [cursor])
+        do {
+            try database.write { conn in
+                try conn.execute(sql: """
+                    INSERT INTO backlog_cursor(id, cursor) VALUES (1, ?)
+                    ON CONFLICT(id) DO UPDATE SET cursor = excluded.cursor
+                    """, arguments: [cursor])
+            }
+        } catch {
+            Self.log.error("Backlog cursor write failed \(Log.kind(of: error), privacy: .public)")
         }
     }
 }

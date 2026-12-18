@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 
 /// Server-side pre-key bundle returned by `GET /v1/keys/{sub}`.
 /// Used by the SessionEstablisher (C5) to run PQXDH.
@@ -41,9 +42,11 @@ protocol HTTPGetRunner: Sendable {
 }
 
 /// Fetches the remote pre-key bundle for a given subject (user UUID).
-/// Calls `GET /v1/keys/{sub}` with a bearer token and unwraps the server's
-/// `{ "data": { … } }` envelope.
+/// Calls `GET /v1/keys/{sub}` with a bearer token and unwraps the server's envelope. A failure is logged
+/// with the server's codes and `traceId` (never the `sub`) and rethrown unchanged.
 struct HTTPPreKeyBundleClient: PreKeyBundleClient {
+    private static let log = Log.logger(category: "network")
+
     let baseURL: URL
     let runner: HTTPGetRunner
 
@@ -52,14 +55,11 @@ struct HTTPPreKeyBundleClient: PreKeyBundleClient {
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
-        let data = try await runner.get(request)
-        return try JSONDecoder().decode(WrappedResponse<RemotePreKeyBundle>.self, from: data).data
+        do {
+            return try WrappedResponse<RemotePreKeyBundle>.data(from: try await runner.get(request))
+        } catch {
+            Self.log.requestFailed("keys.fetchBundle", error)
+            throw error
+        }
     }
-}
-
-// MARK: - Private
-
-/// Server response envelope. Only `data` is decoded; `errors` and `traceId` are ignored.
-private struct WrappedResponse<T: Decodable>: Decodable {
-    let data: T
 }

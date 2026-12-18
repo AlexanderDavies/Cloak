@@ -1,8 +1,11 @@
 import GRDB
+import OSLog
 import SwiftUI
 
 @main
 struct CloakApp: App {
+    private static let log = Log.logger(category: "app")
+
     // Composition root (keel-ios:architecture). Local-dev defaults; override per environment later.
     private let issuer = URL(string: "http://localhost:8081/realms/cloak")
     private let baseURL = URL(string: "http://localhost:8080")
@@ -34,8 +37,12 @@ struct CloakApp: App {
     private static func makeGraph(baseURL: URL) -> (DeviceRegistrationService, DatabaseQueue)? {
         do {
             let database = try EncryptedDatabase.openDefault()
-            // Best-effort: if it fails, an interrupted send just keeps showing "Sending…".
-            try? GRDBMessageRepository(database: database).failInterruptedSends()
+            // Best-effort: if it fails, an interrupted send keeps showing "Sending…" until a later launch.
+            do {
+                try GRDBMessageRepository(database: database).failInterruptedSends()
+            } catch {
+                log.error("Marking interrupted sends failed \(Log.kind(of: error), privacy: .public)")
+            }
             let registration = DeviceRegistrationService(
                 publisher: HTTPDeviceKeyPublisher(baseURL: baseURL, runner: URLSessionHTTPRunner()),
                 vault: GRDBDeviceKeyVault(database: database),
@@ -43,6 +50,7 @@ struct CloakApp: App {
                 oneTimeCount: 100)
             return (registration, database)
         } catch {
+            log.error("Local store failed to open \(Log.kind(of: error), privacy: .public)")
             return nil
         }
     }
