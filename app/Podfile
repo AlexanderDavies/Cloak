@@ -1,4 +1,6 @@
 platform :ios, '17.0'
+# The app's configurations (project.yml `configs`), so the pods build in each.
+project 'Cloak', 'Debug-Local' => :debug, 'Staging' => :release, 'Release' => :release
 install! 'cocoapods', integrate_targets: true
 
 # LibSignalClient is not on the CocoaPods trunk CDN; it is sourced directly from the official

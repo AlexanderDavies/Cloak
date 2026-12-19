@@ -6,9 +6,8 @@ import SwiftUI
 struct CloakApp: App {
     private static let log = Log.logger(category: "app")
 
-    // Composition root (keel-ios:architecture). Local-dev defaults; override per environment later.
-    private let issuer = URL(string: "http://localhost:8081/realms/cloak")
-    private let baseURL = URL(string: "http://localhost:8080")
+    // Composition root (keel-ios:architecture). Endpoints come from the build configuration (AppConfig).
+    private let config: AppConfig? = Self.loadConfig()
 
     var body: some Scene {
         WindowGroup {
@@ -18,16 +17,31 @@ struct CloakApp: App {
 
     @ViewBuilder
     private var rootView: some View {
-        if let issuer, let baseURL, let (registration, database) = Self.makeGraph(baseURL: baseURL) {
+        if let config, let (registration, database) = Self.makeGraph(baseURL: config.apiBaseURL) {
             RootView(
-                auth: KeycloakAuthService(issuer: issuer),
+                auth: KeycloakAuthService(issuer: config.oidcIssuer, clientId: config.oidcClientID),
                 registration: registration,
                 database: database,
-                baseURL: baseURL)
+                baseURL: config.apiBaseURL)
         } else {
-            // `EncryptedDatabase.openDefault()` can throw (Keychain/SQLCipher) and the URLs can fail
-            // to parse; either way surface a static error rather than crashing the app at launch.
+            // `EncryptedDatabase.openDefault()` can throw (Keychain/SQLCipher) and the configuration can be
+            // missing or invalid; either way surface a static error rather than crashing the app at launch.
             Text("Misconfigured")
+        }
+    }
+
+    /// The build configuration, or `nil` (logged by key) when a value is missing or invalid.
+    private static func loadConfig() -> AppConfig? {
+        do throws(AppConfig.LoadError) {
+            return try AppConfig.load()
+        } catch {
+            switch error {
+            case let .missing(key):
+                log.error("Configuration value missing key=\(key, privacy: .public)")
+            case let .invalidURL(key, _):
+                log.error("Configuration value invalid key=\(key, privacy: .public)")
+            }
+            return nil
         }
     }
 

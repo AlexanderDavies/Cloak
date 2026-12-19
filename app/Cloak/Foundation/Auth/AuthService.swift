@@ -13,11 +13,14 @@ protocol AuthService {
 @MainActor
 final class KeycloakAuthService: AuthService {
     private let issuer: URL
-    private let clientId = "cloak-ios"
+    private let clientId: String
     private let redirect = URL(string: "com.cloak.app://oauth-callback")
     private var session: OIDExternalUserAgentSession?
 
-    init(issuer: URL) { self.issuer = issuer }
+    init(issuer: URL, clientId: String) {
+        self.issuer = issuer
+        self.clientId = clientId
+    }
 
     enum AuthError: Error { case misconfigured, noToken }
 

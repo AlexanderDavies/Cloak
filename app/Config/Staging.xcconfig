@@ -1,0 +1,6 @@
+// Staging: a TestFlight build against the staging environment. Non-secret and checked in; HTTPS only (no ATS
+// exception). There is no staging environment yet: the values stay empty, so a Staging build stops at the
+// startup error screen instead of sending a signed-in request to a host Cloak does not own.
+API_BASE_URL =
+OIDC_ISSUER =
+OIDC_CLIENT_ID = cloak-ios

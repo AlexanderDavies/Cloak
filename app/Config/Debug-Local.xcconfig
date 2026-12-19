@@ -1,0 +1,7 @@
+// Debug-Local: the simulator against the local stack (`../dev.sh up`). Non-secret and checked in; read into
+// AppConfig through Info.plist. URLs are written http:/$()/host because an xcconfig line ends at a double slash.
+API_BASE_URL = http:/$()/localhost:8080
+OIDC_ISSUER = http:/$()/localhost:8081/realms/cloak
+OIDC_CLIENT_ID = cloak-ios
+// Only Debug-Local allows plain HTTP, and only to localhost (the ATS exception in Info.plist).
+INFOPLIST_PREPROCESSOR_DEFINITIONS = CLOAK_ATS_LOCALHOST=1

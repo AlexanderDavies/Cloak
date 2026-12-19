@@ -21,6 +21,24 @@ open Cloak.xcworkspace     # always open the workspace, never the bare .xcodepro
 > `Pods/` and `Cloak.xcworkspace` are git-ignored. Run `xcodegen generate && pod install` after
 > cloning or rebasing to recreate them. `Podfile` and `Podfile.lock` are tracked.
 
+## Configuration
+
+Endpoints live in `Config/<configuration>.xcconfig`, one per build configuration, and reach the app through
+`Info.plist` into `AppConfig` at launch:
+
+| Configuration | Used by | `API_BASE_URL`, `OIDC_ISSUER` |
+|---------------|---------|-------------------------------|
+| `Debug-Local` | Run and Test (the scheme's default) | `http://localhost:8080`, `http://localhost:8081/realms/cloak` |
+| `Staging` | — | empty: there is no staging environment yet |
+| `Release` | Profile, Archive | empty: there is no production environment yet |
+
+`OIDC_CLIENT_ID` is `cloak-ios` in all three. A missing or invalid value shows "Misconfigured" and logs the key,
+so a Staging or Release build stops there until its hosts are set, rather than sending a signed-in request
+anywhere else. URLs are written `http:/$()/host`, because an xcconfig line ends at a double slash. Only
+`Debug-Local` has the ATS exception for plain HTTP to `localhost` (`Info.plist` is preprocessed); Staging and
+Release are HTTPS only. The configurations are named in `project.yml` and in the `Podfile`'s `project` line;
+change both together.
+
 > **Bumping libsignal:** update BOTH the `tag:` in `Podfile` AND the
 > `LIBSIGNAL_FFI_PREBUILD_CHECKSUM` to the SHA-256 from the matching GitHub release asset
 > (`libsignal-client-ios-build-<tag>.tar.gz.sha256`). A mismatch is a hard build error.
