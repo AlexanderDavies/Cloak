@@ -76,6 +76,7 @@ struct GRDBDeviceKeyVault: DeviceKeyVault {
               let (identity, registrationId) = try SignalKeyStore.loadLocalIdentity(database) else {
             return nil
         }
+        // Signed and Kyber prekey ids are fixed at 1 today; the latest row is the current one.
         let rows = try database.read { conn in
             (
                 try Data.fetchOne(conn, sql: "SELECT record FROM signed_prekey ORDER BY id DESC LIMIT 1"),
@@ -87,6 +88,17 @@ struct GRDBDeviceKeyVault: DeviceKeyVault {
         guard let signedData = rows.0, let kyberData = rows.1 else { return nil }
         let signed = try LibSignalClient.SignedPreKeyRecord(bytes: signedData)
         let kyber = try KyberPreKeyRecord(bytes: kyberData)
+        // An older build regenerated on retry and could stop after saving a new identity over the
+        // earlier identity's prekeys. That bundle would not verify, and the identity was never
+        // published (keys are persisted before publishing), so it is not reused.
+        let identityKey = identity.identityKey.publicKey
+        guard try identityKey.verifySignature(
+                  message: signed.publicKey().serialize(), signature: signed.signature),
+              try identityKey.verifySignature(
+                  message: kyber.publicKey().serialize(), signature: kyber.signature) else {
+            Self.log.notice("Stored prekeys do not match the stored identity; generating new keys")
+            return nil
+        }
         return GeneratedDeviceKeys(
             registrationId: registrationId,
             identityKeyPair: identity,
