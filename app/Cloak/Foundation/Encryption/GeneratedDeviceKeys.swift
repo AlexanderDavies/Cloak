@@ -29,3 +29,18 @@ struct GeneratedDeviceKeys {
     /// XEdDSA signature of `kyberPreKey.publicKey.serialize()` by the identity private key.
     let kyberPreKeySignature: Data
 }
+
+extension GeneratedDeviceKeys {
+    /// The same identity, signed prekey and Kyber prekey with a different set of one-time prekeys.
+    func replacingOneTimePreKeys(_ oneTimePreKeys: [OneTimePreKeyRecord]) -> GeneratedDeviceKeys {
+        GeneratedDeviceKeys(
+            registrationId: registrationId,
+            identityKeyPair: identityKeyPair,
+            signedPreKey: signedPreKey,
+            signedPreKeySignature: signedPreKeySignature,
+            oneTimePreKeys: oneTimePreKeys,
+            kyberPreKey: kyberPreKey,
+            kyberPreKeyId: kyberPreKeyId,
+            kyberPreKeySignature: kyberPreKeySignature)
+    }
+}

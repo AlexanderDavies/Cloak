@@ -6,11 +6,25 @@ import LibSignalClient
 enum SignalKeyGenerator {
     /// Generates the identity key pair, one signed prekey, and `oneTimeCount` one-time prekeys.
     ///
-    /// - Parameter oneTimeCount: Number of one-time prekeys to generate (typically 100).
+    /// - Parameters:
+    ///   - oneTimeCount: Number of one-time prekeys to generate (typically 100).
+    ///   - firstOneTimeId: Id of the first one-time prekey (see ``oneTimePreKeys(count:firstId:)``).
     /// - Returns: A complete `GeneratedDeviceKeys` bundle ready for storage and publication.
     /// - Throws: Never in practice (libsignal key generation is infallible on supported platforms),
     ///   but the signature is `throws` so callers can propagate any future errors without API churn.
-    static func generate(oneTimeCount: Int) throws -> GeneratedDeviceKeys {
+    /// Largest one-time prekey id; ids wrap back to 1 after it (Signal keeps prekey ids to 24 bits).
+    static let maxOneTimePreKeyId: UInt32 = 0xFF_FFFF
+
+    /// `count` new one-time prekeys with consecutive ids from `firstId`, wrapping after
+    /// ``maxOneTimePreKeyId``.
+    static func oneTimePreKeys(count: Int, firstId: UInt32) -> [OneTimePreKeyRecord] {
+        (0..<count).map { offset in
+            let id = (UInt64(firstId) - 1 + UInt64(offset)) % UInt64(maxOneTimePreKeyId) + 1
+            return OneTimePreKeyRecord(id: UInt32(id), keyPair: PrivateKey.generate())
+        }
+    }
+
+    static func generate(oneTimeCount: Int, firstOneTimeId: UInt32 = 1) throws -> GeneratedDeviceKeys {
         let identityKeyPair = IdentityKeyPair.generate()
         let registrationId = UInt32.random(in: 1...0x3FFF)
 
@@ -21,9 +35,7 @@ enum SignalKeyGenerator {
         let signature = identityKeyPair.privateKey.generateSignature(
             message: signedKeyPair.publicKey.serialize())
 
-        let oneTimePreKeys = (1...oneTimeCount).map { index in
-            OneTimePreKeyRecord(id: UInt32(index), keyPair: PrivateKey.generate())
-        }
+        let oneTimePreKeys = oneTimePreKeys(count: oneTimeCount, firstId: firstOneTimeId)
 
         // PQXDH: generate a last-resort ML-KEM-1024 (Kyber) prekey and sign it with the
         // identity private key, using the same XEdDSA signing call as the signed EC prekey.
