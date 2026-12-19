@@ -43,4 +43,19 @@ import Foundation
         await model.run()
         #expect(model.phase == .ready)
     }
+
+    @Test("spec:device-keys/unreadable-registration-state-stops-registration")
+    func unreadableFlag_run_failsWithRetryAndGeneratesNothing() async {
+        let pub = MockPublisher(); let vault = MockVault(); let state = MemoryState()
+        state.readError = NSError(domain: "store", code: 26)
+        let svc = DeviceRegistrationService(
+            publisher: pub, vault: vault, state: state, oneTimeCount: 3)
+        let model = SetupKeysViewModel(registration: svc, accessToken: "t")
+
+        await model.run()
+
+        #expect(model.phase == .failed)
+        #expect(vault.persistCount == 0)
+        #expect(await pub.publishCount == 0)
+    }
 }

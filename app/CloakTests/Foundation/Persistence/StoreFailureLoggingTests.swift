@@ -4,8 +4,9 @@ import GRDB
 import OSLog
 @testable import Cloak
 
-/// The fail-safe stores keep their fallback when the database fails, and the failure is now logged
-/// (keel-ios:api-and-errors §14.5: no `try?` swallowing) by its SQLite code, never its SQL.
+/// When the database fails, each store either keeps its fallback or, for the registration flag's read,
+/// throws; either way the failure is logged (keel-ios:api-and-errors §14.5: no `try?` swallowing) by its
+/// SQLite code, never its SQL.
 @Suite(.serialized) final class StoreFailureLoggingTests {
     private var paths: [String] = []
 
