@@ -31,8 +31,9 @@ struct DeviceRegistrationService: Sendable {
         // A stored identity may already be on the server (a publish can succeed and the flag write
         // still fail), so it is reused, never replaced. One-time prekeys are always new, with ids
         // past every earlier one: the server may already have handed out the earlier ones.
+        let stored = try vault.storedKeys()
         let firstId = try vault.nextOneTimePreKeyId()
-        let keys = if let stored = try vault.storedKeys() {
+        let keys = if let stored {
             stored.replacingOneTimePreKeys(
                 SignalKeyGenerator.oneTimePreKeys(count: oneTimeCount, firstId: firstId))
         } else {

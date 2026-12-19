@@ -22,7 +22,7 @@ import Testing
     }
 
     /// A registration flag whose write is lost, as when saving it fails after a successful publish.
-    final class LostWriteState: RegistrationState, @unchecked Sendable {
+    final class LostWriteState: RegistrationState, Sendable {
         func isRegistered() throws -> Bool { false }
         func markRegistered() {}
     }
@@ -94,7 +94,8 @@ import Testing
         }
     }
 
-    @Test func unreadableStoredKeys_generatesAndPublishesNothing_andThrows() async throws {
+    @Test("spec:device-keys/unreadable-registration-state-stops-registration")
+    func unreadableStoredKeys_generatesAndPublishesNothing_andThrows() async throws {
         // Unknown is not "none": a failed read must not lead to a new identity.
         let queue = try DatabaseQueue()
         let vault = GRDBDeviceKeyVault(database: queue)
@@ -144,6 +145,17 @@ import Testing
         let queue = try DatabaseQueue()
         let keys = try SignalKeyGenerator.generate(oneTimeCount: 1)
         try SignalKeyStore(database: queue, identity: keys.identityKeyPair, registrationId: 7).saveLocalIdentity()
+
+        #expect(try GRDBDeviceKeyVault(database: queue).storedKeys() == nil)
+    }
+
+    @Test func identitySavedOverAnEarlierIdentitysPrekeys_storedKeys_isNil() throws {
+        // An older build regenerated on retry and could stop after saving identity B over identity
+        // A's prekeys. B's bundle would not verify, and B was never published, so it is not reused.
+        let queue = try DatabaseQueue()
+        try GRDBDeviceKeyVault(database: queue).persist(try SignalKeyGenerator.generate(oneTimeCount: 1))
+        let other = try SignalKeyGenerator.generate(oneTimeCount: 1)
+        try SignalKeyStore(database: queue, identity: other.identityKeyPair, registrationId: 9).saveLocalIdentity()
 
         #expect(try GRDBDeviceKeyVault(database: queue).storedKeys() == nil)
     }

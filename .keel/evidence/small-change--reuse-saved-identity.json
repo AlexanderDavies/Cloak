@@ -1,4 +1,23 @@
 {
   "lane": "small-change",
-  "reviews": {}
+  "reviews": {
+    "spec": {
+      "verdict": "approve",
+      "sha": "417e0827f3a987b542e201cf46d65f348066be9f",
+      "tree": "15463f7503ef3c913e82b31b985c59e905b4bc23",
+      "fork_tree": "5002a96fc472c8e84e8c1f782f8a9880a7cdc3e3"
+    },
+    "code": {
+      "verdict": "approve",
+      "sha": "417e0827f3a987b542e201cf46d65f348066be9f",
+      "tree": "15463f7503ef3c913e82b31b985c59e905b4bc23",
+      "fork_tree": "5002a96fc472c8e84e8c1f782f8a9880a7cdc3e3"
+    },
+    "stack": {
+      "verdict": "approve",
+      "sha": "417e0827f3a987b542e201cf46d65f348066be9f",
+      "tree": "15463f7503ef3c913e82b31b985c59e905b4bc23",
+      "fork_tree": "5002a96fc472c8e84e8c1f782f8a9880a7cdc3e3"
+    }
+  }
 }
