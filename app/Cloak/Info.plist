@@ -4,8 +4,16 @@
 <dict>
   <!-- Only the custom keys live here; GENERATE_INFOPLIST_FILE injects the standard ones
        (CFBundleIdentifier/Executable/version) and the launch screen. -->
-  <!-- Local-dev only: allow cleartext http/ws to the locally-run server + Keycloak (localhost).
-       Production uses TLS (https/wss) with pinning (keel-ios:auth-and-security) — no ATS exception there. -->
+  <!-- Endpoints from Config/<configuration>.xcconfig, read by AppConfig at launch. -->
+  <key>API_BASE_URL</key>
+  <string>$(API_BASE_URL)</string>
+  <key>OIDC_ISSUER</key>
+  <string>$(OIDC_ISSUER)</string>
+  <key>OIDC_CLIENT_ID</key>
+  <string>$(OIDC_CLIENT_ID)</string>
+#ifdef CLOAK_ATS_LOCALHOST
+  <!-- Debug-Local only: allow cleartext http/ws to the locally-run server + Keycloak (localhost).
+       Staging and Release use TLS (https/wss) with no ATS exception (keel-ios:auth-and-security). -->
   <key>NSAppTransportSecurity</key>
   <dict>
     <key>NSAllowsLocalNetworking</key>
@@ -19,6 +27,7 @@
       </dict>
     </dict>
   </dict>
+#endif
   <key>CFBundleURLTypes</key>
   <array>
     <dict>
