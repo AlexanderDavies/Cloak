@@ -110,10 +110,11 @@ binary). The on-device database is encrypted via GRDB/SQLCipher; the passphrase 
 secret stored in the iOS Keychain (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`).
 
 Registration runs until the device is marked registered, then never again. If setup fails or the app is
-force-quit before that, the next attempt generates fresh keys and publishes them again; the server replaces the
-device's earlier bundle, and the new private keys are stored before publishing, so the two always match. If the
-registration flag cannot be read, setup stops with a retry instead of generating keys, so a database error can never
-replace the identity of a device that is already registered.
+force-quit before that, the next attempt generates fresh keys and publishes them again. The new private keys are
+stored before publishing and the server replaces the device's earlier bundle, so the two match again once a publish
+succeeds. If the registration flag cannot be read, setup stops with a retry instead of generating keys, so an
+unreadable flag never replaces the identity of a registered device. (A failed write of the flag after a successful
+publish still leads to new keys on the next launch.)
 
 **Sign in** with a seeded local user — `alice` or `bob`, password `dev-local-only` (see `../iam/README.md`) —
 or self-register a new account via the branded login page. Use the iOS **Simulator** so `localhost`
