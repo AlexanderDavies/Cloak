@@ -3,7 +3,7 @@ import Foundation
 /// Drives first-run device key registration for the onboarding screen
 /// (keel-ios:screens-and-design-system, app/CLAUDE.md encryption boundary).
 ///
-/// `run()` invokes the idempotent ``DeviceRegistrationService`` and publishes the resulting phase so
+/// `run()` invokes ``DeviceRegistrationService`` (a no-op once registered) and publishes the resulting phase so
 /// the view can show progress, surface a retry on failure, or advance once the device is registered.
 @MainActor @Observable
 final class SetupKeysViewModel {
