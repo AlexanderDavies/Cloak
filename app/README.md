@@ -39,6 +39,13 @@ anywhere else. URLs are written `http:/$()/host`, because an xcconfig line ends 
 Release are HTTPS only. The configurations are named in `project.yml` and in the `Podfile`'s `project` line;
 change both together.
 
+**Privacy manifest:** `Cloak/PrivacyInfo.xcprivacy` is bundled with the app (`PrivacyManifestTests` reads it from
+the built bundle). It declares no tracking and one kind of collected data: the user's id (the token `sub`, which
+the server stores against their device keys), linked to them and used only for app functionality. Message content
+is end-to-end encrypted, so the server cannot read it and it is not declared. The app's own code uses no
+required-reason APIs. Update the manifest, and the App Store privacy labels, with any change that collects data or
+calls such an API. SQLCipher and AppAuth ship their own manifests; GRDB and libsignal ship none.
+
 > **Bumping libsignal:** update BOTH the `tag:` in `Podfile` AND the
 > `LIBSIGNAL_FFI_PREBUILD_CHECKSUM` to the SHA-256 from the matching GitHub release asset
 > (`libsignal-client-ios-build-<tag>.tar.gz.sha256`). A mismatch is a hard build error.
