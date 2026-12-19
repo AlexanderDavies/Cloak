@@ -1,7 +1,7 @@
 # Current state
 
-- **Updated:** 2026-12-19T13:41
-- **Phase:** build
+- **Updated:** 2026-12-19T13:45
+- **Phase:** review
 - **Active change:** fix now 13: privacy manifest
-- **Current step:** review
-- **Next step:** code + keel-ios review
+- **Current step:** fix
+- **Next step:** re-review fix diff

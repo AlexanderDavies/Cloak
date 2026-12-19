@@ -17,16 +17,22 @@ import Testing
         #expect((manifest["NSPrivacyTrackingDomains"] as? [String])?.isEmpty == true)
     }
 
-    @Test func appBundle_manifest_declaresOnlyTheLinkedUserIDForAppFunctionality() throws {
+    /// The user id is the token `sub` the server stores against device keys; the email and name are what
+    /// Keycloak's sign-up page, opened from the app, asks for. Message content is end-to-end encrypted.
+    @Test func appBundle_manifest_declaresAccountDataLinkedForAppFunctionalityOnly() throws {
         let types = try #require(try manifest()["NSPrivacyCollectedDataTypes"] as? [[String: Any]])
 
-        #expect(types.count == 1)
-        let userID = try #require(types.first)
-        #expect(userID["NSPrivacyCollectedDataType"] as? String == "NSPrivacyCollectedDataTypeUserID")
-        #expect(userID["NSPrivacyCollectedDataTypeLinked"] as? Bool == true)
-        #expect(userID["NSPrivacyCollectedDataTypeTracking"] as? Bool == false)
-        #expect(userID["NSPrivacyCollectedDataTypePurposes"] as? [String]
-            == ["NSPrivacyCollectedDataTypePurposeAppFunctionality"])
+        #expect(types.compactMap { $0["NSPrivacyCollectedDataType"] as? String } == [
+            "NSPrivacyCollectedDataTypeUserID",
+            "NSPrivacyCollectedDataTypeEmailAddress",
+            "NSPrivacyCollectedDataTypeName"
+        ])
+        for type in types {
+            #expect(type["NSPrivacyCollectedDataTypeLinked"] as? Bool == true)
+            #expect(type["NSPrivacyCollectedDataTypeTracking"] as? Bool == false)
+            #expect(type["NSPrivacyCollectedDataTypePurposes"] as? [String]
+                == ["NSPrivacyCollectedDataTypePurposeAppFunctionality"])
+        }
     }
 
     @Test func appBundle_manifest_declaresNoRequiredReasonAPIs() throws {
