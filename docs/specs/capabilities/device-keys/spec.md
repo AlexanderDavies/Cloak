@@ -26,7 +26,7 @@ The server SHALL store the calling device's public key bundle from `PUT /v1/keys
 - **THEN** the response is 401
 
 ### Requirement: Keys generated on the device
-On first sign-in the app SHALL generate an identity key, a signed prekey and 100 one-time prekeys, persist them, publish the public bundle and mark the device registered; it SHALL NOT register again once registered. When it cannot read whether the device is registered, or cannot read its stored keys, it SHALL NOT generate or publish keys and SHALL surface the error. Once an identity is stored, registration SHALL reuse it, with its signed prekey and Kyber prekey, and SHALL NOT replace it; every publish SHALL carry newly generated one-time prekeys whose ids were never published before.
+On first sign-in the app SHALL generate an identity key, a signed prekey and 100 one-time prekeys, persist them, publish the public bundle and mark the device registered; it SHALL NOT register again once registered. When it cannot read whether the device is registered, or cannot read its stored keys, it SHALL NOT generate or publish keys and SHALL surface the error. Once a complete identity is stored (its signed prekey and Kyber prekey present and signed by it), registration SHALL reuse it with those prekeys and SHALL NOT replace it; an incomplete or mismatched set was never published and is replaced; every publish SHALL carry newly generated one-time prekeys whose ids were never published before.
 
 #### Scenario: First run generates and publishes keys
 - **WHEN** a signed-in device has no keys
