@@ -11,26 +11,35 @@ protocol RegistrationState: Sendable {
 ///
 /// On the first launch `ensureRegistered(accessToken:)` generates key material, builds the public
 /// bundle, publishes it to the server, then marks the device registered. On failure the device
-/// stays unregistered and a retry generates fresh keys. Once registered, the method is a no-op;
-/// if the flag cannot be read it throws instead, so the setup screen offers a retry.
+/// stays unregistered and a retry publishes the stored identity again with new one-time prekeys.
+/// Once registered, the method is a no-op; if the flag or the stored keys cannot be read it
+/// throws instead, so the setup screen offers a retry.
 struct DeviceRegistrationService: Sendable {
     let publisher: DeviceKeyPublisher
     let vault: DeviceKeyVault
     let state: RegistrationState
     let oneTimeCount: Int
 
-    /// Generates key material, persists the private keys, then publishes the bundle once. No-op if
-    /// already registered. Throws, generating nothing, if the registration flag cannot be read. Throws
-    /// on persist or publish failure, leaving the device unregistered so the next launch retries.
+    /// Generates key material (or reuses the stored identity), persists the private keys, then
+    /// publishes the bundle. No-op if already registered. Throws, generating nothing, if the flag or
+    /// the stored keys cannot be read. Throws on persist or publish failure, leaving the device
+    /// unregistered so the next launch retries.
     func ensureRegistered(accessToken: String) async throws {
         // An unreadable flag throws here, before any key is generated: guessing "unregistered" would
         // replace the identity of a device that may already be registered.
         if try state.isRegistered() { return }
-        let keys = try SignalKeyGenerator.generate(oneTimeCount: oneTimeCount)
+        // A stored identity may already be on the server (a publish can succeed and the flag write
+        // still fail), so it is reused, never replaced. One-time prekeys are always new, with ids
+        // past every earlier one: the server may already have handed out the earlier ones.
+        let firstId = try vault.nextOneTimePreKeyId()
+        let keys = if let stored = try vault.storedKeys() {
+            stored.replacingOneTimePreKeys(
+                SignalKeyGenerator.oneTimePreKeys(count: oneTimeCount, firstId: firstId))
+        } else {
+            try SignalKeyGenerator.generate(oneTimeCount: oneTimeCount, firstOneTimeId: firstId)
+        }
         // Persist the private keys BEFORE publishing so the matching privates back the public
-        // bundle the server holds. Resume-without-regenerating (reusing persisted keys on retry
-        // instead of regenerating) is a deferred refinement: regenerating on retry stays consistent
-        // because persist precedes publish and the server upserts the bundle.
+        // bundle the server holds (the server replaces the device's earlier bundle).
         try vault.persist(keys)
         let bundle = try PublicKeyBundle(from: keys, deviceId: 1)
         try await publisher.publish(bundle, accessToken: accessToken)

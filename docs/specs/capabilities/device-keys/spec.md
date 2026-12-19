@@ -26,7 +26,7 @@ The server SHALL store the calling device's public key bundle from `PUT /v1/keys
 - **THEN** the response is 401
 
 ### Requirement: Keys generated on the device
-On first sign-in the app SHALL generate an identity key, a signed prekey and 100 one-time prekeys, persist them, publish the public bundle and mark the device registered; it SHALL NOT register again once registered. When it cannot read whether the device is registered, it SHALL NOT generate or publish keys and SHALL surface the error.
+On first sign-in the app SHALL generate an identity key, a signed prekey and 100 one-time prekeys, persist them, publish the public bundle and mark the device registered; it SHALL NOT register again once registered. When it cannot read whether the device is registered, it SHALL NOT generate or publish keys and SHALL surface the error. Once an identity is stored, registration SHALL reuse it, with its signed prekey and Kyber prekey, and SHALL NOT replace it; every publish SHALL carry newly generated one-time prekeys whose ids were never published before.
 
 #### Scenario: First run generates and publishes keys
 - **WHEN** a signed-in device has no keys
@@ -43,6 +43,14 @@ On first sign-in the app SHALL generate an identity key, a signed prekey and 100
 #### Scenario: Unreadable registration state stops registration
 - **WHEN** the registration flag cannot be read
 - **THEN** no keys are generated or published and the error surfaces
+
+#### Scenario: Retry reuses the stored identity
+- **WHEN** the device has stored keys but is not registered, because a publish failed or the registered flag was not saved
+- **THEN** registration publishes the stored identity, signed prekey and Kyber prekey, and no new identity is generated
+
+#### Scenario: Each publish carries new one-time prekeys
+- **WHEN** the device publishes again
+- **THEN** its one-time prekeys are newly generated, with ids never published before, and the earlier ones stay on the device
 
 #### Scenario: Generator makes 100 one-time prekeys
 - **WHEN** keys are generated

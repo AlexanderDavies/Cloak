@@ -8,8 +8,15 @@ import OSLog
 /// This is the seam the registration orchestration depends on, so the private keys backing the
 /// published public bundle survive across launches and can be served to libsignal later.
 protocol DeviceKeyVault: Sendable {
-    /// Persists the identity keypair, signed prekey, and one-time prekeys into the encrypted store.
+    /// Persists the identity keypair, signed prekey, Kyber prekey and one-time prekeys into the
+    /// encrypted store, and moves ``nextOneTimePreKeyId()`` past the one-time prekeys' ids.
     func persist(_ keys: GeneratedDeviceKeys) throws
+    /// The stored identity, signed prekey and Kyber prekey, with no one-time prekeys; `nil` when no
+    /// complete set was ever stored. Throws when the store cannot be read.
+    func storedKeys() throws -> GeneratedDeviceKeys?
+    /// The id for the next new one-time prekey: past every id persisted so far, so a published id is
+    /// never handed out again, even after the device has used and deleted that prekey.
+    func nextOneTimePreKeyId() throws -> UInt32
     /// Whether a local identity has already been persisted.
     func hasIdentity() -> Bool
 }
@@ -51,6 +58,69 @@ struct GRDBDeviceKeyVault: DeviceKeyVault {
             keyPair: keys.kyberPreKey,
             signature: keys.kyberPreKeySignature)
         try store.storeKyberPreKey(kyberRecord, id: keys.kyberPreKeyId, context: NullContext())
+
+        if let last = keys.oneTimePreKeys.last {
+            let next = last.id % SignalKeyGenerator.maxOneTimePreKeyId + 1
+            try database.write { conn in
+                try Self.createCounter(conn)
+                try conn.execute(
+                    sql: "INSERT OR REPLACE INTO one_time_prekey_counter(id, next_id) VALUES (0, ?)",
+                    arguments: [Int(next)])
+            }
+        }
+    }
+
+    func storedKeys() throws -> GeneratedDeviceKeys? {
+        // A device that never stored keys has no key tables yet; any other read failure throws.
+        guard try database.read({ try $0.tableExists("local_identity") }),
+              let (identity, registrationId) = try SignalKeyStore.loadLocalIdentity(database) else {
+            return nil
+        }
+        let rows = try database.read { conn in
+            (
+                try Data.fetchOne(conn, sql: "SELECT record FROM signed_prekey ORDER BY id DESC LIMIT 1"),
+                try Data.fetchOne(conn, sql: "SELECT record FROM kyber_prekey ORDER BY id DESC LIMIT 1")
+            )
+        }
+        // An identity without its prekeys means persisting stopped part-way, and keys are always
+        // persisted before they are published, so that identity never reached the server.
+        guard let signedData = rows.0, let kyberData = rows.1 else { return nil }
+        let signed = try LibSignalClient.SignedPreKeyRecord(bytes: signedData)
+        let kyber = try KyberPreKeyRecord(bytes: kyberData)
+        return GeneratedDeviceKeys(
+            registrationId: registrationId,
+            identityKeyPair: identity,
+            signedPreKey: SignedPreKeyRecord(id: signed.id, keyPair: try signed.privateKey()),
+            signedPreKeySignature: signed.signature,
+            oneTimePreKeys: [],
+            kyberPreKey: try kyber.keyPair(),
+            kyberPreKeyId: kyber.id,
+            kyberPreKeySignature: kyber.signature)
+    }
+
+    func nextOneTimePreKeyId() throws -> UInt32 {
+        try database.write { conn in
+            try Self.createCounter(conn)
+            if let next = try Int.fetchOne(conn, sql: "SELECT next_id FROM one_time_prekey_counter WHERE id = 0") {
+                return UInt32(next)
+            }
+            // No counter yet: a new device starts at 1. A device that stored keys before the counter
+            // existed published ids 1...100 (prekeys it used are deleted), so it continues past both.
+            guard try conn.tableExists("prekey") else { return 1 }
+            let maxStored = try Int.fetchOne(conn, sql: "SELECT MAX(id) FROM prekey") ?? 0
+            return UInt32(max(maxStored, Self.idsBeforeCounter) % Int(SignalKeyGenerator.maxOneTimePreKeyId) + 1)
+        }
+    }
+
+    /// One-time prekey ids 1...100 were the only ones generated before the counter was added.
+    private static let idsBeforeCounter = 100
+
+    private static func createCounter(_ conn: Database) throws {
+        try conn.execute(sql: """
+            CREATE TABLE IF NOT EXISTS one_time_prekey_counter(
+                id INTEGER PRIMARY KEY CHECK (id = 0),
+                next_id INTEGER NOT NULL)
+            """)
     }
 
     func hasIdentity() -> Bool {

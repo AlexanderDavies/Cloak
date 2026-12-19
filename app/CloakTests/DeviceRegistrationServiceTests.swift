@@ -34,6 +34,12 @@ import Foundation
             lastKeys = keys
         }
         func hasIdentity() -> Bool { identityPresent }
+        func storedKeys() throws -> GeneratedDeviceKeys? {
+            lastKeys?.replacingOneTimePreKeys([])
+        }
+        func nextOneTimePreKeyId() throws -> UInt32 {
+            (lastKeys?.oneTimePreKeys.last?.id ?? 0) + 1
+        }
     }
 
     @Test("spec:device-keys/first-run-generates-and-publishes-keys")

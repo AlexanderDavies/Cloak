@@ -109,12 +109,14 @@ Key generation uses [LibSignalClient](https://github.com/signalapp/libsignal) (C
 binary). The on-device database is encrypted via GRDB/SQLCipher; the passphrase is a 32-byte random
 secret stored in the iOS Keychain (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`).
 
-Registration runs until the device is marked registered, then never again. If setup fails or the app is
-force-quit before that, the next attempt generates fresh keys and publishes them again. The new private keys are
-stored before publishing and the server replaces the device's earlier bundle, so the two match again once a publish
-succeeds. If the registration flag cannot be read, setup stops with a retry instead of generating keys, so an
-unreadable flag never replaces the identity of a registered device. (A failed write of the flag after a successful
-publish still leads to new keys on the next launch.)
+Registration runs until the device is marked registered, then never again. Its identity key, signed prekey and
+Kyber prekey are generated once: if setup fails or the app is force-quit before the device is marked registered,
+including when the publish succeeded but saving the flag failed, the next attempt publishes the same stored identity
+again rather than a new one. Each publish carries 100 newly generated one-time prekeys with ids never used before
+(a counter in the encrypted store), because the server may already have handed out the earlier ones; the device
+keeps the earlier private prekeys so a first message sent with one still decrypts. The server replaces the device's
+earlier bundle. If the registration flag or the stored keys cannot be read, setup stops with a retry and generates
+nothing.
 
 **Sign in** with a seeded local user — `alice` or `bob`, password `dev-local-only` (see `../iam/README.md`) —
 or self-register a new account via the branded login page. Use the iOS **Simulator** so `localhost`

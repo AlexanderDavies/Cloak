@@ -47,4 +47,15 @@ import LibSignalClient
         let byteLength = keys.kyberPreKey.publicKey.serialize().count
         #expect(byteLength == 1569, "Actual kyber public key length is \(byteLength) bytes")
     }
+
+    @Test func firstOneTimeId_generate_numbersOneTimePreKeysFromIt() throws {
+        let keys = try SignalKeyGenerator.generate(oneTimeCount: 3, firstOneTimeId: 41)
+        #expect(keys.oneTimePreKeys.map(\.id) == [41, 42, 43])
+    }
+
+    @Test func idsReachTheMaximum_oneTimePreKeys_wrapBackToOne() {
+        let max = SignalKeyGenerator.maxOneTimePreKeyId
+        let ids = SignalKeyGenerator.oneTimePreKeys(count: 3, firstId: max - 1).map(\.id)
+        #expect(ids == [max - 1, max, 1])
+    }
 }
