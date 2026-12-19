@@ -1,7 +1,7 @@
 # Current state
 
-- **Updated:** 2026-12-19T18:57
-- **Phase:** review
+- **Updated:** 2026-12-19T18:58
+- **Phase:** dod
 - **Active change:** small change: registration flag read failure
-- **Current step:** fix
-- **Next step:** re-review fix diff
+- **Current step:** dod
+- **Next step:** memory, gate, PR
