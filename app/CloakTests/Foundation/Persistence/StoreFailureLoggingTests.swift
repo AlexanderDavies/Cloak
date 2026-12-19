@@ -49,14 +49,14 @@ import OSLog
         #expect(!messages.contains { $0.contains("backlog_cursor") })
     }
 
-    @Test func registrationState_readAndWriteFail_fallBackAndAreLogged() throws {
+    @Test func registrationState_readAndWriteFail_readThrowsAndBothAreLogged() throws {
         let queue = try freshQueue()
         let state = try GRDBRegistrationState(database: queue)
         try drop("device_registration", in: queue)
         let start = Date()
 
         state.markRegistered()
-        #expect(state.isRegistered() == false)
+        #expect(throws: DatabaseError.self) { try state.isRegistered() }
 
         let messages = try logged(category: "persistence", since: start)
         #expect(messages.contains { $0.hasPrefix("Registration flag write failed sqlite code=") })

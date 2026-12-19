@@ -25,16 +25,16 @@ struct GRDBRegistrationState: RegistrationState {
         }
     }
 
-    func isRegistered() -> Bool {
-        // A read failure resolves to `false` so a transient DB issue retries registration rather
-        // than skipping it (fail-safe toward re-publishing, never toward silently un-registered).
+    func isRegistered() throws -> Bool {
+        // A read failure is rethrown, never read as "unregistered": that would generate and
+        // publish a new identity for a device that may already have one.
         do {
             return try database.read { conn in
                 try Bool.fetchOne(conn, sql: "SELECT registered FROM device_registration WHERE id = 1") ?? false
             }
         } catch {
             Self.log.error("Registration flag read failed \(Log.kind(of: error), privacy: .public)")
-            return false
+            throw error
         }
     }
 

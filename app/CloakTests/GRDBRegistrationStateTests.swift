@@ -11,24 +11,24 @@ import GRDB
 
     @Test func defaultsToUnregistered() throws {
         let state = try GRDBRegistrationState(database: freshQueue())
-        #expect(state.isRegistered() == false)
+        #expect(try state.isRegistered() == false)
     }
 
     @Test func markRegistered_persistsAcrossFreshInstancesOnSameDb() throws {
         let queue = try freshQueue()
         let first = try GRDBRegistrationState(database: queue)
         first.markRegistered()
-        #expect(first.isRegistered())
+        #expect(try first.isRegistered())
 
         // A fresh instance on the same DB sees the persisted flag (survives relaunch).
         let second = try GRDBRegistrationState(database: queue)
-        #expect(second.isRegistered())
+        #expect(try second.isRegistered())
     }
 
     @Test func markRegistered_isIdempotent() throws {
         let state = try GRDBRegistrationState(database: freshQueue())
         state.markRegistered()
         state.markRegistered()
-        #expect(state.isRegistered())
+        #expect(try state.isRegistered())
     }
 }

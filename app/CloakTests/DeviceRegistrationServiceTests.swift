@@ -16,7 +16,11 @@ import Foundation
     /// In-memory `RegistrationState` — reused by `SetupKeysViewModelTests` (E8).
     final class MemoryState: RegistrationState, @unchecked Sendable {
         var registered = false
-        func isRegistered() -> Bool { registered }
+        var readError: Error?
+        func isRegistered() throws -> Bool {
+            if let readError { throw readError }
+            return registered
+        }
         func markRegistered() { registered = true }
     }
 
@@ -62,6 +66,18 @@ import Foundation
             publisher: pub, vault: vault, state: state, oneTimeCount: 5)
         await #expect(throws: (any Error).self) { try await svc.ensureRegistered(accessToken: "t") }
         #expect(vault.persistCount == 1)
+        #expect(state.registered == false)
+    }
+
+    @Test("spec:device-keys/unreadable-registration-state-stops-registration")
+    func unreadableFlag_generatesAndPublishesNothing_andThrows() async {
+        let pub = MockPublisher(); let vault = MockVault(); let state = MemoryState()
+        state.readError = NSError(domain: "store", code: 26)
+        let svc = DeviceRegistrationService(
+            publisher: pub, vault: vault, state: state, oneTimeCount: 5)
+        await #expect(throws: (any Error).self) { try await svc.ensureRegistered(accessToken: "t") }
+        #expect(vault.persistCount == 0)
+        #expect(await pub.publishCount == 0)
         #expect(state.registered == false)
     }
 }
