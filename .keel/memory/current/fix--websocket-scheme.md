@@ -1,7 +1,7 @@
 # Current state
 
-- **Updated:** 2026-12-20T16:28
+- **Updated:** 2026-12-20T16:30
 - **Phase:** no-behaviour-change
 - **Active change:** websocket-scheme
-- **Current step:** commit
-- **Next step:** code + keel-ios stack review
+- **Current step:** fix
+- **Next step:** re-review fix round

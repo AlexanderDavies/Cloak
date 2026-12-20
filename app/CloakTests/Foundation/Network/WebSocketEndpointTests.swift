@@ -18,7 +18,7 @@ import Testing
     /// AppConfig accepts the scheme in any case, so an upper-case HTTPS base must still give an encrypted socket:
     /// the bearer token rides on the handshake.
     @Test func upperCaseHttpsBase_websocketEndpoint_isStillWss() throws {
-        #expect(try endpoint("HTTPS://api.example.com")?.scheme == "wss")
+        #expect(try endpoint("HTTPS://api.example.com")?.absoluteString == "wss://api.example.com/ws")
     }
 
     @Test func nonHttpBase_websocketEndpoint_isNil() throws {

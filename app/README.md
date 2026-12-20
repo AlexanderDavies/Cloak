@@ -32,13 +32,13 @@ Endpoints live in `Config/<configuration>.xcconfig`, one per build configuration
 | `Staging` | — | empty: there is no staging environment yet |
 | `Release` | Profile, Archive | empty: there is no production environment yet |
 
-`OIDC_CLIENT_ID` is `cloak-ios` in all three. A missing or invalid value shows "Misconfigured" and logs the key,
-so a Staging or Release build stops there until its hosts are set, rather than sending a signed-in request
-anywhere else. URLs are written `http:/$()/host`, because an xcconfig line ends at a double slash. Only
-`Debug-Local` has the ATS exception for plain HTTP to `localhost` (`Info.plist` is preprocessed); Staging and
-Release are HTTPS only. The WebSocket endpoint is `API_BASE_URL` with path `/ws`, `wss` for an `https` base and
-`ws` for `http` (the scheme is matched without case, so `HTTPS` never falls back to plain `ws`). The configurations are named in `project.yml` and in the `Podfile`'s `project` line;
-change both together.
+`OIDC_CLIENT_ID` is `cloak-ios` in all three. A missing or invalid value shows "Misconfigured" and logs the key, so
+a Staging or Release build stops there until its hosts are set, rather than sending a signed-in request anywhere
+else. URLs are written `http:/$()/host`, because an xcconfig line ends at a double slash. Only `Debug-Local` has the
+ATS exception for plain HTTP to `localhost` (`Info.plist` is preprocessed); Staging and Release are HTTPS only. The
+WebSocket endpoint is `API_BASE_URL` with path `/ws`, `wss` for an `https` base and `ws` for `http` (the scheme is
+matched without case, so `HTTPS` never falls back to plain `ws`). The configurations are named in `project.yml` and
+in the `Podfile`'s `project` line; change both together.
 
 **Privacy manifest:** `Cloak/PrivacyInfo.xcprivacy` is bundled with the app (`PrivacyManifestTests` reads it from
 the built bundle). It declares no tracking and three kinds of collected data, each linked to the user and used only
