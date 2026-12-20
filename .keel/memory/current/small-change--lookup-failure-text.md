@@ -1,7 +1,7 @@
 # Current state
 
-- **Updated:** 2026-12-20T22:24
+- **Updated:** 2026-12-20T22:25
 - **Phase:** small-change
 - **Active change:** lookup-failure-text
-- **Current step:** fix round 1
-- **Next step:** Re-review: code, spec, keel-ios
+- **Current step:** dod
+- **Next step:** Memory, gate, PR
