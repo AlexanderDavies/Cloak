@@ -38,7 +38,7 @@ import Foundation
     @Test("spec:user-lookup/expired-session-says-sign-in-again")
     func unauthorizedLookupSaysSignInAgain() async {
         let state = await failedState(throwing: UserLookupError.unauthorized)
-        #expect(state == .failed("Your session has expired. Sign in again to look someone up."))
+        #expect(state == .failed("Your session has expired. Close and reopen Cloak to sign in again."))
     }
 
     @Test("spec:user-lookup/unavailable-server-says-try-later")

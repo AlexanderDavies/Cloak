@@ -52,7 +52,7 @@ The start-conversation screen SHALL look up the entered handle and reach ready, 
 - **THEN** the screen shows not found
 
 #### Scenario: Offline lookup says offline
-- **WHEN** the lookup cannot reach the network
+- **WHEN** the device has no network for the lookup
 - **THEN** the screen shows failed and says the device is offline
 
 #### Scenario: Expired session says sign in again
@@ -60,7 +60,7 @@ The start-conversation screen SHALL look up the entered handle and reach ready, 
 - **THEN** the screen shows failed and says to sign in again
 
 #### Scenario: Unavailable server says try later
-- **WHEN** the server answers the lookup with a server error, 502, 503 or 429
+- **WHEN** the server answers the lookup with a server error, 502, 503 or 429, or cannot be reached or times out while the device is online
 - **THEN** the screen shows failed and says the server is unavailable and to try again later
 
 #### Scenario: Other failure shows a generic failure

@@ -16,7 +16,8 @@ enum UserLookupError: Error, Equatable {
     case offline
     /// The server refused the access token (401).
     case unauthorized
-    /// The server or one of its dependencies is unavailable (5xx), or it is rate limiting the caller (429).
+    /// The server or one of its dependencies is unavailable (5xx), it is rate limiting the caller (429), or it
+    /// cannot be reached or timed out while the device is online.
     case unavailable
     /// Any other failure: the server's first error code and `traceId` when it sent them.
     case rejected(code: String?, traceId: String?)
@@ -75,14 +76,20 @@ struct HTTPUserLookupClient: UserLookupClient {
             }
         case let url as URLError where offlineCodes.contains(url.code):
             return .offline
+        case let url as URLError where unreachableCodes.contains(url.code):
+            return .unavailable
         default:
             return .rejected(code: nil, traceId: nil)
         }
     }
 
-    /// The URL loading codes that mean the device could not reach the server.
+    /// The URL loading codes that mean the device has no usable network.
     private static let offlineCodes: Set<URLError.Code> = [
-        .notConnectedToInternet, .networkConnectionLost, .timedOut, .cannotConnectToHost, .cannotFindHost,
-        .dnsLookupFailed, .dataNotAllowed, .internationalRoamingOff
+        .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed, .internationalRoamingOff
+    ]
+
+    /// The URL loading codes that mean the device is online but the server cannot be reached or is too slow.
+    private static let unreachableCodes: Set<URLError.Code> = [
+        .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed, .timedOut
     ]
 }

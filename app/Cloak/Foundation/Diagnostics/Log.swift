@@ -13,8 +13,9 @@ enum Log {
     }
 
     /// A safe label for a failure: the server's status, codes and `traceId`, an SQLite result code, a URL
-    /// error code, a decoding error's case, or else only the error's type name. Never `localizedDescription`:
-    /// a GRDB error's text carries its SQL and a decoding error's text carries the path into the payload.
+    /// error code, a decoding or lookup error's case, or else only the error's type name. Never
+    /// `localizedDescription`: a GRDB error's text carries its SQL and a decoding error's text carries the path
+    /// into the payload.
     static func kind(of error: Error) -> String {
         switch error {
         case let error as HTTPStatusError:
@@ -26,8 +27,21 @@ enum Log {
             return "url code=\(error.code.rawValue)"
         case let error as DecodingError:
             return "decoding case=\(decodingCase(error))"
+        case let error as UserLookupError:
+            return "lookup case=\(lookupCase(error))"
         default:
             return "type=\(String(describing: type(of: error)))"
+        }
+    }
+
+    /// The case name, with the server's code and `traceId` for `rejected`; the cases carry no handle or `sub`.
+    private static func lookupCase(_ error: UserLookupError) -> String {
+        switch error {
+        case .notFound: "notFound"
+        case .offline: "offline"
+        case .unauthorized: "unauthorized"
+        case .unavailable: "unavailable"
+        case let .rejected(code, traceId): "rejected code=\(code ?? "-") traceId=\(traceId ?? "-")"
         }
     }
 
