@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 
 /// Drives the start-conversation screen: resolves a typed handle to a `ResolvedRecipient`.
 ///

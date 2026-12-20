@@ -180,6 +180,7 @@ struct RootView: View {
             error = nil
             setupModel = SetupKeysViewModel(registration: registration, accessToken: token)
         } catch {
+            Self.log.error("Sign-in failed \(Log.kind(of: error), privacy: .public)")
             self.error = "Sign-in failed"
         }
     }
