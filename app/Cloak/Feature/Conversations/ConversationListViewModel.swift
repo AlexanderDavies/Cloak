@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 
 /// A conversation's preview row for the conversation list: the newest message in that conversation,
 /// as recorded in local encrypted history (not a live network fetch).

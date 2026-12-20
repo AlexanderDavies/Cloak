@@ -117,7 +117,7 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
             // View dismissed — not an error to surface.
         } catch {
             Self.log.error("Inbound stream failed \(Log.kind(of: error), privacy: .public)")
-            self.error = "Lost the connection for new messages. Reopen the conversation to reconnect."
+            self.error = "Couldn't connect for new messages. Reopen the conversation to retry."
         }
     }
 
@@ -242,12 +242,20 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
                     isMine: false, sentAt: content.sentAt, body: content.text, status: .sent))
             } catch {
                 // The key is spent, so this plaintext is the only copy: show it rather than drop it.
+                Self.log.error(
+                    """
+                    Inbound save failed messageId=\(env.messageId, privacy: .public) \
+                    \(Log.kind(of: error), privacy: .public)
+                    """)
                 self.error = "A message couldn't be saved on this device and won't be kept after you leave."
             }
             insert(bubble)
         } catch {
             Self.log.error(
-                "Decrypt failed messageId=\(env.messageId, privacy: .public) \(Log.kind(of: error), privacy: .public)")
+                """
+                Inbound open failed messageId=\(env.messageId, privacy: .public) \
+                \(Log.kind(of: error), privacy: .public)
+                """)
             self.error = Self.unreadableMessage
         }
     }

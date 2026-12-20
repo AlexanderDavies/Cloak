@@ -65,6 +65,17 @@ import Testing
         expectSafe(model.error)
     }
 
+    @Test func undecodableCiphertext_receive_showsFixedTextWithoutTheMessageId() async {
+        let model = makeThread()
+        let envelope = MessageEnvelope(
+            messageId: "id-\(LeakyError.handle)", toSub: "alice", toDeviceId: 1, fromDeviceId: 1,
+            messageType: .normal, conversationId: "c", ciphertext: "%%%", fromSub: "bob")
+
+        await model.receive(envelope)
+
+        expectSafe(model.error)
+    }
+
     @Test func storeReadFailure_loadList_showsFixedText() {
         let model = ConversationListViewModel(repository: LeakyRepository(failLoad: true), backlogSync: DoneSync())
 
