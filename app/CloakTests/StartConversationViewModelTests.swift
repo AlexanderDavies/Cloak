@@ -29,18 +29,39 @@ import Foundation
         #expect(model.state == .notFound)
     }
 
-    @Test func genericErrorReachesFailed() async {
+    @Test("spec:user-lookup/offline-lookup-says-offline")
+    func offlineLookupSaysOffline() async {
+        let state = await failedState(throwing: UserLookupError.offline)
+        #expect(state == .failed("You're offline. Check your connection and try again."))
+    }
+
+    @Test("spec:user-lookup/expired-session-says-sign-in-again")
+    func unauthorizedLookupSaysSignInAgain() async {
+        let state = await failedState(throwing: UserLookupError.unauthorized)
+        #expect(state == .failed("Your session has expired. Sign in again to look someone up."))
+    }
+
+    @Test("spec:user-lookup/unavailable-server-says-try-later")
+    func unavailableLookupSaysTryLater() async {
+        let state = await failedState(throwing: UserLookupError.unavailable)
+        #expect(state == .failed("Cloak's server isn't available right now. Try again in a moment."))
+    }
+
+    @Test("spec:user-lookup/other-failure-shows-a-generic-failure")
+    func otherFailureShowsGenericFailure() async {
         struct SomeError: Error {}
-        let mock = FixedLookupMock(result: .failure(SomeError()))
-        let model = StartConversationViewModel(lookup: mock, tokenProvider: { "test-token" })
-        model.handle = "alice@example.com"
-
-        await model.resolve()
-
-        guard case .failed = model.state else {
-            Issue.record("Expected .failed, got \(model.state)")
-            return
+        for error: any Error in [UserLookupError.rejected(code: "INVALID_HANDLE", traceId: "t"), SomeError()] {
+            let state = await failedState(throwing: error)
+            #expect(state == .failed("Couldn't look up that person. Try again."))
         }
+    }
+
+    private func failedState(throwing error: any Error) async -> StartConversationViewModel.State {
+        let model = StartConversationViewModel(
+            lookup: FixedLookupMock(result: .failure(error)), tokenProvider: { "test-token" })
+        model.handle = "alice@example.com"
+        await model.resolve()
+        return model.state
     }
 
     // MARK: - In-flight .lookingUp transition

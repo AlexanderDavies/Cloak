@@ -7,10 +7,19 @@ struct ResolvedRecipient: Codable, Equatable, Hashable, Sendable {
     let deviceId: UInt32
 }
 
-/// Errors returned by `UserLookupClient`.
+/// Errors returned by `UserLookupClient` (keel-ios:api-and-errors §14.1): no HTTP, URL or decoding error leaves the
+/// client.
 enum UserLookupError: Error, Equatable {
     /// No user was found for the given handle.
     case notFound
+    /// The device could not reach the network.
+    case offline
+    /// The server refused the access token (401).
+    case unauthorized
+    /// The server or one of its dependencies is unavailable (5xx), or it is rate limiting the caller (429).
+    case unavailable
+    /// Any other failure: the server's first error code and `traceId` when it sent them.
+    case rejected(code: String?, traceId: String?)
 }
 
 /// Resolves a handle (exact email or username) to a `ResolvedRecipient`.
@@ -21,7 +30,7 @@ protocol UserLookupClient: Sendable {
 
 /// Calls `GET /v1/users/lookup?handle=<handle>` with a bearer token and unwraps the server's
 /// envelope. HTTP 404 is mapped to `UserLookupError.notFound`; any other failure is logged with the
-/// server's codes and `traceId` (never the handle) and rethrown unchanged.
+/// server's codes and `traceId` (never the handle) and mapped to the other `UserLookupError` cases.
 struct HTTPUserLookupClient: UserLookupClient {
     private static let log = Log.logger(category: "network")
 
@@ -51,7 +60,29 @@ struct HTTPUserLookupClient: UserLookupClient {
             throw UserLookupError.notFound
         } catch {
             Self.log.requestFailed("users.lookup", error)
-            throw error
+            throw Self.lookupError(for: error)
         }
     }
+
+    /// Maps a failure to `UserLookupError`, so no transport, HTTP or decoding error reaches a view model.
+    static func lookupError(for error: any Error) -> UserLookupError {
+        switch error {
+        case let status as HTTPStatusError:
+            switch status.status {
+            case 401: return .unauthorized
+            case 429, 500...599: return .unavailable
+            default: return .rejected(code: status.codes.first, traceId: status.traceId)
+            }
+        case let url as URLError where offlineCodes.contains(url.code):
+            return .offline
+        default:
+            return .rejected(code: nil, traceId: nil)
+        }
+    }
+
+    /// The URL loading codes that mean the device could not reach the server.
+    private static let offlineCodes: Set<URLError.Code> = [
+        .notConnectedToInternet, .networkConnectionLost, .timedOut, .cannotConnectToHost, .cannotFindHost,
+        .dnsLookupFailed, .dataNotAllowed, .internationalRoamingOff
+    ]
 }
