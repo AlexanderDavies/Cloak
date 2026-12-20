@@ -74,28 +74,53 @@ import Foundation
         }
     }
 
+    @Test("spec:user-lookup/expired-session-says-sign-in-again")
+    func lookupMaps401ToUnauthorized() async throws {
+        let client = try client(failing: HTTPStatusError(status: 401, codes: ["UNAUTHORIZED"], traceId: "t"))
+        await #expect(throws: UserLookupError.unauthorized) {
+            try await client.lookup(handle: "unknown", accessToken: "tok")
+        }
+    }
+
+    @Test("spec:user-lookup/unavailable-server-says-try-later", arguments: [
+        HTTPStatusError(status: 500, codes: ["INTERNAL"], traceId: "t"),
+        HTTPStatusError(status: 502, codes: ["UPSTREAM_REJECTED"], traceId: "t"),
+        HTTPStatusError(status: 503, codes: ["DEPENDENCY_UNAVAILABLE"], traceId: "t"),
+        HTTPStatusError(status: 429, codes: ["RATE_LIMITED"], traceId: "t")
+    ])
+    func lookupMapsServerErrorsAndRateLimitToUnavailable(failure: HTTPStatusError) async throws {
+        let client = try client(failing: failure)
+        await #expect(throws: UserLookupError.unavailable) {
+            try await client.lookup(handle: "unknown", accessToken: "tok")
+        }
+    }
+
     @Test(arguments: [
-        (HTTPStatusError(status: 401, codes: ["UNAUTHORIZED"], traceId: "t"), UserLookupError.unauthorized),
-        (HTTPStatusError(status: 500, codes: ["INTERNAL"], traceId: "t"), .unavailable),
-        (HTTPStatusError(status: 502, codes: ["UPSTREAM_REJECTED"], traceId: "t"), .unavailable),
-        (HTTPStatusError(status: 503, codes: ["DEPENDENCY_UNAVAILABLE"], traceId: "t"), .unavailable),
-        (HTTPStatusError(status: 429, codes: ["RATE_LIMITED"], traceId: "t"), .unavailable),
         (HTTPStatusError(status: 400, codes: ["INVALID_HANDLE"], traceId: "trace-400"),
-         .rejected(code: "INVALID_HANDLE", traceId: "trace-400")),
+         UserLookupError.rejected(code: "INVALID_HANDLE", traceId: "trace-400")),
         (HTTPStatusError(status: 403), .rejected(code: nil, traceId: nil))
     ])
-    func lookupMapsServerStatuses(failure: HTTPStatusError, expected: UserLookupError) async throws {
+    func lookupMapsOtherStatusesToRejected(failure: HTTPStatusError, expected: UserLookupError) async throws {
         let client = try client(failing: failure)
         await #expect(throws: expected) {
             try await client.lookup(handle: "unknown", accessToken: "tok")
         }
     }
 
-    @Test(arguments: [URLError.Code.notConnectedToInternet, .networkConnectionLost, .timedOut, .cannotConnectToHost,
-                      .cannotFindHost, .dnsLookupFailed, .dataNotAllowed, .internationalRoamingOff])
-    func lookupMapsConnectivityFailuresToOffline(code: URLError.Code) async throws {
+    @Test(arguments: [URLError.Code.notConnectedToInternet, .networkConnectionLost, .dataNotAllowed,
+                      .internationalRoamingOff])
+    func lookupMapsNoNetworkToOffline(code: URLError.Code) async throws {
         let client = try client(failing: URLError(code))
         await #expect(throws: UserLookupError.offline) {
+            try await client.lookup(handle: "unknown", accessToken: "tok")
+        }
+    }
+
+    /// The device is online but the server cannot be reached or is too slow: the server is unavailable.
+    @Test(arguments: [URLError.Code.cannotConnectToHost, .cannotFindHost, .dnsLookupFailed, .timedOut])
+    func lookupMapsUnreachableServerToUnavailable(code: URLError.Code) async throws {
+        let client = try client(failing: URLError(code))
+        await #expect(throws: UserLookupError.unavailable) {
             try await client.lookup(handle: "unknown", accessToken: "tok")
         }
     }

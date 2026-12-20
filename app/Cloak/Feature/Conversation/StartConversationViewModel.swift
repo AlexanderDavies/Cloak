@@ -58,7 +58,8 @@ final class StartConversationViewModel {
     private static func failureText(for error: any Error) -> String {
         switch error as? UserLookupError {
         case .offline: "You're offline. Check your connection and try again."
-        case .unauthorized: "Your session has expired. Sign in again to look someone up."
+        // The token is held in memory only and never refreshed, so relaunching is how to sign in again.
+        case .unauthorized: "Your session has expired. Close and reopen Cloak to sign in again."
         case .unavailable: "Cloak's server isn't available right now. Try again in a moment."
         default: "Couldn't look up that person. Try again."
         }

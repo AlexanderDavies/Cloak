@@ -46,6 +46,15 @@ import GRDB
         #expect(Log.kind(of: HTTPStatusError(status: 502)) == "http status=502 codes=- traceId=-")
     }
 
+    @Test func lookupError_labelIsItsCase_withCodeAndTraceIdWhenRejected() {
+        #expect(Log.kind(of: UserLookupError.offline) == "lookup case=offline")
+        #expect(Log.kind(of: UserLookupError.unauthorized) == "lookup case=unauthorized")
+        #expect(Log.kind(of: UserLookupError.rejected(code: "INVALID_HANDLE", traceId: "t9"))
+            == "lookup case=rejected code=INVALID_HANDLE traceId=t9")
+        #expect(Log.kind(of: UserLookupError.rejected(code: nil, traceId: nil))
+            == "lookup case=rejected code=- traceId=-")
+    }
+
     @Test func urlError_labelIsItsCode() {
         #expect(Log.kind(of: URLError(.notConnectedToInternet)) == "url code=-1009")
     }
