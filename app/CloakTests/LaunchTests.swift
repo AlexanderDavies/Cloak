@@ -43,12 +43,27 @@ struct LaunchTests {
             return 42
         }
         #expect(launch.failure == nil)
-        guard case let .ready(readyConfig, graph) = launch else {
+        guard case let .ready(readyConfig, websocketURL, graph) = launch else {
             Issue.record("expected ready, got \(launch)")
             return
         }
         #expect(readyConfig == config)
+        #expect(websocketURL == URL(string: "wss://api.example.com/ws"))
         #expect(graph == 42)
         #expect(openedWith == config.apiBaseURL)
+    }
+
+    @Test func baseURLWithNoWebSocketEndpoint_failsWithConfiguration_withoutOpeningTheStore() throws {
+        let config = AppConfig(
+            apiBaseURL: try #require(URL(string: "ftp://api.example.com")),
+            oidcIssuer: try #require(URL(string: "https://id.example.com/realms/cloak")),
+            oidcClientID: "cloak-ios")
+        var opened = false
+        let launch = Launch<Int>.resolve(config: config) { _ in
+            opened = true
+            return 1
+        }
+        #expect(launch.failure == .configuration)
+        #expect(!opened)
     }
 }

@@ -25,17 +25,17 @@ enum LaunchFailure: Equatable, Sendable {
     }
 }
 
-/// The outcome of launch: the configuration and the opened graph, or why the app cannot start.
+/// The outcome of launch: the configuration, its WebSocket endpoint and the opened graph, or why the app cannot start.
 enum Launch<Graph> {
-    case ready(AppConfig, Graph)
+    case ready(AppConfig, websocketURL: URL, Graph)
     case failed(LaunchFailure)
 
-    /// A missing configuration fails before the store is touched; otherwise `openGraph` opens the store for the
-    /// API base URL and returns `nil` when it cannot.
+    /// A missing configuration, or an API base URL with no WebSocket endpoint, fails before the store is touched;
+    /// otherwise `openGraph` opens the store for the API base URL and returns `nil` when it cannot.
     static func resolve(config: AppConfig?, openGraph: (URL) -> Graph?) -> Launch {
-        guard let config else { return .failed(.configuration) }
+        guard let config, let websocketURL = config.apiBaseURL.websocketEndpoint else { return .failed(.configuration) }
         guard let graph = openGraph(config.apiBaseURL) else { return .failed(.storage) }
-        return .ready(config, graph)
+        return .ready(config, websocketURL: websocketURL, graph)
     }
 
     var failure: LaunchFailure? {

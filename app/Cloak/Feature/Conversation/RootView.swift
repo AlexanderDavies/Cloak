@@ -14,6 +14,8 @@ struct RootView: View {
     private let registration: DeviceRegistrationService
     private let database: DatabaseQueue
     private let baseURL: URL
+    /// Resolved once at launch from `baseURL` (`Launch.resolve`), so it is always present here.
+    private let websocketURL: URL
     /// Built once in `init` from the shared `database` connection — a persistence fault is a
     /// property of the database, not of the signed-in session, so it must not be re-derived (and
     /// possibly re-fail) on every body evaluation, and must not be folded into the auth `if let`
@@ -33,12 +35,14 @@ struct RootView: View {
         auth: AuthService,
         registration: DeviceRegistrationService,
         database: DatabaseQueue,
-        baseURL: URL
+        baseURL: URL,
+        websocketURL: URL
     ) {
         self.auth = auth
         self.registration = registration
         self.database = database
         self.baseURL = baseURL
+        self.websocketURL = websocketURL
         // Either failing shows `persistenceFailure`; the cause is logged, never shown.
         do {
             let repository = try GRDBMessageRepository(database: database)
@@ -69,8 +73,7 @@ struct RootView: View {
         if let store = messagingStore,
            let token = capturedToken,
            let mySub = JWT.subject(of: token),
-           let localAddress = try? ProtocolAddress(name: mySub, deviceId: 1),
-           let wsURL = baseURL.websocketEndpoint {
+           let localAddress = try? ProtocolAddress(name: mySub, deviceId: 1) {
             // Build the Slice-2/3 messaging graph and hand it to the conversation list.
             // Structs (lookup, bundleClient, establisher, crypto, historyClient) are value types —
             // recreating them on each body evaluation is fine; ConversationListView preserves its
@@ -92,7 +95,7 @@ struct RootView: View {
                 crypto: crypto,
                 repository: repository,
                 mySub: mySub,
-                wsURL: wsURL,
+                wsURL: websocketURL,
                 backlogSync: backlogSync,
                 tokenProvider: tokenProvider)
         } else if let setupModel {

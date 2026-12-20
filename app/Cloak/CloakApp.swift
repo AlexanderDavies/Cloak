@@ -18,12 +18,13 @@ struct CloakApp: App {
     @ViewBuilder
     private var rootView: some View {
         switch Launch.resolve(config: config, openGraph: Self.makeGraph) {
-        case let .ready(config, (registration, database)):
+        case let .ready(config, websocketURL, (registration, database)):
             RootView(
                 auth: KeycloakAuthService(issuer: config.oidcIssuer, clientId: config.oidcClientID),
                 registration: registration,
                 database: database,
-                baseURL: config.apiBaseURL)
+                baseURL: config.apiBaseURL,
+                websocketURL: websocketURL)
         case let .failed(failure):
             // `EncryptedDatabase.openDefault()` can throw (Keychain/SQLCipher) and the configuration can be
             // missing or invalid; either way show a fixed error screen rather than crashing the app at launch.
