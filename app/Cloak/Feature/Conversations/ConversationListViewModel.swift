@@ -20,6 +20,10 @@ struct ConversationSummary: Identifiable, Equatable, Sendable {
 /// keel-ios:api-and-errors: A repository read failure surfaces on `self.error`; it must never be presented as an
 /// empty inbox, since that would misrepresent a read failure as "no conversations yet."
 @MainActor @Observable final class ConversationListViewModel {
+    private static let log = Log.logger(category: "conversation")
+    /// Shown when local history cannot be read; the store error's own text (its SQL) never reaches the screen.
+    static let readFailureMessage = "Couldn't load your conversations from this device. Reopen Cloak to retry."
+
     /// One entry per conversation, newest-message-first (order comes from `latestPerConversation()`).
     private(set) var conversations: [ConversationSummary] = []
     private(set) var error: String?
@@ -47,7 +51,8 @@ struct ConversationSummary: Identifiable, Equatable, Sendable {
             }
             error = nil
         } catch {
-            self.error = error.localizedDescription
+            Self.log.error("Conversation list read failed \(Log.kind(of: error), privacy: .public)")
+            self.error = Self.readFailureMessage
         }
     }
 

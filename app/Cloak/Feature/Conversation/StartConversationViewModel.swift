@@ -7,12 +7,14 @@ import Foundation
 /// - `.lookingUp` → resolution in progress
 /// - `.ready(ResolvedRecipient)` → resolved; view navigates to the chat thread
 /// - `.notFound` → no user with that handle exists
-/// - `.failed(String)` → unexpected error; message surfaced to the user (keel-ios:api-and-errors)
+/// - `.failed(String)` → unexpected error; fixed text for the user, never the error's own (keel-ios:api-and-errors)
 ///
 /// keel-ios:screens-and-design-system: `@Observable` view model — all behaviour here; the view is a dumb pass-through.
 /// keel-ios:concurrency: `@MainActor` for Swift 6 strict concurrency; `tokenProvider` is `@Sendable`.
 @MainActor @Observable
 final class StartConversationViewModel {
+    private static let log = Log.logger(category: "lookup")
+
     enum State: Equatable {
         case idle
         case lookingUp
@@ -45,7 +47,8 @@ final class StartConversationViewModel {
         } catch UserLookupError.notFound {
             state = .notFound
         } catch {
-            state = .failed(error.localizedDescription)
+            Self.log.error("User lookup failed \(Log.kind(of: error), privacy: .public)")
+            state = .failed("Couldn't look up that person. Check your connection and try again.")
         }
     }
 }
