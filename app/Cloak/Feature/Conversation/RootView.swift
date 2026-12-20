@@ -70,7 +70,7 @@ struct RootView: View {
            let token = capturedToken,
            let mySub = JWT.subject(of: token),
            let localAddress = try? ProtocolAddress(name: mySub, deviceId: 1),
-           let wsURL = Self.websocketURL(from: baseURL) {
+           let wsURL = baseURL.websocketEndpoint {
             // Build the Slice-2/3 messaging graph and hand it to the conversation list.
             // Structs (lookup, bundleClient, establisher, crypto, historyClient) are value types —
             // recreating them on each body evaluation is fine; ConversationListView preserves its
@@ -140,14 +140,6 @@ struct RootView: View {
     private func loadSignalKeyStore() throws -> SignalKeyStore? {
         guard let (identity, regId) = try SignalKeyStore.loadLocalIdentity(database) else { return nil }
         return try SignalKeyStore(database: database, identity: identity, registrationId: regId)
-    }
-
-    /// Converts an HTTP(S) base URL to its WebSocket (WS/WSS) counterpart at path `/ws`.
-    private static func websocketURL(from baseURL: URL) -> URL? {
-        var comps = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)
-        comps?.scheme = (baseURL.scheme == "https") ? "wss" : "ws"
-        comps?.path = "/ws"
-        return comps?.url
     }
 
     // MARK: - Sign-in view
