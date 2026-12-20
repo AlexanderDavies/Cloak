@@ -17,16 +17,17 @@ struct CloakApp: App {
 
     @ViewBuilder
     private var rootView: some View {
-        if let config, let (registration, database) = Self.makeGraph(baseURL: config.apiBaseURL) {
+        switch Launch.resolve(config: config, openGraph: Self.makeGraph) {
+        case let .ready(config, (registration, database)):
             RootView(
                 auth: KeycloakAuthService(issuer: config.oidcIssuer, clientId: config.oidcClientID),
                 registration: registration,
                 database: database,
                 baseURL: config.apiBaseURL)
-        } else {
+        case let .failed(failure):
             // `EncryptedDatabase.openDefault()` can throw (Keychain/SQLCipher) and the configuration can be
-            // missing or invalid; either way surface a static error rather than crashing the app at launch.
-            Text("Misconfigured")
+            // missing or invalid; either way show a fixed error screen rather than crashing the app at launch.
+            LaunchFailureView(failure: failure)
         }
     }
 
