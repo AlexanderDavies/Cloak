@@ -27,7 +27,7 @@ struct CloakApp: App {
         case let .failed(failure):
             // `EncryptedDatabase.openDefault()` can throw (Keychain/SQLCipher) and the configuration can be
             // missing or invalid; either way show a fixed error screen rather than crashing the app at launch.
-            LaunchFailureView(failure: failure)
+            ErrorStateView(title: failure.title, message: failure.message)
         }
     }
 

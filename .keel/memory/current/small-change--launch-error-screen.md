@@ -1,7 +1,7 @@
 # Current state
 
-- **Updated:** 2026-12-20T18:53
+- **Updated:** 2026-12-20T18:57
 - **Phase:** small-change
 - **Active change:** launch-error-screen
-- **Current step:** commit
-- **Next step:** Review: code, spec, keel-ios
+- **Current step:** fix round 1
+- **Next step:** Re-review: code, spec, keel-ios
