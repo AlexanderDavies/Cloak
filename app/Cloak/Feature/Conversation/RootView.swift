@@ -130,7 +130,8 @@ struct RootView: View {
                 error = "Encryption keys missing after setup — please restart the app"
             }
         } catch {
-            self.error = "Failed to load encryption keys: \(error.localizedDescription)"
+            Self.log.error("Key store load failed \(Log.kind(of: error), privacy: .public)")
+            self.error = "Couldn't load the encryption keys. Please restart the app."
         }
     }
 

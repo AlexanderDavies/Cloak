@@ -25,6 +25,8 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
 /// keel-ios:api-and-errors: Every error path surfaces on `self.error`; nothing is silently dropped.
 @MainActor @Observable final class ChatThreadViewModel {
     private static let log = Log.logger(category: "conversation")
+    /// Shown for an inbound message that cannot be opened; the error's own text never reaches the screen.
+    private static let unreadableMessage = "A message couldn't be opened on this device and was skipped."
 
     /// Ordered (by `sentAt`) list of message bubbles in this thread.
     private(set) var bubbles: [ChatBubble] = []
@@ -88,7 +90,8 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
                 ChatBubble(id: $0.messageId, text: $0.body, isMine: $0.isMine, sentAt: $0.sentAt, status: $0.status)
             }
         } catch {
-            self.error = error.localizedDescription
+            Self.log.error("History read failed \(Log.kind(of: error), privacy: .public)")
+            self.error = "Couldn't load this conversation from this device. Reopen it to retry."
         }
     }
 
@@ -113,7 +116,8 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
         } catch is CancellationError {
             // View dismissed — not an error to surface.
         } catch {
-            self.error = error.localizedDescription
+            Self.log.error("Inbound stream failed \(Log.kind(of: error), privacy: .public)")
+            self.error = "Lost the connection for new messages. Reopen the conversation to reconnect."
         }
     }
 
@@ -154,7 +158,9 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
         } catch {
             storeStatus(messageId, .failed)
             setStatus(messageId, .failed)
-            self.error = error.localizedDescription
+            Self.log.error(
+                "Send failed messageId=\(messageId, privacy: .public) \(Log.kind(of: error), privacy: .public)")
+            self.error = "Your message couldn't be sent."
         }
     }
 
@@ -216,7 +222,8 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
         let senderSub = env.fromSub ?? recipient.sub
         guard senderSub == recipient.sub else { return }
         guard let ciphertextData = Data(base64Encoded: env.ciphertext) else {
-            error = "Invalid base64 ciphertext in envelope \(env.messageId)"
+            Self.log.error("Inbound ciphertext not base64 messageId=\(env.messageId, privacy: .public)")
+            error = Self.unreadableMessage
             return
         }
         do {
@@ -239,7 +246,9 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
             }
             insert(bubble)
         } catch {
-            self.error = error.localizedDescription
+            Self.log.error(
+                "Decrypt failed messageId=\(env.messageId, privacy: .public) \(Log.kind(of: error), privacy: .public)")
+            self.error = Self.unreadableMessage
         }
     }
 

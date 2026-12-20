@@ -171,7 +171,7 @@ import Testing
         await model.refresh()
 
         let surfaced = try #require(model.error)
-        #expect(surfaced == ThrowingRepository.ReadFailure().localizedDescription)
+        #expect(surfaced == ConversationListViewModel.readFailureMessage)
     }
 }
 
