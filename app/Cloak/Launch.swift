@@ -1,21 +1,21 @@
 import Foundation
 
-/// Why the app could not start. Each case has fixed text; the underlying error is only logged by kind
-/// (keel-ios:api-and-errors §14.2).
+/// Why the app could not start (App layer, beside `AppConfig`). Each case has fixed, localizable text; the underlying
+/// error is only logged by kind (keel-ios:api-and-errors §14.2).
 enum LaunchFailure: Equatable, Sendable {
     /// A build configuration value (`Config/<configuration>.xcconfig`) is missing or invalid.
     case configuration
     /// The local encrypted database could not be opened.
     case storage
 
-    var title: String {
+    var title: LocalizedStringResource {
         switch self {
         case .configuration: "Cloak isn't set up"
         case .storage: "Local storage unavailable"
         }
     }
 
-    var message: String {
+    var message: LocalizedStringResource {
         switch self {
         case .configuration:
             "This build is missing its server settings, so Cloak can't connect. Install an updated version of the app."

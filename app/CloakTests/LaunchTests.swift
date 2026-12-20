@@ -3,10 +3,12 @@ import Testing
 @testable import Cloak
 
 struct LaunchTests {
-    private let config = AppConfig(
-        apiBaseURL: URL(string: "https://api.example.com")!,
-        oidcIssuer: URL(string: "https://id.example.com/realms/cloak")!,
-        oidcClientID: "cloak-ios")
+    private func config() throws -> AppConfig {
+        AppConfig(
+            apiBaseURL: try #require(URL(string: "https://api.example.com")),
+            oidcIssuer: try #require(URL(string: "https://id.example.com/realms/cloak")),
+            oidcClientID: "cloak-ios")
+    }
 
     @Test("spec:onboarding/missing-configuration-shows-the-configuration-error")
     func missingConfiguration_failsWithConfiguration_withoutOpeningTheStore() {
@@ -17,23 +19,24 @@ struct LaunchTests {
         }
         #expect(launch.failure == .configuration)
         #expect(!opened)
-        #expect(LaunchFailure.configuration.title == "Cloak isn't set up")
-        #expect(LaunchFailure.configuration.message == """
+        #expect(String(localized: LaunchFailure.configuration.title) == "Cloak isn't set up")
+        #expect(String(localized: LaunchFailure.configuration.message) == """
             This build is missing its server settings, so Cloak can't connect. \
             Install an updated version of the app.
             """)
     }
 
     @Test("spec:onboarding/unopenable-database-shows-the-storage-error")
-    func unopenableStore_failsWithStorage() {
-        let launch = Launch<Int>.resolve(config: config) { _ in nil }
+    func unopenableStore_failsWithStorage() throws {
+        let launch = Launch<Int>.resolve(config: try config()) { _ in nil }
         #expect(launch.failure == .storage)
-        #expect(LaunchFailure.storage.title == "Local storage unavailable")
-        #expect(LaunchFailure.storage.message
+        #expect(String(localized: LaunchFailure.storage.title) == "Local storage unavailable")
+        #expect(String(localized: LaunchFailure.storage.message)
             == "Cloak couldn't open its local encrypted database. Please restart the app.")
     }
 
-    @Test func validConfigurationAndStore_isReady_withTheGraphOpenedForTheAPIBase() {
+    @Test func validConfigurationAndStore_isReady_withTheGraphOpenedForTheAPIBase() throws {
+        let config = try config()
         var openedWith: URL?
         let launch = Launch<Int>.resolve(config: config) { url in
             openedWith = url

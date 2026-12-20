@@ -104,8 +104,11 @@ struct RootView: View {
 
     /// Shown when the local encrypted database failed to open — distinct from the sign-in screen so
     /// a persistence fault is never mistaken for (or hidden behind) a signed-out state.
+    /// The same text as the App layer's `LaunchFailure.storage`, so one String Catalog entry serves both.
     private var persistenceFailure: some View {
-        LaunchFailureView(failure: .storage)
+        ErrorStateView(
+            title: "Local storage unavailable",
+            message: "Cloak couldn't open its local encrypted database. Please restart the app.")
     }
 
     // MARK: - Setup completion
