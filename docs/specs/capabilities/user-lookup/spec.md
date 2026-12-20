@@ -1,6 +1,6 @@
 # user-lookup Specification
 
-- **Last changed by:** changes/archive/2026-06-27-slice-2-x3dh
+- **Last changed by:** small-change/lookup-failure-text
 
 ## Purpose
 Finding another user to message by their exact email or username, without exposing a directory: exact match only, no listing or prefix search, and no handle or `sub` in errors.
@@ -41,7 +41,7 @@ When Keycloak fails, the lookup SHALL answer 503 for an unavailable dependency a
 - **THEN** the response is 502 `UPSTREAM_REJECTED` without Keycloak's body
 
 ### Requirement: Start a conversation
-The start-conversation screen SHALL look up the entered handle and reach ready, not found or failed.
+The start-conversation screen SHALL look up the entered handle and reach ready, not found or failed. A failure SHALL say whether the device is offline, the session has expired or the server is unavailable, in fixed text that never carries the underlying error.
 
 #### Scenario: Found handle reaches ready
 - **WHEN** the entered handle resolves
@@ -50,3 +50,19 @@ The start-conversation screen SHALL look up the entered handle and reach ready, 
 #### Scenario: Unknown handle shows not found
 - **WHEN** the entered handle does not resolve
 - **THEN** the screen shows not found
+
+#### Scenario: Offline lookup says offline
+- **WHEN** the lookup cannot reach the network
+- **THEN** the screen shows failed and says the device is offline
+
+#### Scenario: Expired session says sign in again
+- **WHEN** the server answers the lookup with 401
+- **THEN** the screen shows failed and says to sign in again
+
+#### Scenario: Unavailable server says try later
+- **WHEN** the server answers the lookup with a server error, 502, 503 or 429
+- **THEN** the screen shows failed and says the server is unavailable and to try again later
+
+#### Scenario: Other failure shows a generic failure
+- **WHEN** the lookup fails any other way
+- **THEN** the screen shows failed with a generic message

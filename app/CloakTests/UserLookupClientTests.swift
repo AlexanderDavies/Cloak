@@ -74,15 +74,55 @@ import Foundation
         }
     }
 
-    @Test func lookupKeepsOtherServerErrors() async throws {
-        let failure = HTTPStatusError(status: 500, codes: ["INTERNAL"], traceId: "trace-500")
-        let client = HTTPUserLookupClient(
-            baseURL: URL(string: "https://api.example.com")!,
-            runner: MockGetRunner(result: .failure(failure)))
-
-        await #expect(throws: failure) {
+    @Test(arguments: [
+        (HTTPStatusError(status: 401, codes: ["UNAUTHORIZED"], traceId: "t"), UserLookupError.unauthorized),
+        (HTTPStatusError(status: 500, codes: ["INTERNAL"], traceId: "t"), .unavailable),
+        (HTTPStatusError(status: 502, codes: ["UPSTREAM_REJECTED"], traceId: "t"), .unavailable),
+        (HTTPStatusError(status: 503, codes: ["DEPENDENCY_UNAVAILABLE"], traceId: "t"), .unavailable),
+        (HTTPStatusError(status: 429, codes: ["RATE_LIMITED"], traceId: "t"), .unavailable),
+        (HTTPStatusError(status: 400, codes: ["INVALID_HANDLE"], traceId: "trace-400"),
+         .rejected(code: "INVALID_HANDLE", traceId: "trace-400")),
+        (HTTPStatusError(status: 403), .rejected(code: nil, traceId: nil))
+    ])
+    func lookupMapsServerStatuses(failure: HTTPStatusError, expected: UserLookupError) async throws {
+        let client = try client(failing: failure)
+        await #expect(throws: expected) {
             try await client.lookup(handle: "unknown", accessToken: "tok")
         }
+    }
+
+    @Test(arguments: [URLError.Code.notConnectedToInternet, .networkConnectionLost, .timedOut, .cannotConnectToHost,
+                      .cannotFindHost, .dnsLookupFailed, .dataNotAllowed, .internationalRoamingOff])
+    func lookupMapsConnectivityFailuresToOffline(code: URLError.Code) async throws {
+        let client = try client(failing: URLError(code))
+        await #expect(throws: UserLookupError.offline) {
+            try await client.lookup(handle: "unknown", accessToken: "tok")
+        }
+    }
+
+    @Test func lookupMapsAnyOtherFailureToRejected() async throws {
+        struct Unexpected: Error {}
+        for failure: any Error in [URLError(.badServerResponse), Unexpected()] {
+            let client = try client(failing: failure)
+            await #expect(throws: UserLookupError.rejected(code: nil, traceId: nil)) {
+                try await client.lookup(handle: "unknown", accessToken: "tok")
+            }
+        }
+    }
+
+    @Test func lookupMapsAnUndecodableBodyToRejected() async throws {
+        let client = HTTPUserLookupClient(
+            baseURL: try #require(URL(string: "https://api.example.com")),
+            runner: MockGetRunner(result: .success(Data("not json".utf8))))
+        await #expect(throws: UserLookupError.rejected(code: nil, traceId: nil)) {
+            try await client.lookup(handle: "unknown", accessToken: "tok")
+        }
+    }
+
+    private func client(failing failure: any Error) throws -> HTTPUserLookupClient {
+        HTTPUserLookupClient(
+            baseURL: try #require(URL(string: "https://api.example.com")),
+            runner: MockGetRunner(result: .failure(failure)))
     }
 }
 

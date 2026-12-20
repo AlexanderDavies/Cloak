@@ -111,7 +111,8 @@ error's case, or else the error's type name, never its description, which can ho
 Filter them in Console by subsystem `com.cloak.app`, the bundle id.
 Screens follow the same rule: a failure shows fixed text for what failed (a history read, a send, the inbound
 stream, an unreadable message, a lookup), and the error behind it is logged with `Log.kind(of:)`; an error's
-description never reaches the screen.
+description never reaches the screen. A lookup failure also says why: offline, an expired session, or the server
+unavailable (5xx or 429); the client maps every failure to `UserLookupError`, so no HTTP or URL error leaves it.
 
 Key generation uses [LibSignalClient](https://github.com/signalapp/libsignal) (CocoaPods, prebuilt FFI
 binary). The on-device database is encrypted via GRDB/SQLCipher; the passphrase is a 32-byte random

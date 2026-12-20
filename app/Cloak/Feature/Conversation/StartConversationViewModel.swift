@@ -8,7 +8,8 @@ import OSLog
 /// - `.lookingUp` → resolution in progress
 /// - `.ready(ResolvedRecipient)` → resolved; view navigates to the chat thread
 /// - `.notFound` → no user with that handle exists
-/// - `.failed(String)` → unexpected error; fixed text for the user, never the error's own (keel-ios:api-and-errors)
+/// - `.failed(String)` → the lookup failed; fixed text per `UserLookupError` case (offline, expired session,
+///   unavailable server, anything else), never the error's own (keel-ios:api-and-errors)
 ///
 /// keel-ios:screens-and-design-system: `@Observable` view model — all behaviour here; the view is a dumb pass-through.
 /// keel-ios:concurrency: `@MainActor` for Swift 6 strict concurrency; `tokenProvider` is `@Sendable`.
@@ -49,7 +50,17 @@ final class StartConversationViewModel {
             state = .notFound
         } catch {
             Self.log.error("User lookup failed \(Log.kind(of: error), privacy: .public)")
-            state = .failed("Couldn't look up that person. Check your connection and try again.")
+            state = .failed(Self.failureText(for: error))
+        }
+    }
+
+    /// Fixed text for each lookup failure; never the error's own description (keel-ios:api-and-errors §14.2).
+    private static func failureText(for error: any Error) -> String {
+        switch error as? UserLookupError {
+        case .offline: "You're offline. Check your connection and try again."
+        case .unauthorized: "Your session has expired. Sign in again to look someone up."
+        case .unavailable: "Cloak's server isn't available right now. Try again in a moment."
+        default: "Couldn't look up that person. Try again."
         }
     }
 }
