@@ -56,6 +56,17 @@ import GRDB
         #expect(Log.kind(of: error) == "sqlite code=19")
     }
 
+    @Test func decodingError_labelIsItsCaseOnly_notItsContext() throws {
+        let missing = #expect(throws: DecodingError.self) {
+            try JSONDecoder().decode(MessageEnvelope.self, from: Data(#"{"toSub":"bob@example.com"}"#.utf8))
+        }
+        #expect(Log.kind(of: try #require(missing)) == "decoding case=keyNotFound")
+        let corrupt = #expect(throws: DecodingError.self) {
+            try JSONDecoder().decode(MessageEnvelope.self, from: Data("bob@example.com".utf8))
+        }
+        #expect(Log.kind(of: try #require(corrupt)) == "decoding case=dataCorrupted")
+    }
+
     @Test func otherError_labelIsItsTypeOnly() {
         struct SecretBearingError: Error, LocalizedError {
             var errorDescription: String? { "contains user@example.com" }

@@ -18,12 +18,12 @@ import Testing
             messageId: "m1", toSub: "bob-sub",
             toDeviceId: 1, fromDeviceId: 2,
             messageType: .preKey, conversationId: "convo-1", ciphertext: "AQID")
-        #expect(MessageEnvelope.decode(text: try env.jsonText()) == env)
+        #expect(try MessageEnvelope.decode(text: try env.jsonText()) == env)
     }
 
     @Test("spec:messaging/non-envelope-text-is-ignored")
-    func decodeReturnsNilForNonEnvelopeText() {
-        #expect(MessageEnvelope.decode(text: "not json") == nil)
-        #expect(MessageEnvelope.decode(text: #"{"toSub":"bob"}"#) == nil)   // missing required fields
+    func nonEnvelopeText_decode_throwsADecodingError() {
+        #expect(throws: DecodingError.self) { try MessageEnvelope.decode(text: "not json") }
+        #expect(throws: DecodingError.self) { try MessageEnvelope.decode(text: #"{"toSub":"bob"}"#) }  // missing fields
     }
 }

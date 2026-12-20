@@ -42,7 +42,7 @@ import Foundation
         let url = try #require(
             Bundle(for: BundleToken.self).url(forResource: "slice3-message-envelope", withExtension: "json"))
         let env = try JSONDecoder().decode(MessageEnvelope.self, from: Data(contentsOf: url))
-        let decoded = try #require(MessageEnvelope.decode(text: try env.jsonText()))
+        let decoded = try MessageEnvelope.decode(text: try env.jsonText())
         #expect(decoded == env)
     }
 }

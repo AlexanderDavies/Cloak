@@ -54,14 +54,20 @@ actor WebSocketMessageTransport: MessageTransport {
     private func handle(_ result: Result<URLSessionWebSocketTask.Message, Error>) {
         switch result {
         case let .success(message):
-            if case let .string(text) = message {
-                if let env = MessageEnvelope.decode(text: text) {
-                    continuation?.yield(env)
-                } else {
-                    // Don't silently swallow a frame we can't decode: record it (no content logged —
-                    // never log ciphertext/routing) so the drop is observable rather than invisible.
-                    Self.log.error("Dropped an undecodable inbound WebSocket frame")
+            // A frame that is not an envelope is ignored (messaging spec), but never silently: the drop is
+            // logged by its kind only, never its content (ciphertext and routing stay out of logs).
+            switch message {
+            case let .string(text):
+                do {
+                    continuation?.yield(try MessageEnvelope.decode(text: text))
+                } catch {
+                    let kind = Log.kind(of: error)
+                    Self.log.error("Dropped an undecodable inbound WebSocket frame \(kind, privacy: .public)")
                 }
+            case .data:
+                Self.log.error("Dropped a binary inbound WebSocket frame")
+            @unknown default:
+                Self.log.error("Dropped an inbound WebSocket frame of unknown type")
             }
             receiveLoop()                                 // keep listening for the next frame
         case let .failure(error):
