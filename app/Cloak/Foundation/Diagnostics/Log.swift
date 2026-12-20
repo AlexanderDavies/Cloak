@@ -13,8 +13,8 @@ enum Log {
     }
 
     /// A safe label for a failure: the server's status, codes and `traceId`, an SQLite result code, a URL
-    /// error code, or else only the error's type name. Never `localizedDescription`: a GRDB error's text
-    /// carries its SQL and a decoding error's text carries the path into the payload.
+    /// error code, a decoding error's case, or else only the error's type name. Never `localizedDescription`:
+    /// a GRDB error's text carries its SQL and a decoding error's text carries the path into the payload.
     static func kind(of error: Error) -> String {
         switch error {
         case let error as HTTPStatusError:
@@ -24,8 +24,21 @@ enum Log {
             return "sqlite code=\(error.extendedResultCode.rawValue)"
         case let error as URLError:
             return "url code=\(error.code.rawValue)"
+        case let error as DecodingError:
+            return "decoding case=\(decodingCase(error))"
         default:
             return "type=\(String(describing: type(of: error)))"
+        }
+    }
+
+    /// The case name only: a decoding error's context can quote the payload's values.
+    private static func decodingCase(_ error: DecodingError) -> String {
+        switch error {
+        case .typeMismatch: "typeMismatch"
+        case .valueNotFound: "valueNotFound"
+        case .keyNotFound: "keyNotFound"
+        case .dataCorrupted: "dataCorrupted"
+        @unknown default: "unknown"
         }
     }
 }

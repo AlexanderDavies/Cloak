@@ -1,4 +1,7 @@
 import Foundation
+import OSLog
+
+private let persistenceLog = Log.logger(category: "persistence")
 
 enum MessageStatus: String, Codable, Sendable { case sending, sent, failed }
 
@@ -28,8 +31,20 @@ extension MessageRepository {
     /// Saves just-decrypted plaintext, retrying a transient write failure on the spot. The ratchet
     /// spent the message key on decrypt, so this plaintext is the only copy: a later retry cannot
     /// decrypt it again.
+    /// Each failed attempt before the last is logged; the last one's error is thrown.
     func saveRetrying(_ message: StoredMessage, attempts: Int = 3) throws {
-        for _ in 1..<attempts where (try? save(message)) != nil { return }
+        for attempt in 1..<attempts {
+            do {
+                try save(message)
+                return
+            } catch {
+                persistenceLog.notice(
+                    """
+                    Save attempt \(attempt, privacy: .public) failed, retrying \
+                    messageId=\(message.messageId, privacy: .public) \(Log.kind(of: error), privacy: .public)
+                    """)
+            }
+        }
         try save(message)
     }
 }

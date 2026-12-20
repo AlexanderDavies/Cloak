@@ -86,11 +86,18 @@ struct BacklogSync: BacklogSyncing {
             case .absent:
                 break
             }
-            guard let content = open(message) else {
+            let content: MessageContent
+            do {
+                content = try open(message)
+            } catch {
                 // Live delivery may have won the race for this message: it decrypted and stored it
                 // first, spending the key, so our decrypt failed. That message was delivered, not lost.
                 if storedState(of: message.messageId) != .stored {
-                    Self.log.error("Skipping undecryptable backlog message")
+                    Self.log.error(
+                        """
+                        Skipping undecryptable backlog message messageId=\(message.messageId, privacy: .public) \
+                        \(Log.kind(of: error), privacy: .public)
+                        """)
                     skipped += 1
                 }
                 cursor.advance(to: message.cursor)
@@ -116,12 +123,14 @@ struct BacklogSync: BacklogSyncing {
         return skipped
     }
 
-    /// The decrypted content, or `nil` if the message can never be opened on this device.
-    private func open(_ message: BacklogMessage) -> MessageContent? {
-        guard let ciphertext = Data(base64Encoded: message.ciphertext) else { return nil }
-        return try? MessageContent.deserialize(crypto.decrypt(
+    /// The decrypted content; throws when the message can never be opened on this device.
+    private func open(_ message: BacklogMessage) throws -> MessageContent {
+        guard let ciphertext = Data(base64Encoded: message.ciphertext) else { throw OpenError.notBase64 }
+        return try MessageContent.deserialize(crypto.decrypt(
             ciphertext, type: message.messageType, from: message.fromSub, deviceId: message.fromDeviceId))
     }
+
+    private enum OpenError: Error { case notBase64 }
 
     private enum StoredState { case stored, absent, unknown }
 

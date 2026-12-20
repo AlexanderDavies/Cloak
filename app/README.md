@@ -101,7 +101,8 @@ Every client decodes the server's `{data, errors, traceId}` envelope through one
 status, the envelope's error codes and its `traceId`, and the client logs it under a fixed operation
 name (`keys.fetchBundle`, `users.lookup`, …), never its URL, which can hold a `sub` or a handle. A
 store that falls back on a failed read or write (the backlog mark, the registration flag, a session or
-identity load) logs the failure first. Logs go through `os.Logger` (`Log.logger(category:)`) and carry
+identity load) logs the failure first, and so do the paths that drop or retry without failing: an inbound
+frame that is not an envelope, a save attempt that is retried, and a backlog message skipped as unreadable. Logs go through `os.Logger` (`Log.logger(category:)`) and carry
 codes and ids only: `Log.kind(of:)` gives an SQLite or URL error code, or else the error's type name,
 never its description, which can hold SQL or payload. Filter them in Console by subsystem `com.cloak.app`, the bundle id.
 Screens follow the same rule: a failure shows fixed text for what failed (a history read, a send, the inbound

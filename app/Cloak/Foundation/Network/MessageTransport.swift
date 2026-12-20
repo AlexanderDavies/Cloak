@@ -62,10 +62,9 @@ extension MessageEnvelope {
         return text
     }
 
-    /// Parse a wire JSON string into an envelope, or `nil` if it isn't a valid envelope.
-    static func decode(text: String) -> MessageEnvelope? {
-        guard let data = text.data(using: .utf8) else { return nil }
-        return try? JSONDecoder().decode(MessageEnvelope.self, from: data)
+    /// Parses a wire JSON string into an envelope; throws a `DecodingError` when it isn't one.
+    static func decode(text: String) throws -> MessageEnvelope {
+        try JSONDecoder().decode(MessageEnvelope.self, from: Data(text.utf8))
     }
 }
 
