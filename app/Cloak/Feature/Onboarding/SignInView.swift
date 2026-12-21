@@ -1,0 +1,91 @@
+import SwiftUI
+import UIKit
+
+/// The sign-in screen. Pure view: all behaviour lives in ``SignInViewModel`` (verified by units); excluded from
+/// coverage.
+struct SignInView: View {
+    let model: SignInViewModel
+    let onSignedIn: (String) -> Void
+
+    private var isSigningIn: Bool { model.state == .signingIn }
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Image("CloakLogo")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 96, height: 96)
+                .clipShape(RoundedRectangle(cornerRadius: 22))
+                .accessibilityHidden(true)
+            Text("Cloak").font(.largeTitle.bold())
+            if case let .failed(message) = model.state {
+                Text(message)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+                    .multilineTextAlignment(.center)
+                    .accessibilityIdentifier("signInError")
+            }
+            Button(isSigningIn ? LocalizedStringKey("Signing in…") : LocalizedStringKey("Sign in")) {
+                Task { await signIn() }
+            }
+            .disabled(isSigningIn)
+        }
+        .padding()
+    }
+
+    private func signIn() async {
+        if let token = await model.signIn(presenting: Self.topViewController()) {
+            onSignedIn(token)
+        }
+    }
+
+    private static func topViewController() -> UIViewController? {
+        let scene = UIApplication.shared.connectedScenes.first { $0.activationState == .foregroundActive }
+        return (scene as? UIWindowScene)?.keyWindow?.rootViewController
+    }
+}
+
+/// Answers every sign-in with one fixed outcome, or holds it open for the signing-in state. Previews only.
+@MainActor
+private struct PreviewAuthService: AuthService {
+    /// `nil` keeps the sign-in running.
+    let outcome: Result<String, SignInError>?
+
+    func login(presenting: UIViewController) async throws -> String {
+        guard let outcome else {
+            try await Task.sleep(for: .seconds(3600))
+            throw SignInError.cancelled
+        }
+        return try outcome.get()
+    }
+}
+
+/// A model that has already run one sign-in with `outcome`.
+@MainActor
+private func previewModel(_ outcome: Result<String, SignInError>?) -> SignInViewModel {
+    let model = SignInViewModel(auth: PreviewAuthService(outcome: outcome))
+    Task { _ = await model.signIn(presenting: UIViewController()) }
+    return model
+}
+
+#Preview("Idle") {
+    SignInView(model: SignInViewModel(auth: PreviewAuthService(outcome: .success("token")))) { _ in }
+}
+
+#Preview("Signing in") {
+    SignInView(model: previewModel(nil)) { _ in }
+}
+
+#Preview("Offline") {
+    SignInView(model: previewModel(.failure(.offline))) { _ in }
+}
+
+#Preview("Unavailable, dark") {
+    SignInView(model: previewModel(.failure(.unavailable))) { _ in }
+        .preferredColorScheme(.dark)
+}
+
+#Preview("Failed, large type") {
+    SignInView(model: previewModel(.failure(.failed))) { _ in }
+        .dynamicTypeSize(.accessibility3)
+}
