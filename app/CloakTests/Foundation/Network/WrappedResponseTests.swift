@@ -55,6 +55,10 @@ import GRDB
             == "lookup case=rejected code=- traceId=-")
     }
 
+    @Test func signInError_logsTheCaseName() {
+        #expect(Log.kind(of: SignInError.unavailable) == "signIn case=unavailable")
+    }
+
     @Test func urlError_labelIsItsCode() {
         #expect(Log.kind(of: URLError(.notConnectedToInternet)) == "url code=-1009")
     }
