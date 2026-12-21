@@ -20,6 +20,11 @@ final class FakeAuthService: AuthService {
     func login(presenting: UIViewController) async throws -> String {
         calls += 1
         if gated {
+            // A second login while one is held would leak the first continuation and hang the test: fail instead.
+            guard held == nil else {
+                Issue.record("FakeAuthService: second login while one is held")
+                throw SignInError.failed
+            }
             await withCheckedContinuation { continuation in
                 held = continuation
                 heldWaiter?.resume()
