@@ -1,7 +1,7 @@
 # Sign-in screen and failure text — Design
 
 - **Status:** Approved 2026-12-21
-- **Version:** 1.0
+- **Version:** 1.1
 - **Date:** 2026-12-21
 - **Branch:** `feature/2026-12-21-sign-in-failure-text`
 - **Roadmap feature:** none; an adoption follow-up (sign-in cancel shown as a failure), done ahead of H5 and the 401
@@ -86,8 +86,10 @@ Messages (exact text):
 - **Logging:** `RootView`'s log line moves to the view model. It logs at error level for every case but `cancelled`,
   which is logged at info level. `Log.kind` gains `signIn case=<case>`. The auth service logs AppAuth's original error as
   `domain=<domain> code=<code>` (plus the underlying error's domain and code) before it maps it; never its description.
-- **View:** the logo, "Cloak" title, message and button as today, with "Signing in…" while signing in. The message is
-  `.footnote` in red, with `accessibilityIdentifier("signInError")`.
+- **View:** the logo, "Cloak" title, message and button as today, with "Signing in…" while signing in, in a
+  `ScrollView` so nothing clips at accessibility sizes. The message is `.footnote` in the primary colour beside a red
+  warning icon hidden from VoiceOver (red footnote text fails WCAG AA contrast on white), with
+  `accessibilityIdentifier("signInError")`; VoiceOver announces it when it appears.
 
 - **Key load after setup:** loading the key store after setup moves out of `RootView` into a unit that tests can
   call with an in-memory database, returning the store or a key-load failure; `RootView` shows the key error screen on
@@ -140,3 +142,4 @@ The access token stays in memory only, as today.
 
 | Date | Version | Change |
 |------|---------|--------|
+| 2026-12-22 | 1.1 | Sign-in message: primary-colour text beside a red icon (contrast), VoiceOver announcement, `ScrollView` — from the definition-of-done stack review |
