@@ -57,7 +57,7 @@ The authoritative list is root `CLAUDE.md` §1.
 | `user-lookup` | Finding a user by exact email or username |
 | `messaging` | Sending, routing, delivering and decrypting messages between two users |
 | `message-history` | The server backlog and the app's local encrypted history |
-| `onboarding` | The branded sign-in and registration, and the key setup screen that registers the device |
+| `onboarding` | The branded sign-in and registration, the app's sign-in screen and its failure messages, the key setup screen that registers the device, and the error screens shown when the app cannot start or its keys cannot be loaded |
 
 ## Adoption audit (2026-12-15)
 
