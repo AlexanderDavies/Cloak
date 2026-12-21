@@ -5,7 +5,7 @@ import UIKit
 /// OIDC-PKCE auth boundary (keel-ios:auth-and-security). `@MainActor` because AppAuth presents UI on the main thread.
 @MainActor
 protocol AuthService {
-    /// Runs OIDC-PKCE against Keycloak; returns an access token.
+    /// Runs OIDC-PKCE against Keycloak; returns an access token. Throws only ``SignInError``.
     func login(presenting: UIViewController) async throws -> String
 }
 
@@ -25,6 +25,22 @@ final class KeycloakAuthService: AuthService {
     enum AuthError: Error { case misconfigured, noToken }
 
     func login(presenting: UIViewController) async throws -> String {
+        do {
+            return try await signIn(presenting: presenting)
+        } catch {
+            let logger = Log.logger(category: "auth")
+            let diagnostic = SignInErrorMapper.diagnostic(for: error)
+            let mapped = SignInErrorMapper.signInError(for: error)
+            if mapped == .cancelled {
+                logger.info("sign-in cancelled \(diagnostic, privacy: .public)")
+            } else {
+                logger.error("sign-in failed \(diagnostic, privacy: .public)")
+            }
+            throw mapped
+        }
+    }
+
+    private func signIn(presenting: UIViewController) async throws -> String {
         guard let redirect else { throw AuthError.misconfigured }
 
         let config: OIDServiceConfiguration = try await withCheckedThrowingContinuation { cont in

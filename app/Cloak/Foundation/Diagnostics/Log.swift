@@ -13,7 +13,7 @@ enum Log {
     }
 
     /// A safe label for a failure: the server's status, codes and `traceId`, an SQLite result code, a URL
-    /// error code, a decoding or lookup error's case, or else only the error's type name. Never
+    /// error code, a decoding, lookup or sign-in error's case, or else only the error's type name. Never
     /// `localizedDescription`: a GRDB error's text carries its SQL and a decoding error's text carries the path
     /// into the payload.
     static func kind(of error: Error) -> String {
@@ -29,6 +29,8 @@ enum Log {
             return "decoding case=\(decodingCase(error))"
         case let error as UserLookupError:
             return "lookup case=\(lookupCase(error))"
+        case let error as SignInError:
+            return "signIn case=\(error)"
         default:
             return "type=\(String(describing: type(of: error)))"
         }
