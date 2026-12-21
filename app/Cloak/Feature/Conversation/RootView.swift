@@ -2,7 +2,6 @@ import GRDB
 import LibSignalClient
 import OSLog
 import SwiftUI
-import UIKit
 
 /// Skeleton root: sign in via Keycloak (OIDC-PKCE), then run first-run key setup, then open the
 /// conversation list. Pure UI wiring — verified by manual E2E (`./dev.sh up` + run) and the injected
@@ -10,7 +9,6 @@ import UIKit
 struct RootView: View {
     private static let log = Log.logger(category: "app")
 
-    private let auth: AuthService
     private let registration: DeviceRegistrationService
     private let database: DatabaseQueue
     private let baseURL: URL
@@ -28,8 +26,9 @@ struct RootView: View {
     @State private var messagingStore: SignalKeyStore?
     /// The JWT access token captured at login; used to derive `mySub` and as the token-provider value.
     @State private var capturedToken: String?
-    @State private var error: String?
-    @State private var signingIn = false
+    @State private var signInModel: SignInViewModel
+    /// Set when setup finished but the key store could not be reloaded (`SetupCompletion.keysUnavailable`).
+    @State private var keysUnavailable = false
 
     init(
         auth: AuthService,
@@ -38,11 +37,11 @@ struct RootView: View {
         baseURL: URL,
         websocketURL: URL
     ) {
-        self.auth = auth
         self.registration = registration
         self.database = database
         self.baseURL = baseURL
         self.websocketURL = websocketURL
+        _signInModel = State(initialValue: SignInViewModel(auth: auth))
         // Either failing shows `persistenceFailure`; the cause is logged, never shown.
         do {
             let repository = try GRDBMessageRepository(database: database)
@@ -66,11 +65,13 @@ struct RootView: View {
         }
     }
 
-    /// The signed-in / signing-in / not-yet-signed-in states, gated only on the persistence layer
+    /// The key error, signed-in, key setup and sign-in states, gated only on the persistence layer
     /// being healthy — auth state is orthogonal to whether the local database opened successfully.
     @ViewBuilder
     private func signedInContent(repository: GRDBMessageRepository, backlogCursor: GRDBBacklogCursor) -> some View {
-        if let store = messagingStore,
+        if keysUnavailable {
+            ErrorStateView(title: SetupCompletion.keyErrorTitle, message: SetupCompletion.keyErrorMessage)
+        } else if let store = messagingStore,
            let token = capturedToken,
            let mySub = JWT.subject(of: token),
            let localAddress = try? ProtocolAddress(name: mySub, deviceId: 1) {
@@ -101,7 +102,10 @@ struct RootView: View {
         } else if let setupModel {
             SetupKeysView(model: setupModel) { onSetupComplete() }
         } else {
-            signIn
+            SignInView(model: signInModel) { token in
+                capturedToken = token
+                setupModel = SetupKeysViewModel(registration: registration, accessToken: token)
+            }
         }
     }
 
@@ -116,65 +120,12 @@ struct RootView: View {
 
     // MARK: - Setup completion
 
-    /// Called by `SetupKeysView` once first-run registration is done. Reloads the persisted
-    /// `SignalKeyStore` from disk so the messaging graph can be assembled.
+    /// Called by `SetupKeysView` once first-run registration is done: reloads the persisted key store so the
+    /// messaging graph can be assembled, or shows the key error screen.
     private func onSetupComplete() {
-        do {
-            messagingStore = try loadSignalKeyStore()
-            if messagingStore == nil {
-                error = "Encryption keys missing after setup — please restart the app"
-            }
-        } catch {
-            Self.log.error("Key store load failed \(Log.kind(of: error), privacy: .public)")
-            self.error = "Couldn't load the encryption keys. Please restart the app."
+        switch SetupCompletion.resolve(database: database) {
+        case let .ready(store): messagingStore = store
+        case .keysUnavailable: keysUnavailable = true
         }
-    }
-
-    /// Rebuilds a `SignalKeyStore` from the identity that `GRDBDeviceKeyVault.persist` wrote to the
-    /// `local_identity` table during registration. Returns `nil` if no identity row exists yet.
-    private func loadSignalKeyStore() throws -> SignalKeyStore? {
-        guard let (identity, regId) = try SignalKeyStore.loadLocalIdentity(database) else { return nil }
-        return try SignalKeyStore(database: database, identity: identity, registrationId: regId)
-    }
-
-    // MARK: - Sign-in view
-
-    private var signIn: some View {
-        VStack(spacing: 16) {
-            Image("CloakLogo")
-                .resizable()
-                .scaledToFit()
-                .frame(width: 96, height: 96)
-                .clipShape(RoundedRectangle(cornerRadius: 22))
-            Text("Cloak").font(.largeTitle.bold())
-            if let error { Text(error).foregroundStyle(.red).font(.footnote) }
-            Button(signingIn ? "Signing in…" : "Sign in") { Task { await signInTapped() } }
-                .disabled(signingIn)
-        }
-    }
-
-    @MainActor
-    private func signInTapped() async {
-        guard let presenter = Self.topViewController() else {
-            error = "No window to present sign-in"
-            return
-        }
-        signingIn = true
-        defer { signingIn = false }
-        do {
-            let token = try await auth.login(presenting: presenter)
-            capturedToken = token
-            error = nil
-            setupModel = SetupKeysViewModel(registration: registration, accessToken: token)
-        } catch {
-            Self.log.error("Sign-in failed \(Log.kind(of: error), privacy: .public)")
-            self.error = "Sign-in failed"
-        }
-    }
-
-    @MainActor
-    private static func topViewController() -> UIViewController? {
-        let scene = UIApplication.shared.connectedScenes.first { $0.activationState == .foregroundActive }
-        return (scene as? UIWindowScene)?.keyWindow?.rootViewController
     }
 }
