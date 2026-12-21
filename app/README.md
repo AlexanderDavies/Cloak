@@ -60,11 +60,17 @@ After signing in via Keycloak (OIDC-PKCE), the app runs the onboarding flow and 
 conversation list:
 
 1. **Login** — a Cloak-branded Keycloak login page (OIDC-PKCE). Self-registration is enabled; new users
-   can create an account directly from the login screen.
+   can create an account directly from the login screen. Closing the login sheet shows no message; any other
+   failure says why: offline ("You're offline. Check your connection and try again."), Keycloak unavailable
+   ("Cloak's sign-in service isn't available right now. Try again in a moment.") or anything else ("Couldn't sign
+   in. Try again."). The cause is logged by case name and code, never its description; the access token stays in
+   memory only.
 2. **"Setting up secure keys…"** — the app generates a libsignal device-key bundle entirely on-device
    (identity key pair, signed prekey, 100 one-time prekeys). The public bundle is published to the server
    via `PUT /v1/keys`. **Private keys never leave the device**; they are stored in the
    SQLCipher-encrypted on-device database (GRDB + SQLCipher, passphrase held in the iOS Keychain).
+   After setup the key store is reloaded from that database; if the stored keys are missing or cannot be read,
+   the app shows "Encryption keys unavailable" (restart the app) rather than a blank screen.
 3. **Conversation list** — renders from local encrypted history (last message + timestamp per
    conversation), so it appears **before any network call**, then triggers a backlog sync to catch up
    on anything missed while the app was closed. Tapping a row opens that thread. A first conversation
