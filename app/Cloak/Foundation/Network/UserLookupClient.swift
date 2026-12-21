@@ -74,22 +74,12 @@ struct HTTPUserLookupClient: UserLookupClient {
             case 429, 500...599: return .unavailable
             default: return .rejected(code: status.codes.first, traceId: status.traceId)
             }
-        case let url as URLError where offlineCodes.contains(url.code):
+        case let url as URLError where URLErrorCause(url.code) == .offline:
             return .offline
-        case let url as URLError where unreachableCodes.contains(url.code):
+        case let url as URLError where URLErrorCause(url.code) == .unreachable:
             return .unavailable
         default:
             return .rejected(code: nil, traceId: nil)
         }
     }
-
-    /// The URL loading codes that mean the device has no usable network.
-    private static let offlineCodes: Set<URLError.Code> = [
-        .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed, .internationalRoamingOff
-    ]
-
-    /// The URL loading codes that mean the device is online but the server cannot be reached or is too slow.
-    private static let unreachableCodes: Set<URLError.Code> = [
-        .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed, .timedOut
-    ]
 }
