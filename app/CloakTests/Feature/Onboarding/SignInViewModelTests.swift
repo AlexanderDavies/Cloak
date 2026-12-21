@@ -24,7 +24,7 @@ import UIKit
         #expect(model.state == .idle)
     }
 
-    @Test("spec:onboarding/a-second-tap-while-signing-in-is-ignored")
+    @Test("spec:onboarding/a-second-tap-while-signing-in-is-ignored", .timeLimit(.minutes(1)))
     func secondTapWhileSigningIn_startsNoSecondSignIn() async {
         let auth = FakeAuthService([.success("tok")], gated: true)
         let model = SignInViewModel(auth: auth)
@@ -88,9 +88,13 @@ import UIKit
         #expect(message(model) == generic)
         #expect(auth.calls == 1)
 
-        #expect(await model.signIn(presenting: nil) == nil)
-        #expect(message(model) == generic)
-        #expect(auth.calls == 1)
+        let noWindowAuth = FakeAuthService([])
+        let noWindowModel = SignInViewModel(auth: noWindowAuth)
+        #expect(noWindowModel.state == .idle)
+
+        #expect(await noWindowModel.signIn(presenting: nil) == nil)
+        #expect(message(noWindowModel) == generic)
+        #expect(noWindowAuth.calls == 0)
     }
 
     @Test func nonSignInError_showsGenericFailure() async {
