@@ -91,6 +91,15 @@ unavailable; `RootView` only switches screens.
 | Date | Type | Note |
 |------|------|------|
 | 2026-12-21 | deviation | The design puts `signInError(for:)` on `KeycloakAuthService`; it lives on `SignInErrorMapper` in `SignInError.swift` instead, because `AuthService.swift` is excluded from coverage. Same boundary, same behaviour. |
+| 2026-12-22 | ruling | Scenario tags use Cloak's `@Test("spec:<cap>/<slug>")` form, not keel-ios implementer.md's `// spec:` comment (the project's convention, read by `keel-specs coverage`). |
+| 2026-12-22 | ruling | Tasks 1–3 ran targeted suites and SwiftLint; the full `coverage.sh` ran once in Task 4 (246/246, 97.6%). |
+| 2026-12-22 | ruling | `keel-ios:implementer` is not a registered agent type in this harness; general-purpose agents followed `keel-ios/agents/implementer.md`. |
+| 2026-12-22 | ruling | Footnote `.red` contrast for the sign-in message (plan-mandated, kept from today's look) is left for the stack reviewer to judge at definition of done. |
+| 2026-12-22 | deferred | Task 1: `lookupError(for:)` builds `URLErrorCause(url.code)` twice. |
+| 2026-12-22 | deferred | Task 2: `CancellationError` maps to `failed`; `Log.kind` interpolates the `SignInError` case (an explicit switch would be safer if a case gains a payload); no test pins cancel's precedence over a URL error. |
+| 2026-12-22 | deferred | Task 3: no VoiceOver announcement when a failure appears; no `ScrollView` at accessibility sizes; logger category is `app`; `topViewController()` is the root, not the top-most (moved unchanged). |
+| 2026-12-22 | deferred | Task 4: `SignInViewModel` is built on every `RootView.init` (State keeps the first); `SetupCompletionTests` leaves temp files and holds three fixtures in one test; a schema-less database logs a SQLite kind, not `missing`; a token with no `sub` or a bad `ProtocolAddress` still falls through to key setup (pre-existing). |
+| 2026-12-22 | deviation | `./scripts/check-layers` does not exist in `app/` yet (R1); not run. |
 
 ---
 
