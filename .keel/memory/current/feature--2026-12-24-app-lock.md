@@ -1,7 +1,8 @@
 # Current state
 
-- **Updated:** 2026-12-24T10:27
+- **Updated:** 2026-12-24T10:30
 - **Phase:** feature
 - **Active change:** 2026-12-24-app-lock
-- **Current step:** spec approved
-- **Next step:** write the plan (superpowers:writing-plans + /keel-core:plan-inputs)
+- **Current step:** plan written
+- **Next step:** user reviews the plan and picks the execution method; then superpowers:subagent-driven-development
+- **Execution ledger:** .superpowers/sdd/2026-12-24-app-lock/progress.md
