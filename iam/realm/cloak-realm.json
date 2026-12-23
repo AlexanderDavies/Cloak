@@ -10,6 +10,8 @@
   "refreshTokenMaxReuse": 0,
   "ssoSessionIdleTimeout": 1800,
   "ssoSessionMaxLifespan": 36000,
+  "offlineSessionIdleTimeout": 2592000,
+  "offlineSessionMaxLifespanEnabled": false,
   "defaultSignatureAlgorithm": "RS256",
   "eventsEnabled": true,
   "eventsExpiration": 604800,
