@@ -10,6 +10,20 @@ struct SignInView: View {
     private var isSigningIn: Bool { model.state == .signingIn }
 
     var body: some View {
+        // Centred when it fits; scrolls at accessibility sizes instead of clipping.
+        ViewThatFits(in: .vertical) {
+            content
+            ScrollView { content.frame(maxWidth: .infinity) }
+        }
+        .onChange(of: model.state) { _, state in
+            // The message appears without moving focus, so VoiceOver users would not otherwise hear why.
+            if case let .failed(message) = state {
+                AccessibilityNotification.Announcement(String(localized: message)).post()
+            }
+        }
+    }
+
+    private var content: some View {
         VStack(spacing: 16) {
             Image("CloakLogo")
                 .resizable()
@@ -19,11 +33,19 @@ struct SignInView: View {
                 .accessibilityHidden(true)
             Text("Cloak").font(.largeTitle.bold())
             if case let .failed(message) = model.state {
-                Text(message)
-                    .font(.footnote)
-                    .foregroundStyle(.red)
-                    .multilineTextAlignment(.center)
-                    .accessibilityIdentifier("signInError")
+                // Red marks the failure on the icon only: red footnote text on white is below WCAG AA's 4.5:1.
+                Label {
+                    Text(message)
+                        .foregroundStyle(.primary)
+                        .multilineTextAlignment(.leading)
+                } icon: {
+                    Image(systemName: "exclamationmark.circle.fill")
+                        .foregroundStyle(.red)
+                        .accessibilityHidden(true)
+                }
+                .font(.footnote)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("signInError")
             }
             Button(isSigningIn ? LocalizedStringKey("Signing in…") : LocalizedStringKey("Sign in")) {
                 Task { await signIn() }

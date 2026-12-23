@@ -20,7 +20,7 @@ unavailable; `RootView` only switches screens.
 
 | Input | Version | Commit |
 |-------|---------|--------|
-| `docs/specs/changes/2026-12-21-sign-in-failure-text/design.md` | 1.0 | `1804631d5419` |
+| `docs/specs/changes/2026-12-21-sign-in-failure-text/design.md` | 1.1 | `0328ed3392d8` |
 | `docs/specs/changes/2026-12-21-sign-in-failure-text/specs/onboarding/spec.md` | — | `1804631d5419` |
 | `docs/specs/capabilities/onboarding/spec.md` | — | `1804631d5419` |
 
@@ -100,6 +100,9 @@ unavailable; `RootView` only switches screens.
 | 2026-12-22 | deferred | Task 3: no VoiceOver announcement when a failure appears; no `ScrollView` at accessibility sizes; logger category is `app`; `topViewController()` is the root, not the top-most (moved unchanged). |
 | 2026-12-22 | deferred | Task 4: `SignInViewModel` is built on every `RootView.init` (State keeps the first); `SetupCompletionTests` leaves temp files and holds three fixtures in one test; a schema-less database logs a SQLite kind, not `missing`; a token with no `sub` or a bad `ProtocolAddress` still falls through to key setup (pre-existing). |
 | 2026-12-22 | deviation | `./scripts/check-layers` does not exist in `app/` yet (R1); not run. |
+| 2026-12-23 | deviation | Definition-of-done fix (stack review): the sign-in message is primary-colour text beside a red icon hidden from VoiceOver (red footnote text failed WCAG AA on white), VoiceOver announces it, and the content sits in `ViewThatFits` (centred, scrolls only at accessibility sizes). Design amended to 1.1. View-only; no unit test (views are excluded from coverage); checked in the manual run below. |
+| 2026-12-23 | manual acceptance | `./dev.sh up` + `bootRun`, Debug-Local build on iPhone 17e, user tapping, controller checking screenshots and the app log. (1) Closing the Keycloak sheet: no message; log `domain=org.openid.appauth.general code=-3 underlying=com.apple.AuthenticationServices.WebAuthenticationSession/1`, `case=cancelled` at info. (2) Keycloak stopped: "Cloak's sign-in service isn't available right now. Try again in a moment." beside the red icon; log `code=-5 underlying=NSURLErrorDomain/-1004`, `case=unavailable` at error. (3) Keycloak back, sheet closed again: the earlier message cleared. (4) alice signed in: key setup, then the Chats screen. Pass. |
+| 2026-12-23 | deviation | Manual "Mac offline" check not run: it would cut the user's own connection during the session. The offline mapping is covered by `SignInErrorMapperTests.networkErrorOverOfflineURLError_isOffline` and `SignInViewModelTests.offline_saysOffline`. |
 
 ---
 
@@ -250,6 +253,6 @@ unavailable; `RootView` only switches screens.
 - [ ] **Step 4:** run `SetupCompletionTests` → pass; then the full gate: `swiftlint lint --strict --quiet` and
   `SIM="iPhone 17e" ./scripts/coverage.sh` → all tests pass, coverage ≥ 90%.
 - [ ] **Step 5:** commit `feat: key error screen after setup; RootView switches screens`.
-- [ ] **Step 6: Manual acceptance** (design, Testing) with `./dev.sh up` if the stack is available: sign in reaches
+- [x] **Step 6: Manual acceptance** (design, Testing) with `./dev.sh up` if the stack is available: sign in reaches
   key setup; closing the sheet shows no message; Keycloak stopped shows the unavailable text; the Mac offline (the simulator shares its network) shows the
   offline text. Record the result, or why it was not run, in the living-plan log.

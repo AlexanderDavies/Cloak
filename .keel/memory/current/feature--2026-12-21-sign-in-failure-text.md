@@ -1,7 +1,7 @@
 # Current state
 
-- **Updated:** 2026-12-22T07:23
+- **Updated:** 2026-12-23T17:31
 - **Phase:** feature
 - **Active change:** 2026-12-21-sign-in-failure-text
-- **Current step:** checks
-- **Next step:** review
+- **Current step:** fix
+- **Next step:** re-review round 1
