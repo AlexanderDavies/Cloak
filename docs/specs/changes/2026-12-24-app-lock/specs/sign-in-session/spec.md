@@ -1,0 +1,92 @@
+## Purpose
+Keeping the user signed in: the sign-in saved on the device, its restoration at launch, the renewal of short-lived access tokens, how a sign-in ends, and which account an iPhone belongs to. The Keycloak page and its failure messages belong to `onboarding`, unlocking to `app-lock`.
+
+## ADDED Requirements
+### Requirement: Saved sign-in
+The app SHALL save the sign-in in the device-only Keychain and restore it after unlocking, without the network. Keycloak SHALL keep a saved sign-in valid for 30 days after its last renewal. The app SHALL discard a saved sign-in that does not belong to the account whose data is on the device.
+
+#### Scenario: Relaunch restores the sign-in
+- **WHEN** the app relaunches with a saved sign-in and is unlocked
+- **THEN** the conversations show without the Keycloak page
+
+#### Scenario: History opens offline
+- **WHEN** a registered device is unlocked with a saved sign-in and no network
+- **THEN** the saved conversations can be read
+
+#### Scenario: Reinstalled app discards the old sign-in
+- **WHEN** a saved sign-in is found but the local database has no matching owner
+- **THEN** the saved sign-in is deleted and the sign-in screen shows
+
+#### Scenario: Unreadable Keychain asks to sign in
+- **WHEN** the saved sign-in cannot be read
+- **THEN** the sign-in screen shows and the saved item is not deleted
+
+#### Scenario: Failed save keeps the running session
+- **WHEN** a renewed sign-in cannot be saved
+- **THEN** the app carries on until it is closed and the outdated saved copy is deleted
+
+#### Scenario: Realm keeps app sign-ins for 30 days
+- **WHEN** the iOS client signs in asking for a long-lived sign-in
+- **THEN** Keycloak grants one for the `cloak-api` audience with a 30-day idle limit
+
+### Requirement: Token renewal
+Every authenticated request and chat connection SHALL use an access token renewed shortly before it expires. After a 401 the app SHALL renew once and retry once. Requests needing renewal at the same time SHALL share one renewal.
+
+#### Scenario: Expiring token is renewed first
+- **WHEN** a request needs a token that has expired or is about to
+- **THEN** the token is renewed and saved, and the request uses the new one
+
+#### Scenario: Concurrent requests share one renewal
+- **WHEN** several requests need a renewal at once
+- **THEN** exactly one renewal is made and all of them use its token
+
+#### Scenario: Refused request is retried once
+- **WHEN** the server answers a request with 401
+- **THEN** the token is renewed and the request is sent once more
+
+#### Scenario: Refused chat connection is retried once
+- **WHEN** the server refuses a chat connection with 401
+- **THEN** the token is renewed and the connection is tried once more
+
+#### Scenario: Second refusal fails only the request
+- **WHEN** the server answers 401 again with the renewed token
+- **THEN** that request fails and the user stays signed in
+
+### Requirement: Ended sign-in
+The app SHALL end the sign-in only when Keycloak rejects its renewal. It SHALL then delete the saved sign-in and show the sign-in screen saying the sign-in has ended, and SHALL keep the device's messages and keys. It SHALL stay signed in when the network or Keycloak is unavailable.
+
+#### Scenario: Rejected renewal ends the sign-in
+- **WHEN** Keycloak rejects the renewal
+- **THEN** the saved sign-in is deleted and the sign-in screen says the sign-in has ended
+
+#### Scenario: Messages and keys survive
+- **WHEN** a sign-in ends and the same account signs in again
+- **THEN** its conversations are there and no new keys are generated
+
+#### Scenario: Open chat survives signing in again
+- **GIVEN** a chat with an unsent draft was open when the sign-in ended
+- **WHEN** the same account signs in without closing the app
+- **THEN** the same chat and draft are there
+
+#### Scenario: Offline renewal stays signed in
+- **WHEN** a renewal fails because the device is offline
+- **THEN** the request fails, the user stays signed in and the next request tries again
+
+#### Scenario: Keycloak outage stays signed in
+- **WHEN** a renewal fails because Keycloak is unreachable, times out, or answers 429 or a server error
+- **THEN** the request fails, the user stays signed in and the next request tries again
+
+### Requirement: One account per device
+The first account to sign in SHALL own the device's data. The app SHALL refuse a sign-in by any other account, revoke it, show none of the owner's data, and explain what to do.
+
+#### Scenario: First sign-in owns the device
+- **WHEN** an account signs in on a device with no owner
+- **THEN** it becomes the owner
+
+#### Scenario: Another account is refused
+- **WHEN** a different account signs in
+- **THEN** its sign-in is revoked and not saved, no conversation shows, and the sign-in screen says the iPhone has another account's messages
+
+#### Scenario: Unreadable owner refuses the sign-in
+- **WHEN** the device's owner cannot be read
+- **THEN** no conversation shows and the storage error screen shows
