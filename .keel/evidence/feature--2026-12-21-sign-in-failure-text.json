@@ -1,4 +1,23 @@
 {
   "lane": "feature",
-  "reviews": {}
+  "reviews": {
+    "stack": {
+      "verdict": "changes",
+      "sha": "32ab4d77af8ef8228cb844d7f307845969845556",
+      "tree": "410ee19022e8f6be8dc48e8acceb40370be7f910",
+      "fork_tree": "139a4356e998b9d9661ecd51cfb125c9c360b079"
+    },
+    "spec": {
+      "verdict": "changes",
+      "sha": "32ab4d77af8ef8228cb844d7f307845969845556",
+      "tree": "410ee19022e8f6be8dc48e8acceb40370be7f910",
+      "fork_tree": "139a4356e998b9d9661ecd51cfb125c9c360b079"
+    },
+    "code": {
+      "verdict": "changes",
+      "sha": "32ab4d77af8ef8228cb844d7f307845969845556",
+      "tree": "410ee19022e8f6be8dc48e8acceb40370be7f910",
+      "fork_tree": "139a4356e998b9d9661ecd51cfb125c9c360b079"
+    }
+  }
 }
