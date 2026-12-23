@@ -42,7 +42,7 @@ After editing either, run `python3 lib/realm-check.py realm cloak` (CI runs it t
 
 | Client | Type | Purpose |
 |--------|------|---------|
-| `cloak-ios` | Public, PKCE (S256) | The iOS app — redirect exactly `com.cloak.app://oauth-callback`, for login and logout |
+| `cloak-ios` | Public, PKCE (S256) | The iOS app — redirect exactly `com.cloak.app://oauth-callback`, for login and logout; asks for `offline_access` to stay signed in (see [Saved sign-ins](#saved-sign-ins)) |
 | `cloak-api` | Bearer-only | The server as resource server; tokens carry `aud: cloak-api` |
 | `cloak-server-admin` | Confidential, service account (client credentials) | **Slice 2 — server-side user lookup.** The server calls Keycloak's Admin REST API to resolve a handle to a `sub`. Holds `realm-management`'s `view-users`, mapped to its scope (full scope is off). Its secret is the `${CLOAK_SERVER_ADMIN_SECRET}` placeholder, from `.env`. Configured via `cloak.keycloak-admin.*` in `application.yml`. **Never used by clients.** |
 
@@ -55,6 +55,17 @@ Login and admin events are recorded and kept 7 days, since they hold IP addresse
 leave out request bodies. See them in the admin console under **Events** (User events and Admin events tabs) or
 through the Admin API (`/admin/realms/cloak/events`, `/admin-events`); they are configured under **Realm settings →
 Events**, from the realm file.
+
+### Saved sign-ins
+
+`cloak-ios` asks for the `offline_access` scope, so its refresh token is an offline token: it lasts 30 days after its
+last renewal (`offlineSessionIdleTimeout`), with no overall limit (`offlineSessionMaxLifespanEnabled: false`). The
+SSO session limits (30 minutes idle, 10 hours at most) do not end it. Each token still works once.
+
+To end a lost phone's sign-in, open the admin console, pick the `cloak` realm, then **Users**, the user, the
+**Consents** tab, and revoke the offline token listed for `cloak-ios`. This ends that user's saved sign-ins on every
+device. The phone's access token keeps working until it expires (about 5 minutes). **Logout all sessions** on the
+**Sessions** tab does not end a saved sign-in.
 
 ### Seeded users (local dev only)
 
