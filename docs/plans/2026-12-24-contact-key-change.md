@@ -158,6 +158,8 @@ GRDB/SQLCipher, Swift Testing.
 | Date | Type | Note |
 |------|------|------|
 | 2026-12-25 | API fact | The app sends `UUID().uuidString` (capitals); live delivery repeats it, but `GET /v1/messages` returns Postgres's lower case, and the app's `contains(messageId:)` is case-sensitive. A message received live should therefore be decrypted again by the next sync and counted as "couldn't be opened". From reading the code; Task 4's first test proves it. |
+| 2026-12-25 | ruling | The key check is validated in its own V9 and Task 3's index is V10 — one Flyway file is one transaction, so validating in V8 gave no lock benefit. |
+| 2026-12-25 | ruling | `MessagePublishIntegrationTest` was fixed in Task 1, outside its file list: it failed when another test's record came first on the shared topic, and Task 1 adds such records. Test-only. |
 
 ---
 
@@ -167,7 +169,7 @@ GRDB/SQLCipher, Swift Testing.
 `keel-spring-boot:persistence`, `keel-spring-boot:use-cases-and-adapters`, `keel-spring-boot:testing`
 
 **Files:**
-- Create: `db/migrations/V8__add_message_recipient_identity_key.sql`,
+- Create: `db/migrations/V8__add_message_recipient_identity_key.sql`, `V9__validate_message_recipient_identity_key.sql`,
   `server/src/integrationTest/java/com/cloak/server/OutdatedRecipientKeysIntegrationTest.java`,
   `usecase/RouteOutcome.java`, `usecase/RouteReceipt.java`, `port/output/device/DeviceIdentityQueryPort.java` and its
   adapter in `adapter/output/database/device/`
@@ -203,8 +205,8 @@ void wrongLengthKey_throwsInvalidFrame()                     // 32 and 34 bytes
 ```
 
 - [ ] **Step 3:** In `server/`: `./gradlew integrationTest --tests "*OutdatedRecipientKeys*"`. Expected: does not compile.
-- [ ] **Step 4: Implement.** V8 adds `recipient_identity_key BYTEA` with a `NOT VALID` then validated check
-  `octet_length(recipient_identity_key) = 33`. `lockIdentityKey` is `SELECT public_key … FOR SHARE`, called inside the
+- [ ] **Step 4: Implement.** V8 adds `recipient_identity_key BYTEA` with a `NOT VALID` check
+  `octet_length(recipient_identity_key) = 33`; V9 validates it. `lockIdentityKey` is `SELECT public_key … FOR SHARE`, called inside the
   existing `tx` before `save`, only when the command has a key. Refused messages count in `cloak.messages.refused`. The
   handler decodes `toIdentityKey` (bad base64 is an `InvalidFrameException`) and passes a no-op receipt for now.
 - [ ] **Step 5:** Run the class again, then `./gradlew check`. Expected: PASS.
@@ -260,7 +262,7 @@ void failingReceipt_isLoggedByKind_andDoesNotThrow()
 `keel-spring-boot:api-and-errors`, `keel-spring-boot:testing`
 
 **Files:**
-- Create: `db/migrations/V9__index_message_recipient_identity_key.sql`,
+- Create: `db/migrations/V10__index_message_recipient_identity_key.sql`,
   `server/src/integrationTest/java/com/cloak/server/adapter/input/rest/messages/EarlierKeysBacklogIntegrationTest.java`
 - Modify: `port/output/message/MessageHistoryQueryPort.java`, `usecase/FetchMessageHistoryUseCase.java`,
   `adapter/output/database/message/{MessageHistoryQueries,MessageHistoryQueryAdapter}.java`,
@@ -281,7 +283,7 @@ void pagesStayFull_whenEarlierRowsLieBetweenThem()      // the filter is in the 
 ```
 
 - [ ] **Step 3:** `./gradlew integrationTest --tests "*EarlierKeysBacklog*"`. Expected: FAIL.
-- [ ] **Step 4: Implement.** Compare with the `public_key` of the caller's device whose number is `recipient_device_id`. V9
+- [ ] **Step 4: Implement.** Compare with the `public_key` of the caller's device whose number is `recipient_device_id`. V10
   indexes `(recipient_sub, recipient_identity_key)` where the key is not null, because the flag is read with every page;
   confirm with `EXPLAIN` that it is used, and create it as `keel-postgres:migrations` says for a table with rows.
 - [ ] **Step 5:** `./gradlew check integrationTest`. Expected: PASS.
