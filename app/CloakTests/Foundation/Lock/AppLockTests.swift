@@ -14,7 +14,7 @@ import Testing
         authenticator.answer = false
 
         leave(lock, for: .seconds(60))
-        await lock.didActivate()
+        await activate(lock)
 
         #expect(lock.isLocked)
         #expect(authenticator.reasons == ["Unlock Cloak to read your messages."])
@@ -25,7 +25,7 @@ import Testing
         let lock = await makeOpenLock()
 
         leave(lock, for: .seconds(59))
-        await lock.didActivate()
+        await activate(lock)
 
         #expect(!lock.isLocked)
         #expect(!lock.isCovered)
@@ -39,7 +39,7 @@ import Testing
         authenticator.answer = false
 
         leave(lock, for: .seconds(60))
-        await lock.didActivate()
+        await activate(lock)
 
         #expect(lock.isLocked)
     }
@@ -49,7 +49,7 @@ import Testing
         lock.isSignedIn = true
 
         lock.didEnterBackground()
-        await lock.didActivate()
+        await activate(lock)
 
         #expect(!lock.isLocked)
     }
@@ -58,9 +58,9 @@ import Testing
         let lock = await makeOpenLock()
 
         leave(lock, for: .seconds(40))
-        await lock.didActivate()
+        await activate(lock)
         leave(lock, for: .seconds(40))
-        await lock.didActivate()
+        await activate(lock)
 
         #expect(!lock.isLocked)
     }
@@ -73,7 +73,7 @@ import Testing
         leave(lock, for: .seconds(40))
         lock.didEnterBackground()
         clock.advance(by: .seconds(20))
-        await lock.didActivate()
+        await activate(lock)
 
         #expect(lock.isLocked)
     }
@@ -83,7 +83,7 @@ import Testing
 
         lock.willDeactivate()
         clock.advance(by: .seconds(300))
-        await lock.didActivate()
+        await activate(lock)
 
         #expect(!lock.isLocked)
         #expect(!lock.isCovered)
@@ -93,9 +93,9 @@ import Testing
         let lock = makeLock()
 
         lock.lockAtLaunch()
-        await lock.didActivate()
+        await activate(lock)
         leave(lock, for: .seconds(300))
-        await lock.didActivate()
+        await activate(lock)
 
         #expect(!lock.isLocked)
         #expect(authenticator.prompts == 0)
@@ -109,7 +109,7 @@ import Testing
 
         #expect(lock.isLocked)
         #expect(authenticator.prompts == 0)
-        await lock.didActivate()
+        await activate(lock)
         #expect(!lock.isLocked)
         #expect(authenticator.prompts == 1)
     }
@@ -121,7 +121,7 @@ import Testing
         let lock = await makeOpenLock()
 
         leave(lock, for: .seconds(60))
-        await lock.didActivate()
+        await activate(lock)
 
         #expect(!lock.isLocked)
         #expect(!lock.isCovered)
@@ -134,9 +134,9 @@ import Testing
         authenticator.answer = false
         leave(lock, for: .seconds(60))
 
-        await lock.didActivate()
+        await activate(lock)
         lock.willDeactivate()
-        await lock.didActivate()
+        await activate(lock)
 
         #expect(lock.isLocked)
         #expect(authenticator.prompts == 1)
@@ -172,11 +172,19 @@ import Testing
         #expect(!lock.isLocked)
     }
 
+    @Test func didEnterBackground_withoutWillDeactivate_covers() async {
+        let lock = await makeOpenLock()
+
+        lock.didEnterBackground()
+
+        #expect(lock.isCovered)
+    }
+
     @Test func didActivate_whenUnlocked_uncovers() async {
         let lock = await makeOpenLock()
         lock.willDeactivate()
 
-        await lock.didActivate()
+        await activate(lock)
 
         #expect(!lock.isCovered)
     }
@@ -186,7 +194,7 @@ import Testing
         authenticator.answer = false
         leave(lock, for: .seconds(60))
 
-        await lock.didActivate()
+        await activate(lock)
 
         #expect(lock.isCovered)
     }
@@ -197,7 +205,7 @@ import Testing
         authenticator.answer = nil
         leave(lock, for: .seconds(60))
 
-        let prompting = Task { await lock.didActivate() }
+        let prompting = Task { await activate(lock) }
         await authenticator.waitForPrompts(1)
 
         #expect(lock.isCovered)
@@ -215,7 +223,7 @@ import Testing
         authenticator.hasPasscode = false
 
         leave(lock, for: .seconds(60))
-        await lock.didActivate()
+        await activate(lock)
 
         #expect(!lock.isLocked)
         #expect(!lock.isCovered)
@@ -230,7 +238,7 @@ import Testing
         authenticator.hasPasscode = false
 
         leave(lock, for: .seconds(59))
-        await lock.didActivate()
+        await activate(lock)
 
         #expect(reports == 0)
     }
@@ -255,7 +263,7 @@ import Testing
         lock.onUnprotected = { reports += 1 }
         authenticator.answer = false
         leave(lock, for: .seconds(60))
-        await lock.didActivate()
+        await activate(lock)
 
         authenticator.hasPasscode = false
         await lock.unlock()

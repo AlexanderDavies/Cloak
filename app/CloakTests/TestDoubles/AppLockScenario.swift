@@ -26,8 +26,14 @@ extension AppLockScenario {
     func makeOpenLock() async -> AppLock {
         let lock = makeLock()
         lock.isSignedIn = true
-        await lock.didActivate()
+        await activate(lock)
         return lock
+    }
+
+    /// The app becomes active, and its owed prompt follows in a task of its own.
+    func activate(_ lock: AppLock) async {
+        lock.didActivate()
+        await lock.promptIfNeeded()
     }
 
     func leave(_ lock: AppLock, for duration: Duration) {
