@@ -17,14 +17,15 @@ actor SignInSession: AccessTokens {
     private let canSave: @Sendable () async -> Bool
     private let now: @Sendable () -> Date
 
-    /// One element each time Keycloak rejects a renewal. Finishes with the session.
-    nonisolated let endings: AsyncStream<Void>
-    private let endingsContinuation: AsyncStream<Void>.Continuation
+    /// The sign-in that ended, each time Keycloak rejects a renewal. It is delivered later, when a newer sign-in may
+    /// have begun. Finishes with the session.
+    nonisolated let endings: AsyncStream<UUID>
+    private let endingsContinuation: AsyncStream<UUID>.Continuation
 
     /// `nil` before a sign-in and after one has ended.
     private var tokens: AuthTokens?
-    /// Counts sign-ins (not renewals), to tell whether a newer one arrived during an `await`.
-    private var signIn = 0
+    /// Names the current sign-in, whatever its renewals, to tell whether a newer one arrived during an `await`.
+    private var signIn = UUID()
     /// Counts deletions of the saved copy, to tell whether one happened during an `await`.
     private var deletions = 0
     /// The current sign-in's renewal, while it runs.
@@ -42,10 +43,10 @@ actor SignInSession: AccessTokens {
 
     deinit { endingsContinuation.finish() }
 
-    /// Starts a new sign-in, and saves it if saving is allowed.
-    func begin(_ tokens: AuthTokens) async {
-        restore(tokens)
-        let started = signIn
+    /// Starts a new sign-in, and saves it if saving is allowed. It can end before this returns; `endings` then names
+    /// `started`.
+    func begin(_ tokens: AuthTokens, as started: UUID = UUID()) async {
+        restore(tokens, as: started)
         let deleted = deletions
         let allowed = await canSave()
         // A renewal may have saved newer tokens meanwhile; these are used up then.
@@ -54,8 +55,8 @@ actor SignInSession: AccessTokens {
     }
 
     /// Starts a sign-in that came from the store, so it is not saved again.
-    func restore(_ tokens: AuthTokens) {
-        signIn += 1
+    func restore(_ tokens: AuthTokens, as started: UUID = UUID()) {
+        signIn = started
         self.tokens = tokens
         // An older sign-in's renewal still runs to its end, but nobody new waits for it.
         renewal = nil
@@ -106,7 +107,7 @@ actor SignInSession: AccessTokens {
     }
 
     /// Renews, saves, then publishes the new tokens.
-    private func renew(_ old: AuthTokens, of started: Int) async throws -> String {
+    private func renew(_ old: AuthTokens, of started: UUID) async throws -> String {
         do {
             let new = try await service.renew(old)
             let deleted = deletions
@@ -127,7 +128,7 @@ actor SignInSession: AccessTokens {
     private func end() {
         tokens = nil
         deleteSaved()
-        endingsContinuation.yield()
+        endingsContinuation.yield(signIn)
     }
 
     /// When the tokens are not saved, any saved copy is out of date and could only be rejected, so it is deleted.

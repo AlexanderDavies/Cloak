@@ -93,13 +93,15 @@ extension SessionModelTests {
         #expect(app.store.saved == nil)
     }
 
-    @Test func tokenWithoutSubject_isFailed() async {
+    @Test func tokenWithoutSubject_isFailed_andRevoked() async {
         let owners = FakeDeviceOwnerStore()
-        let app = SessionScenario(owners: owners)
+        let app = SessionScenario(owners: owners, service: FakeTokenService(revoke: .success(())))
         await app.model.launch()
+        let nobody = AuthTokens.fake(sub: nil)
 
-        await app.model.signedIn(.fake(sub: nil))
+        await app.model.signedIn(nobody)
 
+        #expect(await app.service.revoked == [nobody])
         #expect(app.model.notice == .failed)
         #expect(app.model.stage == .signedOut)
         #expect(app.store.saved == nil)
@@ -214,6 +216,65 @@ extension SessionModelTests {
         await app.model.signedIn(.fake(sub: "alice", name: "again"))
 
         #expect(app.model.runsSetup)
+    }
+
+    /// A kept screen's request is refused while the new sign-in still waits for its save check.
+    @Test func endingWhileSigningIn_staysOnTheSignInScreen() async throws {
+        let app = try await readyApp(service: FakeTokenService([.failure(.rejected), .failure(.rejected)]))
+        let observing = Task { await app.model.observeEndings() }
+        await #expect(throws: RenewalError.rejected) { try await app.session.token(replacing: alice.accessToken) }
+        await waitUntil { app.model.needsSignIn }
+        let again = AuthTokens.fake(sub: "alice", name: "again")
+        await app.saveCheck.holdNext()
+        let signingIn = Task { await app.model.signedIn(again) }
+        await app.saveCheck.waitUntilHeld()
+        #expect(app.model.notice == nil)
+
+        await #expect(throws: RenewalError.rejected) { try await app.session.token(replacing: again.accessToken) }
+        await waitUntil { app.model.notice == .ended }
+        await app.saveCheck.release()
+        await signingIn.value
+
+        expectEnded(app)
+        #expect(app.model.stage == .ready(sub: "alice"))
+        observing.cancel()
+    }
+
+    /// The same ending, reaching the model only once `signedIn` has finished.
+    @Test func endingHeardAfterSigningIn_showsTheSignInScreen() async {
+        let app = SessionScenario(service: FakeTokenService([.failure(.rejected)]))
+        await app.model.launch()
+        await app.saveCheck.holdNext()
+        let signingIn = Task { await app.model.signedIn(alice) }
+        await app.saveCheck.waitUntilHeld()
+
+        await #expect(throws: RenewalError.rejected) { try await app.session.token(replacing: alice.accessToken) }
+        await app.saveCheck.release()
+        await signingIn.value
+        await app.deliverEndings()
+
+        expectEnded(app)
+    }
+
+    @Test func olderSignInsEnding_heardAfterANewSignIn_isIgnored() async throws {
+        let app = try await readyApp(service: FakeTokenService([.failure(.rejected)]))
+        await #expect(throws: RenewalError.rejected) { try await app.session.token(replacing: alice.accessToken) }
+        let again = AuthTokens.fake(sub: "alice", name: "again")
+        await app.model.signedIn(again)
+
+        await app.deliverEndings()
+
+        #expect(!app.model.showsSignIn)
+        #expect(app.model.notice == nil)
+        #expect(app.lock.isSignedIn)
+        #expect(try await app.session.token() == again.accessToken)
+    }
+
+    private func expectEnded(_ app: SessionScenario, sourceLocation: SourceLocation = #_sourceLocation) {
+        #expect(app.model.needsSignIn, sourceLocation: sourceLocation)
+        #expect(app.model.showsSignIn, sourceLocation: sourceLocation)
+        #expect(app.model.notice == .ended, sourceLocation: sourceLocation)
+        #expect(!app.lock.isSignedIn, sourceLocation: sourceLocation)
     }
 
     @Test("spec:sign-in-session/messages-and-keys-survive")
