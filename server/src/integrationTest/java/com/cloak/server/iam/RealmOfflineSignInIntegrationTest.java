@@ -16,6 +16,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
@@ -42,7 +43,10 @@ class RealmOfflineSignInIntegrationTest extends IntegrationTestBase {
 
   private static final ObjectMapper MAPPER = new ObjectMapper();
   private static final HttpClient HTTP =
-      HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
+      HttpClient.newBuilder()
+          .followRedirects(HttpClient.Redirect.NEVER)
+          .connectTimeout(Duration.ofSeconds(30))
+          .build();
 
   @Test
   @Tag("spec:sign-in-session/realm-keeps-app-sign-ins-for-30-days")
@@ -130,6 +134,7 @@ class RealmOfflineSignInIntegrationTest extends IntegrationTestBase {
         HTTP.send(
             HttpRequest.newBuilder(
                     URI.create(issuerUri() + "/protocol/openid-connect/auth?" + query))
+                .timeout(Duration.ofSeconds(30))
                 .GET()
                 .build(),
             HttpResponse.BodyHandlers.ofString());
@@ -147,6 +152,7 @@ class RealmOfflineSignInIntegrationTest extends IntegrationTestBase {
             HttpRequest.newBuilder(URI.create(action.group(1).replace("&amp;", "&")))
                 .header("Content-Type", "application/x-www-form-urlencoded")
                 .header("Cookie", cookies)
+                .timeout(Duration.ofSeconds(30))
                 .POST(
                     HttpRequest.BodyPublishers.ofString(
                         form(Map.of("username", username, "password", password))))
@@ -198,6 +204,7 @@ class RealmOfflineSignInIntegrationTest extends IntegrationTestBase {
     return HTTP.send(
         HttpRequest.newBuilder(URI.create(issuerUri() + path))
             .header("Content-Type", "application/x-www-form-urlencoded")
+            .timeout(Duration.ofSeconds(30))
             .POST(HttpRequest.BodyPublishers.ofString(form(fields)))
             .build(),
         HttpResponse.BodyHandlers.ofString());
@@ -228,6 +235,7 @@ class RealmOfflineSignInIntegrationTest extends IntegrationTestBase {
                 .header(
                     "Authorization",
                     "Bearer " + keycloakAdmin().tokenManager().getAccessTokenString())
+                .timeout(Duration.ofSeconds(30))
                 .GET()
                 .build(),
             HttpResponse.BodyHandlers.ofString());
