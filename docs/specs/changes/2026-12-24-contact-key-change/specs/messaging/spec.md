@@ -39,7 +39,7 @@ The server SHALL refuse a message that names an identity key other than the reci
 - **THEN** it is either refused, or stored as a message for the old keys
 
 ### Requirement: Sending after a contact's keys change
-When a message still waiting for its receipt is refused because the recipient's keys changed, the app SHALL fetch their new keys, start a new session and send the message again once, with the same id. The user SHALL NOT need to do anything.
+When a message still waiting for its receipt is refused because the recipient's keys changed, the app SHALL fetch their new keys, start a new session and send the message again once, with the same id. It SHALL do the same, within the same limits, when the stored identity key is not the one the session uses. The user SHALL NOT need to do anything.
 
 #### Scenario: Refused message is sent again
 - **WHEN** a message is refused because the recipient's keys changed
@@ -64,6 +64,11 @@ When a message still waiting for its receipt is refused because the recipient's 
 #### Scenario: Forged new keys are not trusted
 - **WHEN** the new bundle's signatures do not verify
 - **THEN** the message is marked failed, and the contact's stored key and session are unchanged
+
+#### Scenario: Stored key differs from the session
+- **GIVEN** a contact whose stored identity key is not the one their session uses
+- **WHEN** the user sends them a message
+- **THEN** the new keys are fetched once, and the message is sent with them
 
 ### Requirement: Receiving after a contact's keys change
 The app SHALL open a message that starts a new session with a contact's new identity key, and SHALL use the new session for its replies.

@@ -1,7 +1,7 @@
 # Contact key changes — Design
 
 - **Status:** Approved 2026-12-25
-- **Version:** 1.0
+- **Version:** 1.1
 - **Date:** 2026-12-24
 - **Branch:** `feature/2026-12-24-contact-key-change`
 - **Roadmap feature:** H9, new; it comes before H5 (sign-out), which gives people new keys
@@ -56,7 +56,7 @@ themselves is told every old message "couldn't be opened". Sign-out (H5) will wi
 | Repeat refusal | One new key fetch per message, then failed | Keep trying | No loops; each fetch uses up a one-time prekey |
 | How the server checks | Compared and stored in one transaction that locks the recipient's device row | Check first, store later | A new registration in between would otherwise slip through |
 | Hiding old messages | Each stored message keeps the key it was encrypted for; the backlog skips the rest | Compare times | Exact, with no clock or transaction-order edge cases |
-| Trusting a new key | Accepted when receiving, and for the one bundle fetched after a refusal; every other send still requires the stored key | Accept always | A changed key is always replaced on purpose, so it always leaves a notice |
+| Trusting a new key | Accepted when receiving, and for the one bundle fetched after a refusal, by the server or by libsignal on this phone when the stored key and the session differ (1.1); every other send still requires the stored key | Accept always | A changed key is always replaced on purpose, so it always leaves a notice |
 | Second notice for one change | None: the app remembers every key seen for a contact | Notice on every replacement | An old message arriving late can briefly bring the old key back |
 
 Exact text:
@@ -116,6 +116,7 @@ Exact text:
 |---------|-----------|
 | New keys cannot be fetched (offline, server down, 404) | The message fails, with today's send error |
 | Refused again after new keys | The message fails |
+| The stored key and the session differ, after a tampered message or a stop between two writes | Handled like a refusal: one key fetch, one try, then the message fails |
 | The new bundle's signatures do not verify | The message fails; the stored key and session are kept |
 | The connection is lost, or iOS stops the app, before the receipt | The message fails (on the next launch if the app was stopped); the server may still deliver it |
 | The frame is invalid | Receipt "rejected"; the message fails |
@@ -131,7 +132,9 @@ Exact text:
 | Seen keys and notices | The app's encrypted database | Shows each change once; never logged |
 
 **Threat model:** someone who takes over a contact's account, or a dishonest server, can still offer new keys. The notice
-is then the only warning, which the user accepted; verifying keys would close this.
+is then the only warning, which the user accepted; verifying keys would close this. Until a contact has a reply, their
+messages carry their identity key unauthenticated, so a dishonest server can swap it and cause false notices, repeatedly.
+It cannot read messages that way.
 
 ## Testing
 - **Automated (server):** every server scenario against real Postgres and Kafka, including a registration racing a send, and a
@@ -157,3 +160,4 @@ is then the only warning, which the user accepted; verifying keys would close th
 
 | Date | Version | Change |
 |------|---------|--------|
+| 2026-12-25 | 1.1 | Found while building. When the stored key and the session differ on this phone, the app recovers as it does after the server's refusal, with the same limit of one key fetch and one try per message; otherwise sending would stay blocked until the contact writes again. It gives a dishonest server nothing new, because it can already refuse any message. The false-notice limit is added to the threat model. The user was told while the build ran and had not answered when this was written. |
