@@ -42,6 +42,7 @@ onto Keel's shape without changing behaviour; hardening (H) changes behaviour an
 | H5 | app: sign-out button that ends this phone's sign-in (Keycloak's logout endpoint; its revocation endpoint signs the user out on every phone) and wipes the device's data; minimum app version (`X-App-Version`, 426) | ⬜ |
 | H6 | iam, app: password policy, email verification (with a local mail catcher), OTP / WebAuthn | ⬜ |
 | H7 | server: close a chat connection when its access token expires, so ending a lost phone's sign-in also ends its open chat | ⬜ |
+| H8 | app, iam: app lock and a saved, self-renewing sign-in (`changes/archive/2026-12-24-app-lock`) | ✅ |
 
 ## Later / TBC
 
