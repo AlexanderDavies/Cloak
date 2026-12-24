@@ -55,6 +55,14 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
     /// (rather than each fetching a bundle + re-running X3DH, consuming extra one-time prekeys).
     @ObservationIgnored private var establishTask: Task<Void, Error>?
 
+    /// The connection attempt in progress, by its number; `nil` when there is none.
+    @ObservationIgnored private var attempt: Int?
+    @ObservationIgnored private var attemptCount = 0
+    /// Messages sent while connecting, oldest first, each waiting for its turn to go out.
+    @ObservationIgnored private var waiting: [CheckedContinuation<Void, any Error>] = []
+    /// Whether a message that waited is going out now, so the next one waits for it.
+    @ObservationIgnored private var isSendingWaiting = false
+
     init(
         recipient: ResolvedRecipient,
         myDeviceId: UInt32,
@@ -107,8 +115,7 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
     /// dismissed, not a messaging failure.
     func start() async {
         do {
-            // Only opening the connection is retried after a 401; nothing has been sent on it by then.
-            try await tokens.authorized { [transport] in try await transport.connect(accessToken: $0) }
+            try await connect()
             let stream = await transport.inbound()
             for try await envelope in stream {
                 await receive(envelope)
@@ -121,7 +128,56 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
         }
     }
 
-    /// Lazily ensures a PQXDH session, then encrypts and sends `text`.
+    /// Opens the connection, retried once after a 401, then lets the messages that waited for it go out, or fails
+    /// them. Closing the chat fails them at once, without waiting for a renewal or handshake to notice.
+    private func connect() async throws {
+        attemptCount += 1
+        let current = attemptCount
+        attempt = current
+        do {
+            try await withTaskCancellationHandler {
+                try await tokens.authorized { [transport] in try await transport.connect(accessToken: $0) }
+                try Task.checkCancellation()
+            } onCancel: {
+                Task { @MainActor [weak self] in self?.finish(current, with: .failure(CancellationError())) }
+            }
+            finish(current, with: .success(()))
+        } catch {
+            finish(current, with: .failure(error))
+            throw error
+        }
+    }
+
+    /// Ignores an attempt that is already over or was replaced by a newer one, which the messages then wait for.
+    private func finish(_ finished: Int, with result: Result<Void, any Error>) {
+        guard attempt == finished else { return }
+        attempt = nil
+        switch result {
+        case .success:
+            if !isSendingWaiting { sendNextWaiting() }
+        case let .failure(error):
+            let failed = waiting
+            waiting = []
+            for message in failed { message.resume(throwing: error) }
+        }
+    }
+
+    /// Runs `deliver` at once, or, while connecting, once connected and after the messages sent before it. One at a
+    /// time, so they are encrypted and sent in order. Throws without running it when the attempt fails.
+    private func whenConnected(_ deliver: () async throws -> Void) async throws {
+        guard attempt != nil || isSendingWaiting else { return try await deliver() }
+        try await withCheckedThrowingContinuation { waiting.append($0) }
+        defer { sendNextWaiting() }
+        try await deliver()
+    }
+
+    private func sendNextWaiting() {
+        isSendingWaiting = attempt == nil && !waiting.isEmpty
+        if isSendingWaiting { waiting.removeFirst().resume() }
+    }
+
+    /// Lazily ensures a PQXDH session, then encrypts and sends `text`. While the chat is connecting, all of that
+    /// waits for the connection.
     ///
     /// On the first call to a new peer:
     /// 1. Fetches the recipient's pre-key bundle via `bundleClient`.
@@ -142,17 +198,10 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
         do {
             try repository.save(stored)
             insert(ChatBubble(id: messageId, text: text, isMine: true, sentAt: content.sentAt, status: .sending))
-            try await ensureSession()
-            let payload = try crypto.encrypt(try content.serialized(), to: recipient.sub, deviceId: recipient.deviceId)
-            let envelope = MessageEnvelope(
-                messageId: messageId,
-                toSub: recipient.sub,
-                toDeviceId: recipient.deviceId,
-                fromDeviceId: myDeviceId,
-                messageType: payload.type,
-                conversationId: conversationId,
-                ciphertext: payload.ciphertext.base64EncodedString())
-            try await transport.send(envelope)
+            try await whenConnected {
+                try await ensureSession()
+                try await transport.send(try encrypt(content, messageId: messageId))
+            }
             storeStatus(messageId, .sent)
             setStatus(messageId, .sent)
         } catch {
@@ -162,6 +211,18 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
                 "Send failed messageId=\(messageId, privacy: .public) \(Log.kind(of: error), privacy: .public)")
             self.error = "Your message couldn't be sent."
         }
+    }
+
+    private func encrypt(_ content: MessageContent, messageId: String) throws -> MessageEnvelope {
+        let payload = try crypto.encrypt(try content.serialized(), to: recipient.sub, deviceId: recipient.deviceId)
+        return MessageEnvelope(
+            messageId: messageId,
+            toSub: recipient.sub,
+            toDeviceId: recipient.deviceId,
+            fromDeviceId: myDeviceId,
+            messageType: payload.type,
+            conversationId: conversationId,
+            ciphertext: payload.ciphertext.base64EncodedString())
     }
 
     /// Records a send's outcome. A failed write is logged by message id and leaves the stored row as it
