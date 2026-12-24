@@ -154,7 +154,7 @@ It cannot read messages that way.
 
 ## Builder's discretion
 - Names and shapes of types, tables and the receipt tracker; how the view model is split.
-- The notice's look, following `docs/DESIGN_SYSTEM.md` and the day separator.
+- The notice's look, following `app/docs/DESIGN_SYSTEM.md` and the day separator.
 
 ## Amendments
 
