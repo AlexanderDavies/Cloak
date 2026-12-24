@@ -28,7 +28,7 @@ class MessageRepositoryAdapterIntegrationTest extends IntegrationTestBase {
     var convo = ConversationId.canonical("alice-sub", "bob-sub");
     var message =
         Message.create(
-            id, "alice-sub", "bob-sub", convo, 1, 1, 3, new Ciphertext(new byte[] {1, 2, 3}));
+            id, "alice-sub", "bob-sub", convo, 1, 1, 3, new Ciphertext(new byte[] {1, 2, 3}), null);
     repository.save(message);
 
     var found = repository.find(id).orElseThrow();

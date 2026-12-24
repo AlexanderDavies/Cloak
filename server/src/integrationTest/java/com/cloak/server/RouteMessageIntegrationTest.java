@@ -22,7 +22,8 @@ class RouteMessageIntegrationTest extends IntegrationTestBase {
     var id = "55555555-5555-5555-5555-555555555555";
     var conversationId = ConversationId.canonical("alice-sub", "bob-sub");
     useCase.route(
-        new RouteMessageCommand(id, "alice-sub", "bob-sub", conversationId, 1, 1, 2, cipher));
+        new RouteMessageCommand(id, "alice-sub", "bob-sub", conversationId, 1, 1, 2, cipher, null),
+        outcome -> {});
     assertThat(repository.find(new MessageId(id)).orElseThrow().ciphertext().value())
         .containsExactly(cipher);
   }

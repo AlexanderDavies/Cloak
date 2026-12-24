@@ -129,6 +129,19 @@ class SchemaConstraintsIntegrationTest extends IntegrationTestBase {
         .satisfies(t -> assertThat(sqlState(t)).as(why).isEqualTo(CHECK_VIOLATION));
   }
 
+  @ParameterizedTest(name = "recipient_identity_key of {0} bytes")
+  @CsvSource({"32", "34"})
+  void recipientIdentityKeyOfTheWrongLength_isRefused(int length) {
+    insertMessage(sub(36), sub(36), CONVERSATION, 2);
+
+    assertThatThrownBy(
+            () ->
+                jdbc.update(
+                    "update encrypted_message set recipient_identity_key = ?",
+                    (Object) new byte[length]))
+        .satisfies(t -> assertThat(sqlState(t)).isEqualTo(CHECK_VIOLATION));
+  }
+
   @Test
   void everyConstraint_isValidated() {
     assertThat(

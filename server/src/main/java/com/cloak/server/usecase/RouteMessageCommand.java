@@ -7,7 +7,8 @@ package com.cloak.server.usecase;
  * {@link com.cloak.server.domain.message.ConversationId#canonical(String, String)} before use.
  * {@code senderDeviceId} and {@code recipientDeviceId} are libsignal integer device numbers. {@code
  * messageType} discriminates the decrypt path: {@code 2} = normal SignalMessage, {@code 3} =
- * PreKeySignalMessage.
+ * PreKeySignalMessage. {@code recipientIdentityKey} is the recipient's public identity key the
+ * ciphertext was made for, or null when the sender named none.
  */
 public record RouteMessageCommand(
     String messageId,
@@ -17,4 +18,5 @@ public record RouteMessageCommand(
     int senderDeviceId,
     int recipientDeviceId,
     int messageType,
-    byte[] ciphertext) {}
+    byte[] ciphertext,
+    byte[] recipientIdentityKey) {}

@@ -23,7 +23,7 @@ class MessagePersistenceIntegrationTest extends IntegrationTestBase {
     var id = new MessageId("22222222-2222-2222-2222-222222222222");
     var convo = ConversationId.canonical("alice-sub", "bob-sub");
     repository.save(
-        Message.create(id, "alice-sub", "bob-sub", convo, 1, 1, 2, new Ciphertext(cipher)));
+        Message.create(id, "alice-sub", "bob-sub", convo, 1, 1, 2, new Ciphertext(cipher), null));
 
     var loaded = repository.find(id).orElseThrow();
     assertThat(loaded.ciphertext().value()).containsExactly(cipher);

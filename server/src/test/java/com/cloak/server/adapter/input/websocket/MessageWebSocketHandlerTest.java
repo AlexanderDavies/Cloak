@@ -1,19 +1,24 @@
 package com.cloak.server.adapter.input.websocket;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.cloak.server.usecase.InvalidFrameException;
+import com.cloak.server.usecase.RouteMessageCommand;
 import com.cloak.server.usecase.RouteMessageUseCase;
 import io.micrometer.observation.ObservationRegistry;
 import java.security.Principal;
 import java.time.Instant;
 import java.util.Base64;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.socket.TextMessage;
@@ -42,7 +47,7 @@ class MessageWebSocketHandlerTest {
 
   @Test
   void rejectedFrame_isSwallowedAsDrop() {
-    doThrow(new InvalidFrameException("bad frame")).when(useCase).route(any());
+    doThrow(new InvalidFrameException("bad frame")).when(useCase).route(any(), any());
 
     assertThatCode(() -> handler.handleTextMessage(authenticatedSession(), frame()))
         .doesNotThrowAnyException();
@@ -55,10 +60,41 @@ class MessageWebSocketHandlerTest {
    */
   @Test
   void infrastructureFailureAfterValidation_propagates() {
-    doThrow(new IllegalArgumentException("Invalid UUID string")).when(useCase).route(any());
+    doThrow(new IllegalArgumentException("Invalid UUID string")).when(useCase).route(any(), any());
 
     assertThatThrownBy(() -> handler.handleTextMessage(authenticatedSession(), frame()))
         .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void frameNamingKey_passesItsBytesToTheUseCase() throws Exception {
+    byte[] key = new byte[33];
+    key[0] = 0x05;
+    var command = ArgumentCaptor.forClass(RouteMessageCommand.class);
+
+    handler.handleTextMessage(
+        authenticatedSession(), frame(Base64.getEncoder().encodeToString(key)));
+
+    verify(useCase).route(command.capture(), any());
+    assertThat(command.getValue().recipientIdentityKey()).containsExactly(key);
+  }
+
+  @Test
+  void frameNamingNoKey_passesNone() throws Exception {
+    var command = ArgumentCaptor.forClass(RouteMessageCommand.class);
+
+    handler.handleTextMessage(authenticatedSession(), frame());
+
+    verify(useCase).route(command.capture(), any());
+    assertThat(command.getValue().recipientIdentityKey()).isNull();
+  }
+
+  @Test
+  void keyThatIsNotBase64_isDroppedAsAnInvalidFrame() {
+    assertThatCode(() -> handler.handleTextMessage(authenticatedSession(), frame("not base64!")))
+        .doesNotThrowAnyException();
+
+    verifyNoInteractions(useCase);
   }
 
   private WebSocketSession authenticatedSession() {
@@ -75,11 +111,19 @@ class MessageWebSocketHandlerTest {
   }
 
   private TextMessage frame() {
+    return frameWith("");
+  }
+
+  private TextMessage frame(String toIdentityKey) {
+    return frameWith(",\"toIdentityKey\":\"%s\"".formatted(toIdentityKey));
+  }
+
+  private TextMessage frameWith(String extraFields) {
     String ciphertext = Base64.getEncoder().encodeToString(new byte[] {1, 2, 3});
     return new TextMessage(
         ("{\"messageId\":\"11111111-1111-1111-1111-111111111111\",\"toSub\":\"bob-sub\","
                 + "\"toDeviceId\":1,\"fromDeviceId\":1,\"messageType\":2,"
-                + "\"conversationId\":\"c\",\"ciphertext\":\"%s\"}")
-            .formatted(ciphertext));
+                + "\"conversationId\":\"c\",\"ciphertext\":\"%s\"%s}")
+            .formatted(ciphertext, extraFields));
   }
 }

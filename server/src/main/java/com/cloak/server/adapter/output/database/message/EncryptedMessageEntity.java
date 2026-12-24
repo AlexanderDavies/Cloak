@@ -33,6 +33,9 @@ public class EncryptedMessageEntity {
   @Column(name = "ciphertext", nullable = false)
   private byte[] ciphertext;
 
+  @Column(name = "recipient_identity_key")
+  private byte[] recipientIdentityKey;
+
   /** JPA-required no-args constructor. */
   protected EncryptedMessageEntity() {}
 
@@ -47,6 +50,7 @@ public class EncryptedMessageEntity {
    * @param recipientDeviceId libsignal integer device number of the recipient
    * @param messageType {@code 2} = normal SignalMessage, {@code 3} = PreKeySignalMessage
    * @param ciphertext opaque encrypted bytes, stored byte-for-byte
+   * @param recipientIdentityKey public identity key the ciphertext was made for; may be null
    */
   public EncryptedMessageEntity(
       UUID id,
@@ -56,7 +60,8 @@ public class EncryptedMessageEntity {
       int senderDeviceId,
       int recipientDeviceId,
       short messageType,
-      byte[] ciphertext) {
+      byte[] ciphertext,
+      byte[] recipientIdentityKey) {
     this.id = id;
     this.senderSub = senderSub;
     this.recipientSub = recipientSub;
@@ -65,6 +70,7 @@ public class EncryptedMessageEntity {
     this.recipientDeviceId = recipientDeviceId;
     this.messageType = messageType;
     this.ciphertext = ciphertext;
+    this.recipientIdentityKey = recipientIdentityKey;
   }
 
   /** Returns the message UUID. */
@@ -105,5 +111,10 @@ public class EncryptedMessageEntity {
   /** Returns the opaque ciphertext bytes. */
   public byte[] getCiphertext() {
     return ciphertext;
+  }
+
+  /** Returns the recipient identity key the ciphertext was made for, or null. */
+  public byte[] getRecipientIdentityKey() {
+    return recipientIdentityKey;
   }
 }

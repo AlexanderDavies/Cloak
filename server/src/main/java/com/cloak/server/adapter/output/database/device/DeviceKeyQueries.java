@@ -1,6 +1,6 @@
 package com.cloak.server.adapter.output.database.device;
 
-/** SQL for {@link PreKeyBundleQueryAdapter}, grouped here so the adapter stays mapping logic. */
+/** SQL for the device query adapters, grouped here so they stay mapping logic. */
 final class DeviceKeyQueries {
 
   private DeviceKeyQueries() {}
@@ -12,6 +12,18 @@ final class DeviceKeyQueries {
       FROM device d
       JOIN signed_prekey s ON s.device_id = d.id
       WHERE d.owner_sub = :ownerSub AND d.device_number = 1
+      """;
+
+  /**
+   * {@code FOR SHARE} holds off a registration that would replace the key until the caller's
+   * transaction ends, and lets other messages for the same device through.
+   */
+  static final String LOCK_IDENTITY_KEY =
+      """
+      SELECT public_key
+      FROM device
+      WHERE owner_sub = :ownerSub AND device_number = :deviceNumber
+      FOR SHARE
       """;
 
   static final String SELECT_KYBER =

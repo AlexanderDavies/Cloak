@@ -182,7 +182,7 @@ Unauthenticated upgrade attempts are rejected with HTTP 401.
 
 **Inbound frame (client → server):** matches `docs/contracts/slice3-message-envelope.md`. The
 client sends `{ messageId, toSub, toDeviceId, fromDeviceId, messageType, conversationId,
-ciphertext(base64) }` — there is no `fromSub` in the inbound frame; the server derives the sender
+ciphertext(base64), toIdentityKey(base64, optional) }` — there is no `fromSub` in the inbound frame; the server derives the sender
 identity from the authenticated JWT `sub`. `conversationId` is a deterministic canonical id
 (`sha256_hex` of the sorted, `:`-joined member subs); the server **recomputes and validates** it
 against the authenticated sender and `toSub`, and **drops the frame** (no persistence, no publish)
@@ -191,6 +191,12 @@ value is rejected the same way, since the recipient cannot decode it and a singl
 would break its whole backlog page. A missing `toSub`, or one over 255 characters, is dropped too (contract 1.1);
 the database refuses one as well (`V5`), but the use case drops it first so the sender's session
 stays open (`RoundTripIntegrationTest`, `SchemaConstraintsIntegrationTest`).
+
+`toIdentityKey` is the recipient's public identity key the ciphertext was made for. When it is not the recipient
+device's current key, or the recipient has no device, the message is neither stored nor published, and it counts in
+`cloak.messages.refused`. The device row is locked from the check to the commit, so a new registration waits and a
+message is never checked against one key and stored after its replacement. A value that is not base64 of 33 bytes
+drops the frame. A frame without the field is accepted unchecked (`OutdatedRecipientKeysIntegrationTest`).
 
 On receipt, the server persists the complete row (ciphertext byte-for-byte plus routing metadata)
 to PostgreSQL, then publishes an Avro envelope to `cloak.messages.outbound` keyed by the
