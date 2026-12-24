@@ -52,7 +52,7 @@ Keep this table current as servers and apps join the realm.
 
 | Client | Kind (server, app, service) | Flow | Audience it receives or requests |
 |--------|-----------------------------|------|----------------------------------|
-| `cloak-ios` | app | Authorization code + PKCE (S256), public | adds `cloak-api` via an audience mapper |
+| `cloak-ios` | app | Authorization code + PKCE (S256), public, with `offline_access` | adds `cloak-api` via an audience mapper |
 | `cloak-api` | server (resource server) | bearer-only | `cloak-api` (what the server validates) |
 | `cloak-server-admin` | service (server → Admin API, user lookup) | client credentials | Keycloak Admin API (`view-users`, scope-mapped; secret `${CLOAK_SERVER_ADMIN_SECRET}`) |
 | `dev-cli` | local only, created by `setup` (never in the realm file) | password grant | `cloak-api` via an audience mapper |

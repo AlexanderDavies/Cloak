@@ -1,7 +1,7 @@
 # App lock and saved sign-in — Design
 
 - **Status:** Approved 2026-12-24
-- **Version:** 1.0
+- **Version:** 1.1
 - **Date:** 2026-12-24
 - **Branch:** `feature/2026-12-24-app-lock`
 - **Roadmap feature:** none; an adoption follow-up (401 refresh or sign-out), grown into an app lock at the user's request
@@ -154,3 +154,4 @@ is revoked in Keycloak's admin console or goes 30 days unused.
 
 | Date | Version | Change |
 |------|---------|--------|
+| 2026-12-24 | 1.1 | From the whole-branch review. Refusing an account ends only that new sign-in, through Keycloak's logout endpoint: its revocation endpoint ends every saved sign-in of that user (tested on 26.0.8). Signing in again fetches missed messages and reconnects an open chat (new scenario "Signing in again catches up"). Renewal and ending a sign-in go through a small `KeycloakTokenClient`, not AppAuth, which has no revocation. |

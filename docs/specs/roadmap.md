@@ -13,7 +13,7 @@ fallback, push notifications and receipts.
 | 1 | Onboarding and device keys | A new user registers on the branded page and their device publishes its public bundle | `changes/archive/2026-06-20-slice-1-onboarding-keys` | ✅ |
 | 2 | First real encrypted message (PQXDH) | Two users exchange a genuinely end-to-end encrypted message; the server sees only ciphertext | `changes/archive/2026-06-27-slice-2-x3dh` | ✅ |
 | 3 | Double Ratchet conversation and history | Ratcheted back-and-forth; history restored offline on relaunch; missed messages caught up | `changes/archive/2026-07-29-slice-3-double-ratchet-history` | ✅ |
-| 4 | Offline delivery | Messages to an offline recipient are delivered in order on reconnect, effectively once. Includes, from the app lock: an open chat reconnects by itself after signing in again, quick first messages to a new contact leave in order, and a failed connection's advice is not hidden by a failed send | | ⬜ |
+| 4 | Offline delivery | Messages to an offline recipient are delivered in order on reconnect, effectively once. Includes, from the app lock: a dropped chat connection comes back by itself, a failed message can be sent again, quick first messages to a new contact leave in order, and a failed connection's advice is not hidden by a failed send | | ⬜ |
 | 5 | Multi-device and self-sync | Sending fans out to every device of both users | | ⬜ |
 | 6 | Long-poll fallback | With WebSocket blocked, messaging still works without drops or duplicates | | ⬜ |
 | 7 | Push notifications (APNs) | A backgrounded device is woken, fetches and decrypts; no plaintext in the push | | ⬜ |
@@ -41,6 +41,7 @@ onto Keel's shape without changing behaviour; hardening (H) changes behaviour an
 | H4 | iam, app: Keel's redirect URI scheme (contract change) | ⬜ |
 | H5 | app: sign-out button that revokes the saved sign-in and wipes the device's data; minimum app version (`X-App-Version`, 426) | ⬜ |
 | H6 | iam, app: password policy, email verification (with a local mail catcher), OTP / WebAuthn | ⬜ |
+| H7 | server: close a chat connection when its access token expires, so ending a lost phone's sign-in also ends its open chat | ⬜ |
 
 ## Later / TBC
 

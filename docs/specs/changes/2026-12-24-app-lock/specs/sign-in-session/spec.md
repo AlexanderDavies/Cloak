@@ -68,6 +68,11 @@ The app SHALL end the sign-in only when Keycloak rejects its renewal. It SHALL t
 - **WHEN** the same account signs in without closing the app
 - **THEN** the same chat and draft are there
 
+#### Scenario: Signing in again catches up
+- **GIVEN** the sign-in ended with the conversations or a chat open
+- **WHEN** the same account signs in without closing the app
+- **THEN** missed messages are fetched, an open chat connects again, and errors from the ended sign-in are gone
+
 #### Scenario: Offline renewal stays signed in
 - **WHEN** a renewal fails because the device is offline
 - **THEN** the request fails, the user stays signed in and the next request tries again
@@ -85,7 +90,7 @@ The first account to sign in SHALL own the device's data. The app SHALL refuse a
 
 #### Scenario: Another account is refused
 - **WHEN** a different account signs in
-- **THEN** its sign-in is revoked and not saved, no conversation shows, and the sign-in screen says the iPhone has another account's messages
+- **THEN** that one sign-in is ended in Keycloak and not saved, that account stays signed in on its other devices, no conversation shows, and the sign-in screen says the iPhone has another account's messages
 
 #### Scenario: Unreadable owner refuses the sign-in
 - **WHEN** the device's owner cannot be read
