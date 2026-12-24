@@ -28,6 +28,9 @@
     </dict>
   </dict>
 #endif
+  <!-- The same text as the unlock prompt (AppLock.unlockReason). -->
+  <key>NSFaceIDUsageDescription</key>
+  <string>Unlock Cloak to read your messages.</string>
   <key>CFBundleURLTypes</key>
   <array>
     <dict>
