@@ -145,6 +145,7 @@ final class CountingSessions: SessionEstablishing {
         count.withLock { $0 += 1 }
     }
     func replaceSession(with bundle: RemotePreKeyBundle, recipientSub: String) throws {}
+    func storedKey(recipientSub: String, deviceId: UInt32) throws -> Data? { nil }
     func hasSession(recipientSub: String, deviceId: UInt32) -> Bool { exists || established > 0 }
 }
 

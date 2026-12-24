@@ -272,6 +272,7 @@ private struct FakePersistenceCrypto: MessageCrypting {
 private struct FakePersistenceSessionEstablisher: SessionEstablishing {
     func establishOutbound(with bundle: RemotePreKeyBundle, recipientSub: String) throws {}
     func replaceSession(with bundle: RemotePreKeyBundle, recipientSub: String) throws {}
+    func storedKey(recipientSub: String, deviceId: UInt32) throws -> Data? { nil }
     func hasSession(recipientSub: String, deviceId: UInt32) -> Bool { true }
 }
 
@@ -291,6 +292,7 @@ private struct FakePersistenceBundleClient: PreKeyBundleClient {
 private struct FakeNeverEstablishedSessionEstablisher: SessionEstablishing {
     func establishOutbound(with bundle: RemotePreKeyBundle, recipientSub: String) throws {}
     func replaceSession(with bundle: RemotePreKeyBundle, recipientSub: String) throws {}
+    func storedKey(recipientSub: String, deviceId: UInt32) throws -> Data? { nil }
     func hasSession(recipientSub: String, deviceId: UInt32) -> Bool { false }
 }
 

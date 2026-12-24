@@ -157,6 +157,7 @@ private struct LeakyCrypto: MessageCrypting {
 private struct ReadySessions: SessionEstablishing {
     func establishOutbound(with bundle: RemotePreKeyBundle, recipientSub: String) throws {}
     func replaceSession(with bundle: RemotePreKeyBundle, recipientSub: String) throws {}
+    func storedKey(recipientSub: String, deviceId: UInt32) throws -> Data? { nil }
     func hasSession(recipientSub: String, deviceId: UInt32) -> Bool { true }
 }
 

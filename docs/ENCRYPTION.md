@@ -373,6 +373,20 @@ Replacing a stored key with one never seen for that contact records a **key chan
 replaces the key. A late message can bring the earlier key back for a while; both keys have been seen by then,
 so nothing more is recorded. A first key is not a change.
 
+**The key in a repeated pre-key message is not authenticated.** Until a contact has a reply, each of their
+messages is a pre-key message that names their identity key beside the encrypted part. The first one proves that
+key, because the session is derived from it. A later one is opened with the session that already exists, and
+nothing checks the key it names, yet libsignal saves that key. A dishonest server can therefore swap it:
+
+- It can cause false key-change records, as often as it likes, each with a key not seen before.
+- It cannot read, change or forge message content: the session, and the keys derived from it, stay the same.
+- The stored key is then no longer the session's, so libsignal refuses to encrypt.
+
+Sending recovers from this as it does when the server refuses a message for a contact's old key. The app fetches the
+contact's bundle, starts a new session with `replaceSession` and sends the message, with at most one fetch and one
+second try per message; then the message fails. This gives the server nothing new, because it can refuse any message
+anyway.
+
 Accepting new keys keeps the chat working, but the change is then the only sign of a takeover: whoever controls the
 contact's account, or the server, can offer new keys too. Cloak has no way to compare keys yet.
 

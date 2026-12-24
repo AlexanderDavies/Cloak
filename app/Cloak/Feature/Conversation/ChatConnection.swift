@@ -3,7 +3,8 @@ import OSLog
 
 /// One contact's connection: connects, reads, and encrypts and sends messages. A message is sent once the server's
 /// receipt says that it was accepted. The connection outlives the chat screen: when the user leaves, the messages
-/// already handed to ``send(_:messageId:)`` get their result first, and then it closes.
+/// already handed to ``send(_:messageId:)`` get their result first, and then it closes. A message refused because of
+/// the contact's keys is sent again by ``KeyChangeRecovery``, and stays unfinished until then.
 ///
 /// It connects once. After it has ended, the next opening of the chat gets a new one from ``ChatConnections``.
 @MainActor
@@ -44,10 +45,13 @@ final class ChatConnection {
     private let services: Services
     private let transport: any MessageTransport
     private let conversationId: String
-    /// Holds messages back until the connection is open.
+    /// The messages handed over that have no result yet.
+    private let unfinished = UnfinishedMessages()
+    /// Holds messages back until the connection is open, and while refused ones are sent again.
     private let queue = SendQueue()
     private let session: SessionSetup
     private let receipts: ReceiptTracker
+    private let recovery: KeyChangeRecovery
 
     private var phase = Phase.idle
     private var visit: Visit?
@@ -60,12 +64,6 @@ final class ChatConnection {
     /// The user has signed in again since the attempt in progress began, so its failure may be the old sign-in's.
     private var connectsOnceMore = false
 
-    /// The ids of the messages handed over that have no result yet, oldest first.
-    private var unfinished: [String] = []
-    /// The ``send(_:messageId:)`` calls waiting for their message's result.
-    private var resultWaiters: [String: CheckedContinuation<Void, Never>] = [:]
-    /// The background time held, waiting for the last of the unfinished messages.
-    private var allFinished: CheckedContinuation<Void, Never>?
     private var holdsBackgroundTime = false
 
     /// - Parameter receiptTimeout: how long the server may take to answer a message once it is written.
@@ -81,7 +79,10 @@ final class ChatConnection {
             recipient: recipient, bundleClient: services.bundleClient, establisher: services.establisher,
             tokens: services.tokens)
         receipts = ReceiptTracker(timeout: receiptTimeout, clock: clock)
+        recovery = KeyChangeRecovery(messages: unfinished, queue: queue, session: session)
         receipts.onTimeout = { [weak self] in self?.receiptTimedOut($0) }
+        recovery.sendAgain = { [weak self] in try await self?.write($0) }
+        recovery.fail = { [weak self] in self?.settle($0, as: .failed) }
     }
 
     // MARK: - Opening and leaving the chat
@@ -130,9 +131,7 @@ final class ChatConnection {
     }
 
     private func waitUntilAllFinished() async {
-        while !unfinished.isEmpty {
-            await withCheckedContinuation { allFinished = $0 }
-        }
+        await unfinished.waitUntilEmpty()
         holdsBackgroundTime = false
         await disconnecting?.value
     }
@@ -204,19 +203,27 @@ final class ChatConnection {
         switch receipt.outcome {
         case .accepted:
             receipts.accepted(messageId)
-            if unfinished.contains(messageId) {
+            if unfinished[messageId] != nil {
                 settle(messageId, as: .sent)
             } else {
                 report(.sent, for: messageId)
             }
-        case .rejected, .recipientKeysChanged:
-            Self.log.error(
-                """
-                Message refused messageId=\(messageId, privacy: .public) \
-                outcome=\(receipt.outcome.rawValue, privacy: .public)
-                """)
+        case .rejected:
+            logRefusal(receipt)
             settle(messageId, as: .failed)
+        case .recipientKeysChanged:
+            logRefusal(receipt)
+            receipts.stopWaiting(for: messageId)
+            recovery.refused(messageId)
         }
+    }
+
+    private func logRefusal(_ receipt: MessageReceipt) {
+        Self.log.error(
+            """
+            Message refused messageId=\(receipt.messageId, privacy: .public) \
+            outcome=\(receipt.outcome.rawValue, privacy: .public)
+            """)
     }
 
     private func receiptTimedOut(_ messageId: String) {
@@ -234,7 +241,8 @@ final class ChatConnection {
         reader?.cancel()
         session.end()
         if visit != nil, case .failure = result { onFailure?() }
-        for messageId in unfinished { settle(messageId, as: .failed) }
+        for messageId in unfinished.ids { settle(messageId, as: .failed) }
+        recovery.end()
         queue.fail(with: WebSocketTransportError.notConnected)
         onEnd?()
         visit?.end.resume(with: result)
@@ -248,59 +256,54 @@ final class ChatConnection {
     /// connection; once written, no message waits for another's receipt. Returns when the message has its result,
     /// which is stored and reported to ``onStatus``, at the latest when the connection ends.
     func send(_ content: MessageContent, messageId: String) async {
-        unfinished.append(messageId)
+        unfinished.add(content, id: messageId)
         holdBackgroundTime()
         do {
             try await queue.run {
-                try await session.ensure()
+                if try await session.ensure() { unfinished.markFetchUsed(messageId) }
                 // It may have failed with its connection meanwhile; encrypting it would only use up a key.
-                guard unfinished.contains(messageId) else { throw WebSocketTransportError.notConnected }
-                try await write(try encrypt(content, messageId: messageId))
+                guard let message = unfinished[messageId] else { throw WebSocketTransportError.notConnected }
+                do {
+                    try await write(message)
+                } catch is IdentityKeyMismatchError {
+                    // Still this message's turn, so those behind it wait for its recovery.
+                    recovery.refused(messageId)
+                }
             }
         } catch {
             Self.log.error(
                 "Send failed messageId=\(messageId, privacy: .public) \(Log.kind(of: error), privacy: .public)")
             settle(messageId, as: .failed)
         }
-        guard unfinished.contains(messageId) else { return }
-        await withCheckedContinuation { resultWaiters[messageId] = $0 }
+        await unfinished.waitForResult(of: messageId)
     }
 
-    /// Writes the message and starts the wait for its receipt, unless that came first.
-    private func write(_ envelope: MessageEnvelope) async throws {
-        receipts.willWrite(envelope.messageId)
-        try await transport.send(envelope)
-        guard unfinished.contains(envelope.messageId) else { return }
+    /// Encrypts the message, writes it and starts the wait for its receipt. If the receipt came first, how the write
+    /// ends no longer matters: the message has its result, or is being sent again.
+    private func write(_ message: UnfinishedMessages.Message) async throws {
+        let payload = try services.crypto.encrypt(
+            try message.content.serialized(), to: recipient.sub, deviceId: recipient.deviceId)
+        let currentTry = unfinished.startTry(message.id, for: payload.recipientIdentityKey)
+        receipts.willWrite(message.id)
+        do {
+            try await transport.send(envelope(for: message.id, carrying: payload))
+        } catch where unfinished[message.id]?.progress != currentTry {
+            Self.log.notice(
+                "Answered before the write failed messageId=\(message.id, privacy: .public)")
+        }
+        guard unfinished[message.id]?.progress == currentTry else { return }
         // Nobody is left to read the receipt.
         guard !hasEnded else { throw WebSocketTransportError.notConnected }
-        receipts.didWrite(envelope.messageId)
+        receipts.didWrite(message.id)
     }
 
     /// Gives an unfinished message its result, once.
     private func settle(_ messageId: String, as status: MessageStatus) {
-        guard let index = unfinished.firstIndex(of: messageId) else { return }
-        unfinished.remove(at: index)
+        guard unfinished.remove(messageId) else { return }
         receipts.stopWaiting(for: messageId)
         report(status, for: messageId)
-        resultWaiters.removeValue(forKey: messageId)?.resume()
-        guard unfinished.isEmpty else { return }
-        if isLeft { end(with: .failure(CancellationError())) }
-        allFinished?.resume()
-        allFinished = nil
-    }
-
-    private func encrypt(_ content: MessageContent, messageId: String) throws -> MessageEnvelope {
-        let payload = try services.crypto.encrypt(
-            try content.serialized(), to: recipient.sub, deviceId: recipient.deviceId)
-        return MessageEnvelope(
-            messageId: messageId,
-            toSub: recipient.sub,
-            toDeviceId: recipient.deviceId,
-            fromDeviceId: services.myDeviceId,
-            messageType: payload.type,
-            conversationId: conversationId,
-            ciphertext: payload.ciphertext.base64EncodedString(),
-            toIdentityKey: payload.recipientIdentityKey.base64EncodedString())
+        unfinished.wakeWaiters(for: messageId)
+        if isLeft, unfinished.isEmpty { end(with: .failure(CancellationError())) }
     }
 
     /// Records a send's outcome, then tells the open chat. A failed write is logged by message id and leaves
@@ -316,5 +319,19 @@ final class ChatConnection {
                 """)
         }
         onStatus?(messageId, status)
+    }
+}
+
+private extension ChatConnection {
+    func envelope(for messageId: String, carrying payload: EncryptedPayload) -> MessageEnvelope {
+        MessageEnvelope(
+            messageId: messageId,
+            toSub: recipient.sub,
+            toDeviceId: recipient.deviceId,
+            fromDeviceId: services.myDeviceId,
+            messageType: payload.type,
+            conversationId: conversationId,
+            ciphertext: payload.ciphertext.base64EncodedString(),
+            toIdentityKey: payload.recipientIdentityKey.base64EncodedString())
     }
 }

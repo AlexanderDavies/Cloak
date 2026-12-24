@@ -159,9 +159,9 @@ import Testing
         let before = try alice.trustState(of: "bob")
         let bundle = try Install("bob").bundle()
 
-        #expect(performing: {
+        #expect(throws: IdentityKeyMismatchError.self) {
             try alice.establisher.establishOutbound(with: bundle, recipientSub: "bob")
-        }, throws: Self.isUntrustedIdentity)
+        }
 
         #expect(try alice.trustState(of: "bob") == before)
     }
@@ -170,11 +170,37 @@ import Testing
     /// an encryption is the key the message was made for.
     @Test func encrypt_whenTheStoredKeyIsNotTheSessionsKey_isRefused() throws {
         let (alice, _) = try chattingPair()
-        _ = try alice.store.saveIdentity(
-            IdentityKeyPair.generate().identityKey, for: ProtocolAddress(name: "bob", deviceId: 1),
-            context: NullContext())
+        try alice.storeStrayKey(for: "bob")
 
-        #expect(performing: { try alice.encrypt("hello", to: "bob") }, throws: Self.isUntrustedIdentity)
+        #expect(throws: IdentityKeyMismatchError.self) { try alice.encrypt("hello", to: "bob") }
+    }
+
+    /// Until a contact has a reply, each of their messages repeats their identity key outside what the message
+    /// authenticates, so whoever carries it can swap that key.
+    @Test func swappedKeyInARepeatedPreKeyMessage_opens_andReplaceSessionRestoresSending() throws {
+        let alice = try Install("alice")
+        let bob = try Install("bob")
+        try bob.establisher.establishOutbound(with: alice.bundle(), recipientSub: "alice")
+        _ = try alice.decrypt(try bob.encrypt("hello", to: "alice"), from: "bob")
+        let repeated = try bob.encrypt("are you there?", to: "alice")
+        #expect(repeated.type == .preKey)
+        let swappedKey = IdentityKeyPair.generate().identityKey.serialize()
+        var swapped = repeated.ciphertext
+        swapped.replaceSubrange(try #require(swapped.range(of: bob.identityKey)), with: swappedKey)
+
+        let opened = try alice.crypto.decrypt(swapped, type: .preKey, from: "bob", deviceId: 1)
+
+        #expect(String(bytes: opened, encoding: .utf8) == "are you there?")
+        #expect(try alice.storedKey(of: "bob") == swappedKey)
+        #expect(try alice.store.changes(peerSub: "bob").count == 1)
+        #expect(throws: IdentityKeyMismatchError.self) { try alice.encrypt("yes", to: "bob") }
+
+        try alice.establisher.replaceSession(with: bob.bundle(), recipientSub: "bob")
+
+        let reply = try alice.encrypt("yes", to: "bob")
+        #expect(reply.recipientIdentityKey == bob.identityKey)
+        #expect(try bob.decrypt(reply, from: "alice") == "yes")
+        #expect(try alice.store.changes(peerSub: "bob").count == 1)
     }
 
     // MARK: - One change, one notice
@@ -209,7 +235,7 @@ import Testing
     }
 
     @Test func existingInstall_countsStoredKeysAsSeen() throws {
-        let database = try openDatabase()
+        let database = try Install.openDatabase()
         let keptKey = IdentityKeyPair.generate().identityKey
         try database.write {
             try $0.execute(sql: "CREATE TABLE peer_identity(name TEXT PRIMARY KEY, key BLOB NOT NULL)")
@@ -227,7 +253,7 @@ import Testing
     }
 
     @Test func severalChanges_areReadOldestFirst_perContact_afterReopening() throws {
-        let database = try openDatabase()
+        let database = try Install.openDatabase()
         let bob = try ProtocolAddress(name: "bob", deviceId: 1)
         let carol = try ProtocolAddress(name: "carol", deviceId: 1)
         for seconds in [100.0, 200.0, 300.0] {
@@ -248,98 +274,7 @@ import Testing
 
     // MARK: - Helpers
 
-    private static func isUntrustedIdentity(_ error: any Error) -> Bool {
-        if case SignalError.untrustedIdentity = error { return true }
-        return false
-    }
-
-    /// Alice and Bob after a message each way, so both hold an acknowledged session.
     private func chattingPair() throws -> (alice: Install, bob: Install) {
-        let alice = try Install("alice", now: Self.noticedAt)
-        let bob = try Install("bob")
-        try alice.establisher.establishOutbound(with: bob.bundle(), recipientSub: "bob")
-        _ = try bob.decrypt(try alice.encrypt("hello", to: "bob"), from: "alice")
-        _ = try alice.decrypt(try bob.encrypt("hi", to: "alice"), from: "bob")
-        return (alice, bob)
-    }
-}
-
-enum ForgedSignature: CaseIterable { case signedPreKey, kyberPreKey }
-
-private func openDatabase() throws -> DatabaseQueue {
-    try EncryptedDatabase.open(path: NSTemporaryDirectory() + "kc-\(UUID().uuidString).sqlite", passphrase: "k")
-}
-
-/// One installation of Cloak: its own keys and encrypted store.
-private struct Install {
-    /// Everything a refused key must leave as it was.
-    struct TrustState: Equatable {
-        let key: Data?
-        let session: Data?
-        let changes: [KeyChange]
-    }
-
-    let database: DatabaseQueue
-    let store: SignalKeyStore
-    let establisher: SessionEstablisher
-    let crypto: MessageCrypto
-    private let keys: GeneratedDeviceKeys
-
-    init(_ sub: String, now: Date = Date(timeIntervalSince1970: 0)) throws {
-        database = try openDatabase()
-        keys = try SignalKeyGenerator.generate(oneTimeCount: 2)
-        try GRDBDeviceKeyVault(database: database).persist(keys)
-        store = try SignalKeyStore(
-            database: database, identity: keys.identityKeyPair, registrationId: keys.registrationId, now: { now })
-        let address = try ProtocolAddress(name: sub, deviceId: 1)
-        establisher = SessionEstablisher(store: store, localAddress: address)
-        crypto = MessageCrypto(store: store, localAddress: address)
-    }
-
-    var identityKey: Data { keys.identityKeyPair.identityKey.serialize() }
-
-    /// What the server hands out. Each new session takes its own one-time prekey, by index.
-    func bundle(oneTimePreKey index: Int = 0, forging forged: ForgedSignature? = nil) -> RemotePreKeyBundle {
-        func signature(_ signature: Data, forgedIf isForged: Bool) -> String {
-            var bytes = signature
-            if isForged { bytes[bytes.startIndex] ^= 0xFF }
-            return bytes.base64EncodedString()
-        }
-        let oneTime = keys.oneTimePreKeys[index]
-        return RemotePreKeyBundle(
-            registrationId: keys.registrationId,
-            deviceId: 1,
-            identityKey: identityKey.base64EncodedString(),
-            signedPreKey: .init(
-                keyId: keys.signedPreKey.id,
-                publicKey: keys.signedPreKey.keyPair.publicKey.serialize().base64EncodedString(),
-                signature: signature(keys.signedPreKeySignature, forgedIf: forged == .signedPreKey)),
-            oneTimePreKey: .init(
-                keyId: oneTime.id, publicKey: oneTime.keyPair.publicKey.serialize().base64EncodedString()),
-            kyberPreKey: .init(
-                keyId: keys.kyberPreKeyId,
-                publicKey: keys.kyberPreKey.publicKey.serialize().base64EncodedString(),
-                signature: signature(keys.kyberPreKeySignature, forgedIf: forged == .kyberPreKey)))
-    }
-
-    func encrypt(_ text: String, to sub: String) throws -> EncryptedPayload {
-        try crypto.encrypt(Data(text.utf8), to: sub, deviceId: 1)
-    }
-
-    func decrypt(_ payload: EncryptedPayload, from sub: String) throws -> String? {
-        let plaintext = try crypto.decrypt(payload.ciphertext, type: payload.type, from: sub, deviceId: 1)
-        return String(bytes: plaintext, encoding: .utf8)
-    }
-
-    func storedKey(of sub: String) throws -> Data? {
-        try store.identity(for: ProtocolAddress(name: sub, deviceId: 1), context: NullContext())?.serialize()
-    }
-
-    func trustState(of sub: String) throws -> TrustState {
-        TrustState(
-            key: try storedKey(of: sub),
-            session: try store.loadSession(for: ProtocolAddress(name: sub, deviceId: 1), context: NullContext())?
-                .serialize(),
-            changes: try store.changes(peerSub: sub))
+        try Install.chattingPair(now: Self.noticedAt)
     }
 }
