@@ -5,8 +5,8 @@ import UIKit
 /// OIDC-PKCE auth boundary (keel-ios:auth-and-security). `@MainActor` because AppAuth presents UI on the main thread.
 @MainActor
 protocol AuthService {
-    /// Runs OIDC-PKCE against Keycloak; returns an access token. Throws only ``SignInError``.
-    func login(presenting: UIViewController) async throws -> String
+    /// Runs OIDC-PKCE against Keycloak; returns the new sign-in's tokens. Throws only ``SignInError``.
+    func login(presenting: UIViewController) async throws -> AuthTokens
 }
 
 /// AppAuth-based OIDC-PKCE login against the Keycloak `cloak-ios` client.
@@ -24,7 +24,7 @@ final class KeycloakAuthService: AuthService {
 
     enum AuthError: Error { case misconfigured, noToken }
 
-    func login(presenting: UIViewController) async throws -> String {
+    func login(presenting: UIViewController) async throws -> AuthTokens {
         do {
             return try await signIn(presenting: presenting)
         } catch {
@@ -40,7 +40,7 @@ final class KeycloakAuthService: AuthService {
         }
     }
 
-    private func signIn(presenting: UIViewController) async throws -> String {
+    private func signIn(presenting: UIViewController) async throws -> AuthTokens {
         guard let redirect else { throw AuthError.misconfigured }
 
         let config: OIDServiceConfiguration = try await withCheckedThrowingContinuation { cont in
@@ -55,13 +55,18 @@ final class KeycloakAuthService: AuthService {
 
         let request = OIDAuthorizationRequest(
             configuration: config, clientId: clientId, clientSecret: nil,
-            scopes: [OIDScopeOpenID, OIDScopeProfile], redirectURL: redirect,
+            scopes: SignInOptions.scopes, redirectURL: redirect,
             responseType: OIDResponseTypeCode, additionalParameters: nil)
 
         return try await withCheckedThrowingContinuation { cont in
-            session = OIDAuthState.authState(byPresenting: request, presenting: presenting) { state, err in
-                if let token = state?.lastTokenResponse?.accessToken {
-                    cont.resume(returning: token)
+            session = OIDAuthState.authState(
+                byPresenting: request, presenting: presenting,
+                prefersEphemeralSession: SignInOptions.prefersEphemeralSession
+            ) { state, err in
+                if let reply = state?.lastTokenResponse, let accessToken = reply.accessToken,
+                   let refreshToken = reply.refreshToken, let expiry = reply.accessTokenExpirationDate {
+                    cont.resume(returning: AuthTokens(
+                        accessToken: accessToken, refreshToken: refreshToken, accessTokenExpiry: expiry))
                 } else {
                     cont.resume(throwing: err ?? AuthError.noToken)
                 }

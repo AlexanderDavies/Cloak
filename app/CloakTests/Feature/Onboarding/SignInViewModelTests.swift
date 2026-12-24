@@ -4,6 +4,8 @@ import UIKit
 @testable import Cloak
 
 @Suite @MainActor struct SignInViewModelTests {
+    private static let tokens = AuthTokens(
+        accessToken: "access", refreshToken: "refresh", accessTokenExpiry: Date(timeIntervalSince1970: 1_800_000_000))
     private let generic = "Couldn't sign in. Try again."
 
     /// The failure text shown, or `nil` when the state is not `failed`.
@@ -13,20 +15,20 @@ import UIKit
     }
 
     @Test("spec:onboarding/successful-sign-in-goes-on-to-key-setup")
-    func successfulSignIn_returnsTokenOnce_andShowsNoError() async {
-        let auth = FakeAuthService([.success("tok")])
+    func successfulSignIn_returnsTokensOnce_andShowsNoError() async {
+        let auth = FakeAuthService([.success(Self.tokens)])
         let model = SignInViewModel(auth: auth)
 
-        let token = await model.signIn(presenting: UIViewController())
+        let tokens = await model.signIn(presenting: UIViewController())
 
-        #expect(token == "tok")
+        #expect(tokens == Self.tokens)
         #expect(auth.calls == 1)
         #expect(model.state == .idle)
     }
 
     @Test("spec:onboarding/a-second-tap-while-signing-in-is-ignored", .timeLimit(.minutes(1)))
     func secondTapWhileSigningIn_startsNoSecondSignIn() async {
-        let auth = FakeAuthService([.success("tok")], gated: true)
+        let auth = FakeAuthService([.success(Self.tokens)], gated: true)
         let model = SignInViewModel(auth: auth)
         let presenter = UIViewController()
 
@@ -38,7 +40,7 @@ import UIKit
         #expect(second == nil)
 
         auth.release()
-        #expect(await first.value == "tok")
+        #expect(await first.value == Self.tokens)
         #expect(auth.calls == 1)
         #expect(model.state == .idle)
     }
@@ -46,7 +48,7 @@ import UIKit
     @Test("spec:onboarding/cancelled-sign-in-shows-no-error")
     func cancelAfterFailure_clearsTheMessage_andAllowsAnotherTap() async {
         let auth = FakeAuthService([
-            .failure(SignInError.offline), .failure(SignInError.cancelled), .success("tok")
+            .failure(SignInError.offline), .failure(SignInError.cancelled), .success(Self.tokens)
         ])
         let model = SignInViewModel(auth: auth)
         let presenter = UIViewController()
@@ -57,7 +59,7 @@ import UIKit
         #expect(await model.signIn(presenting: presenter) == nil)
         #expect(model.state == .idle)
 
-        #expect(await model.signIn(presenting: presenter) == "tok")
+        #expect(await model.signIn(presenting: presenter) == Self.tokens)
         #expect(auth.calls == 3)
     }
 

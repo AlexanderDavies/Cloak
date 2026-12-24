@@ -9,6 +9,7 @@ import SwiftUI
 struct RootView: View {
     private static let log = Log.logger(category: "app")
 
+    private let makeSession: @MainActor () -> SignInSession
     private let registration: DeviceRegistrationService
     private let database: DatabaseQueue
     private let baseURL: URL
@@ -24,19 +25,24 @@ struct RootView: View {
     @State private var setupModel: SetupKeysViewModel?
     /// Non-nil once the Signal key store has been reloaded from disk after first-run registration.
     @State private var messagingStore: SignalKeyStore?
-    /// The JWT access token captured at login; used to derive `mySub` and as the token-provider value.
-    @State private var capturedToken: String?
+    /// The one sign-in session, built by the first sign-in rather than in `init` or `body`, which run again: two
+    /// sessions would each hold the same single-use renewal token.
+    @State private var session: SignInSession?
+    /// The signed-in user's `sub`.
+    @State private var mySub: String?
     @State private var signInModel: SignInViewModel
     /// Set when setup finished but the key store could not be reloaded (`SetupCompletion.keysUnavailable`).
     @State private var keysUnavailable = false
 
     init(
         auth: AuthService,
+        makeSession: @escaping @MainActor () -> SignInSession,
         registration: DeviceRegistrationService,
         database: DatabaseQueue,
         baseURL: URL,
         websocketURL: URL
     ) {
+        self.makeSession = makeSession
         self.registration = registration
         self.database = database
         self.baseURL = baseURL
@@ -72,8 +78,8 @@ struct RootView: View {
         if keysUnavailable {
             ErrorStateView(title: SetupCompletion.keyErrorTitle, message: SetupCompletion.keyErrorMessage)
         } else if let store = messagingStore,
-           let token = capturedToken,
-           let mySub = JWT.subject(of: token),
+           let session,
+           let mySub,
            let localAddress = try? ProtocolAddress(name: mySub, deviceId: 1) {
             // Build the Slice-2/3 messaging graph and hand it to the conversation list.
             // Structs (lookup, bundleClient, establisher, crypto, historyClient) are value types —
@@ -84,11 +90,9 @@ struct RootView: View {
             let establisher = SessionEstablisher(store: store, localAddress: localAddress)
             let crypto = MessageCrypto(store: store, localAddress: localAddress)
             let historyClient = HTTPMessageHistoryClient(baseURL: baseURL, runner: URLSessionHTTPGetRunner())
-            let tok = token  // name alias so the @Sendable capture is unambiguous
-            let tokenProvider: @Sendable () async throws -> String = { tok }
             let backlogSync = BacklogSync(
                 client: historyClient, crypto: crypto, repository: repository,
-                cursor: backlogCursor, mySub: mySub, tokenProvider: tokenProvider)
+                cursor: backlogCursor, mySub: mySub, tokens: session)
             ConversationListView(
                 lookup: lookup,
                 bundleClient: bundleClient,
@@ -98,14 +102,11 @@ struct RootView: View {
                 mySub: mySub,
                 wsURL: websocketURL,
                 backlogSync: backlogSync,
-                tokenProvider: tokenProvider)
+                tokens: session)
         } else if let setupModel {
             SetupKeysView(model: setupModel) { onSetupComplete() }
         } else {
-            SignInView(model: signInModel) { token in
-                capturedToken = token
-                setupModel = SetupKeysViewModel(registration: registration, accessToken: token)
-            }
+            SignInView(model: signInModel) { await onSignedIn($0) }
         }
     }
 
@@ -118,7 +119,16 @@ struct RootView: View {
             message: "Cloak couldn't open its local encrypted database. Please restart the app.")
     }
 
-    // MARK: - Setup completion
+    // MARK: - Sign-in and setup completion
+
+    /// Hands the new sign-in to the session, then goes on to key setup, whose requests use it.
+    private func onSignedIn(_ tokens: AuthTokens) async {
+        let session = session ?? makeSession()
+        self.session = session
+        await session.begin(tokens)
+        mySub = tokens.subject
+        setupModel = SetupKeysViewModel(registration: registration, tokens: session)
+    }
 
     /// Called by `SetupKeysView` once first-run registration is done: reloads the persisted key store so the
     /// messaging graph can be assembled, or shows the key error screen.

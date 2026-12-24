@@ -2,7 +2,8 @@ import Foundation
 import UIKit
 
 /// Drives the sign-in screen (keel-ios:screens-and-design-system): runs ``AuthService/login(presenting:)`` once at a
-/// time and turns its ``SignInError`` into the text the user sees. The token is returned to the caller, never stored.
+/// time and turns its ``SignInError`` into the text the user sees. The tokens are returned to the caller, never
+/// stored.
 @MainActor @Observable
 final class SignInViewModel {
     enum State: Equatable {
@@ -20,9 +21,9 @@ final class SignInViewModel {
         self.auth = auth
     }
 
-    /// Returns the access token on success, else `nil`. A call while a sign-in is running returns `nil` at once.
+    /// Returns the sign-in's tokens on success, else `nil`. A call while a sign-in is running returns `nil` at once.
     /// With no `presenter` (no window to present from) it fails with the generic text without calling `auth`.
-    func signIn(presenting presenter: UIViewController?) async -> String? {
+    func signIn(presenting presenter: UIViewController?) async -> AuthTokens? {
         guard state != .signingIn else { return nil }
         guard let presenter else {
             Self.log.error("Sign-in failed no window to present from")
@@ -31,9 +32,9 @@ final class SignInViewModel {
         }
         state = .signingIn
         do {
-            let token = try await auth.login(presenting: presenter)
+            let tokens = try await auth.login(presenting: presenter)
             state = .idle
-            return token
+            return tokens
         } catch {
             // `login` throws only `SignInError`; anything else is a slip and gets the generic text.
             let signInError = error as? SignInError ?? .failed

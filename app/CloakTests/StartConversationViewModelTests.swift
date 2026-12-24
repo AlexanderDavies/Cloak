@@ -10,7 +10,7 @@ import Foundation
     func resolvableHandleReachesReady() async {
         let recipient = ResolvedRecipient(sub: "user-abc", deviceId: 1)
         let mock = FixedLookupMock(result: .success(recipient))
-        let model = StartConversationViewModel(lookup: mock, tokenProvider: { "test-token" })
+        let model = StartConversationViewModel(lookup: mock, tokens: FakeAccessTokens())
         model.handle = "alice@example.com"
 
         await model.resolve()
@@ -21,7 +21,7 @@ import Foundation
     @Test("spec:user-lookup/unknown-handle-shows-not-found")
     func notFoundHandleReachesNotFound() async {
         let mock = FixedLookupMock(result: .failure(UserLookupError.notFound))
-        let model = StartConversationViewModel(lookup: mock, tokenProvider: { "test-token" })
+        let model = StartConversationViewModel(lookup: mock, tokens: FakeAccessTokens())
         model.handle = "unknown@example.com"
 
         await model.resolve()
@@ -35,10 +35,37 @@ import Foundation
         #expect(state == .failed("You're offline. Check your connection and try again."))
     }
 
-    @Test("spec:user-lookup/expired-session-says-sign-in-again")
-    func unauthorizedLookupSaysSignInAgain() async {
-        let state = await failedState(throwing: UserLookupError.unauthorized)
-        #expect(state == .failed("Your session has expired. Close and reopen Cloak to sign in again."))
+    @Test("spec:user-lookup/refused-after-renewal-says-to-try-again")
+    func refusedAfterRenewal_saysTryAgain() async {
+        let lookup = CapturingLookupMock(result: .failure(UserLookupError.unauthorized))
+        let model = StartConversationViewModel(lookup: lookup, tokens: FakeAccessTokens())
+
+        await model.resolve()
+
+        #expect(model.state == .failed("Cloak couldn't confirm your sign-in. Try again in a moment."))
+        #expect(lookup.capturedTokens == ["access-old", "access-new"])
+    }
+
+    @Test("spec:user-lookup/offline-renewal-says-offline")
+    func offlineRenewal_saysOffline() async {
+        for state in await statesWhenRenewalFails(with: .offline) {
+            #expect(state == .failed("You're offline. Check your connection and try again."))
+        }
+    }
+
+    @Test("spec:user-lookup/unavailable-sign-in-service-says-try-later")
+    func unavailableRenewal_saysTryLater() async {
+        for state in await statesWhenRenewalFails(with: .unavailable) {
+            #expect(state == .failed("Cloak's server isn't available right now. Try again in a moment."))
+        }
+    }
+
+    @Test func otherRenewalFailure_showsGenericFailure() async {
+        for error in [RenewalError.rejected, .failed] {
+            for state in await statesWhenRenewalFails(with: error) {
+                #expect(state == .failed("Couldn't look up that person. Try again."))
+            }
+        }
     }
 
     @Test("spec:user-lookup/unavailable-server-says-try-later")
@@ -56,9 +83,22 @@ import Foundation
         }
     }
 
+    /// The state after each way a lookup comes to need a renewal: its token has expired, or the server refused it.
+    private func statesWhenRenewalFails(with error: RenewalError) async -> [StartConversationViewModel.State] {
+        var states: [StartConversationViewModel.State] = []
+        for expired in [true, false] {
+            let model = StartConversationViewModel(
+                lookup: FixedLookupMock(result: .failure(UserLookupError.unauthorized)),
+                tokens: FakeAccessTokens(failure: error, expired: expired))
+            await model.resolve()
+            states.append(model.state)
+        }
+        return states
+    }
+
     private func failedState(throwing error: any Error) async -> StartConversationViewModel.State {
         let model = StartConversationViewModel(
-            lookup: FixedLookupMock(result: .failure(error)), tokenProvider: { "test-token" })
+            lookup: FixedLookupMock(result: .failure(error)), tokens: FakeAccessTokens())
         model.handle = "alice@example.com"
         await model.resolve()
         return model.state
@@ -75,16 +115,16 @@ import Foundation
     @Test func setsLookingUpDuringLookup() async {
         let recipient = ResolvedRecipient(sub: "user-abc", deviceId: 1)
         let mock = PausingLookupMock(returning: recipient)
-        let model = StartConversationViewModel(lookup: mock, tokenProvider: { "test-token" })
+        let model = StartConversationViewModel(lookup: mock, tokens: FakeAccessTokens())
         model.handle = "alice@example.com"
 
         #expect(model.state == .idle)
 
         let task = Task { @MainActor in await model.resolve() }
 
-        // First yield: model task starts, sets .lookingUp, calls (fast) tokenProvider.
+        // First yield: model task starts, sets .lookingUp, asks for a (fast) token.
         await Task.yield()
-        // Second yield: ensures any tokenProvider continuation has been processed so the
+        // Second yield: ensures the token's continuation has been processed so the
         // model reaches lookup.lookup() and is now suspended there.
         await Task.yield()
 
@@ -97,15 +137,15 @@ import Foundation
     }
 
     /// Verifies that the token is forwarded to the lookup client.
-    @Test func tokenProviderResultPassedToLookup() async throws {
+    @Test func currentToken_isPassedToLookup() async throws {
         let recipient = ResolvedRecipient(sub: "user-abc", deviceId: 1)
         let mock = CapturingLookupMock(result: .success(recipient))
-        let model = StartConversationViewModel(lookup: mock, tokenProvider: { "my-token" })
+        let model = StartConversationViewModel(lookup: mock, tokens: FakeAccessTokens("my-token"))
         model.handle = "alice@example.com"
 
         await model.resolve()
 
-        #expect(mock.capturedToken == "my-token")
+        #expect(mock.capturedTokens == ["my-token"])
     }
 }
 
@@ -168,17 +208,17 @@ private final class PausingLookupMock: UserLookupClient, @unchecked Sendable {
     }
 }
 
-/// Records the access token passed to `lookup`.
+/// Records the access tokens passed to `lookup`, in order.
 private final class CapturingLookupMock: UserLookupClient, @unchecked Sendable {
     private let result: Result<ResolvedRecipient, Error>
-    private(set) var capturedToken: String?
+    private(set) var capturedTokens: [String] = []
 
     init(result: Result<ResolvedRecipient, Error>) {
         self.result = result
     }
 
     func lookup(handle: String, accessToken: String) async throws -> ResolvedRecipient {
-        capturedToken = accessToken
+        capturedTokens.append(accessToken)
         return try result.get()
     }
 }

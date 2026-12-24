@@ -41,7 +41,7 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
     private let establisher: SessionEstablishing
     private let crypto: MessageCrypting
     private let transport: MessageTransport
-    private let tokenProvider: @Sendable () async throws -> String
+    private let tokens: any AccessTokens
 
     /// Canonical id shared with the server (`ConversationKey.of`), computed once from the two
     /// participant subs — cheap and immutable for the lifetime of this thread.
@@ -64,7 +64,7 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
         establisher: SessionEstablishing,
         crypto: MessageCrypting,
         transport: MessageTransport,
-        tokenProvider: @escaping @Sendable () async throws -> String
+        tokens: any AccessTokens
     ) {
         self.recipient = recipient
         self.myDeviceId = myDeviceId
@@ -74,7 +74,7 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
         self.establisher = establisher
         self.crypto = crypto
         self.transport = transport
-        self.tokenProvider = tokenProvider
+        self.tokens = tokens
         self.conversationId = ConversationKey.of([mySub, recipient.sub])
     }
 
@@ -99,7 +99,7 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
     /// `receive(_:)`.
     ///
     /// Lifecycle (called once from the view's `.task` modifier):
-    /// 1. Acquires a token from `tokenProvider` and calls `transport.connect`.
+    /// 1. Connects with a token from `tokens`, renewing it and connecting once more if the server refuses it.
     /// 2. Opens the inbound stream and iterates until the transport fails or the task is cancelled.
     ///
     /// Maps a terminal stream error to `self.error` (keel-ios:api-and-errors: surfaced-error discipline —
@@ -107,8 +107,8 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
     /// dismissed, not a messaging failure.
     func start() async {
         do {
-            let token = try await tokenProvider()
-            try await transport.connect(accessToken: token)
+            // Only opening the connection is retried after a 401; nothing has been sent on it by then.
+            try await tokens.authorized { [transport] in try await transport.connect(accessToken: $0) }
             let stream = await transport.inbound()
             for try await envelope in stream {
                 await receive(envelope)
@@ -194,9 +194,10 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
             try await existing.value
             return
         }
-        let task = Task { [bundleClient, establisher, tokenProvider, recipient] in
-            let token = try await tokenProvider()
-            let bundle = try await bundleClient.fetchBundle(sub: recipient.sub, accessToken: token)
+        let task = Task { [bundleClient, establisher, tokens, recipient] in
+            let bundle = try await tokens.authorized {
+                try await bundleClient.fetchBundle(sub: recipient.sub, accessToken: $0)
+            }
             try establisher.establishOutbound(with: bundle, recipientSub: recipient.sub)
         }
         establishTask = task

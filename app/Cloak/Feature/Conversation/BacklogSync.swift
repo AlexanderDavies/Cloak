@@ -39,17 +39,18 @@ struct BacklogSync: BacklogSyncing {
     let cursor: BacklogCursorStore
     /// This device's own `sub`, used to derive the local conversation key. See `consume`.
     let mySub: String
-    let tokenProvider: @Sendable () async throws -> String
+    let tokens: any AccessTokens
 
     @discardableResult
     func sync() async -> BacklogSyncOutcome {
         var skipped = 0
         do {
-            let token = try await tokenProvider()
             var hasMore = true
             while hasMore {
                 let before = cursor.highWaterMark()
-                let page = try await client.fetchHistory(cursor: before, limit: 50, accessToken: token)
+                let page = try await tokens.authorized {
+                    try await client.fetchHistory(cursor: before, limit: 50, accessToken: $0)
+                }
                 guard let pageSkipped = consume(page.messages) else { return .blocked }
                 skipped += pageSkipped
                 // A cursor write that silently fails (or an empty hasMore:true page) would otherwise
