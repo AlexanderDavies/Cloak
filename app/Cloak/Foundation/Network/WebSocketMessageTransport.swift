@@ -44,11 +44,12 @@ actor WebSocketMessageTransport: MessageTransport {
     /// Starts `task` and returns once the server has accepted the connection. A ping would not do: its reply is not
     /// read while an earlier message waits to be received, and the server may send one at once.
     private static func open(_ task: URLSessionWebSocketTask) async throws {
+        // Attached before anything can cancel the task: a task that ends without its delegate never reports it.
+        let opening = OpeningDelegate()
+        task.delegate = opening
         try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                task.delegate = OpeningDelegate(continuation)
-                task.resume()
-            }
+            task.resume()
+            try await withCheckedThrowingContinuation { opening.outcome.deliver(to: $0) }
         } onCancel: {
             task.cancel()
         }
@@ -110,29 +111,17 @@ actor WebSocketMessageTransport: MessageTransport {
     }
 }
 
-/// Reports, once, whether a WebSocket task opened or failed to. The task keeps it until it completes.
+/// Reports whether a WebSocket task opened or failed to.
 private final class OpeningDelegate: NSObject, URLSessionWebSocketDelegate {
-    private let waiting: OSAllocatedUnfairLock<CheckedContinuation<Void, any Error>?>
-
-    init(_ continuation: CheckedContinuation<Void, any Error>) {
-        waiting = OSAllocatedUnfairLock(initialState: continuation)
-    }
+    let outcome = FirstResult()
 
     func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask,
                     didOpenWithProtocol protocol: String?) {
-        finish(.success(()))
+        outcome.set(.success(()))
     }
 
     /// Also called when an open connection ends, which nobody waits for here: `receive` reports that.
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
-        finish(.failure(error ?? URLError(.badServerResponse)))
-    }
-
-    private func finish(_ result: Result<Void, any Error>) {
-        let continuation = waiting.withLock { waiting in
-            defer { waiting = nil }
-            return waiting
-        }
-        continuation?.resume(with: result)
+        outcome.set(.failure(error ?? URLError(.badServerResponse)))
     }
 }
