@@ -1,6 +1,6 @@
 # onboarding Specification
 
-- **Last changed by:** changes/archive/2026-12-21-sign-in-failure-text
+- **Last changed by:** changes/archive/2026-12-24-app-lock
 
 ## Purpose
 A new user's first steps: the branded Keycloak sign-in and registration, the app's sign-in screen and its failure messages, the key setup screen that registers the device before the conversation list, and the error screens shown when the app cannot start or its keys cannot be loaded.
@@ -48,14 +48,15 @@ When the app cannot start, because its build configuration is missing or invalid
 - **THEN** the launch error screen says local storage is unavailable and to restart the app
 
 ### Requirement: Sign-in screen
-The app SHALL start one Keycloak sign-in at a time from its Sign in button and SHALL go on to key setup with the
-token it returns. A cancelled sign-in SHALL show no error and SHALL clear an earlier one; a failed sign-in SHALL say
-whether the device is offline, the sign-in service is unavailable, or sign-in failed for another reason, and SHALL NOT
-show the underlying error's text.
+The app SHALL start one Keycloak sign-in at a time from its Sign in button, SHALL always have Keycloak ask for
+credentials, and SHALL go on to key setup only when the account may use this device. A cancelled sign-in SHALL show no
+error and SHALL clear an earlier one; a failed sign-in SHALL say whether the device is offline, the sign-in service is
+unavailable, or sign-in failed for another reason, and SHALL NOT show the underlying error's text. The screen SHALL also
+say when an earlier sign-in has ended, and when the device holds another account's messages.
 
 #### Scenario: Successful sign-in goes on to key setup
-- **WHEN** sign-in returns a token
-- **THEN** the token is handed on for key setup once
+- **WHEN** sign-in succeeds for the device's owner, or on a device with no owner
+- **THEN** the sign-in is handed on for key setup once
 - **AND** no error is shown
 
 #### Scenario: A second tap while signing in is ignored
@@ -78,3 +79,15 @@ show the underlying error's text.
 #### Scenario: Other sign-in failure shows a generic failure
 - **WHEN** sign-in fails for any other reason, or there is no window to present it from
 - **THEN** the screen says sign-in failed and to try again
+
+#### Scenario: Every sign-in asks for credentials
+- **WHEN** the user taps Sign in soon after an earlier Keycloak sign-in on the same iPhone
+- **THEN** Keycloak asks for credentials instead of reusing the earlier browser session
+
+#### Scenario: Ended sign-in is explained
+- **WHEN** the sign-in screen shows because Keycloak rejected a renewal
+- **THEN** it says the sign-in has ended and the messages are still on the iPhone
+
+#### Scenario: Refused account is explained
+- **WHEN** an account that does not own the device's data signs in
+- **THEN** key setup does not start and the screen says the iPhone has another account's messages
