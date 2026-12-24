@@ -1,7 +1,7 @@
 import Foundation
 import OSLog
 
-/// Why a renewal or revocation failed: the only error a `TokenService` throws.
+/// Why renewing or ending a sign-in failed: the only error a `TokenService` throws.
 enum RenewalError: Error, Equatable, Sendable {
     /// Keycloak answered `invalid_grant`: the sign-in has ended. Any doubt is another case.
     case rejected
@@ -13,12 +13,12 @@ enum RenewalError: Error, Equatable, Sendable {
     case failed
 }
 
-/// Renews and revokes a sign-in's tokens (keel-ios:auth-and-security).
+/// Renews and ends sign-ins in Keycloak (keel-ios:auth-and-security).
 protocol TokenService: Sendable {
     /// Throws only ``RenewalError``.
     func renew(_ tokens: AuthTokens) async throws -> AuthTokens
-    /// Throws only ``RenewalError``.
-    func revoke(_ tokens: AuthTokens) async throws
+    /// Ends this one sign-in; the account's others carry on. Throws only ``RenewalError``.
+    func end(_ tokens: AuthTokens) async throws
 }
 
 /// Posts a request and returns the reply whatever its status, since an OAuth error body says why.
@@ -26,7 +26,7 @@ protocol HTTPFormRunner: Sendable {
     func post(_ request: URLRequest) async throws -> (body: Data, status: Int)
 }
 
-/// Calls the Keycloak realm's token and revocation endpoints as a public client. No retries: a renewal token works
+/// Calls the Keycloak realm's token and logout endpoints as a public client. No retries: a renewal token works
 /// once, so sending it again after a lost reply would end the session.
 struct KeycloakTokenClient: TokenService {
     private static let log = Log.logger(category: "auth")
@@ -67,15 +67,16 @@ struct KeycloakTokenClient: TokenService {
         }
     }
 
-    func revoke(_ tokens: AuthTokens) async throws {
+    func end(_ tokens: AuthTokens) async throws {
         do {
-            _ = try await post("revoke", [
+            // Not the revocation endpoint: for a long-lived sign-in Keycloak 26 then ends every one the account has
+            // with this client, so refusing someone here would sign them out on their own iPhone.
+            _ = try await post("logout", [
                 ("client_id", clientId),
-                ("token", tokens.refreshToken),
-                ("token_type_hint", "refresh_token")
+                ("refresh_token", tokens.refreshToken)
             ])
         } catch {
-            Self.log.requestFailed("auth.revoke", error)
+            Self.log.requestFailed("auth.end", error)
             throw Self.renewalError(for: error)
         }
     }

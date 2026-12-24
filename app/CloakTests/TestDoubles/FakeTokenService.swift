@@ -11,22 +11,22 @@ actor FakeTokenService: TokenService {
     private let gated: Bool
     private var held: [String: CheckedContinuation<Reply, Never>] = [:]
     private var heldWaiters: [String: CheckedContinuation<Void, Never>] = [:]
-    private let revokeAnswer: Result<Void, RenewalError>?
-    /// The tokens each `revoke` was given, in order.
-    private(set) var revoked: [AuthTokens] = []
+    private let endAnswer: Result<Void, RenewalError>?
+    /// The tokens each `end` was given, in order.
+    private(set) var ended: [AuthTokens] = []
     /// The tokens each `renew` was given, in order.
     private(set) var renewals: [AuthTokens] = []
 
-    /// - Parameter revoke: how `revoke` answers; `nil` makes any call a test failure.
-    init(_ results: [Reply] = [], revoke: Result<Void, RenewalError>? = nil) {
+    /// - Parameter end: how `end` answers; `nil` makes any call a test failure.
+    init(_ results: [Reply] = [], end: Result<Void, RenewalError>? = nil) {
         self.results = results
-        revokeAnswer = revoke
+        endAnswer = end
         gated = false
     }
 
     init(gated: Bool) {
         results = []
-        revokeAnswer = nil
+        endAnswer = nil
         self.gated = gated
     }
 
@@ -37,13 +37,13 @@ actor FakeTokenService: TokenService {
         return try reply.get()
     }
 
-    func revoke(_ tokens: AuthTokens) async throws {
-        revoked.append(tokens)
-        guard let revokeAnswer else {
-            Issue.record("FakeTokenService: unexpected revoke")
+    func end(_ tokens: AuthTokens) async throws {
+        ended.append(tokens)
+        guard let endAnswer else {
+            Issue.record("FakeTokenService: unexpected end")
             return
         }
-        try revokeAnswer.get()
+        try endAnswer.get()
     }
 
     /// Returns once a renewal of `refreshToken` is holding.

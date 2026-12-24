@@ -35,15 +35,15 @@ extension SessionModelTests {
     }
 
     @Test("spec:sign-in-session/another-account-is-refused")
-    func otherAccount_isRevoked_notSaved_andExplained() async {
+    func otherAccount_isEnded_notSaved_andExplained() async {
         let owners = FakeDeviceOwnerStore(owner: "alice")
-        let app = SessionScenario(owners: owners, service: FakeTokenService(revoke: .success(())))
+        let app = SessionScenario(owners: owners, service: FakeTokenService(end: .success(())))
         await app.model.launch()
         let bob = AuthTokens.fake(sub: "bob")
 
         await app.model.signedIn(bob)
 
-        #expect(await app.service.revoked == [bob])
+        #expect(await app.service.ended == [bob])
         #expect(app.store.saved == nil)
         #expect(app.model.notice == .otherAccount)
         #expect(app.model.stage == .signedOut)
@@ -52,9 +52,9 @@ extension SessionModelTests {
         await #expect(throws: RenewalError.rejected) { try await app.session.token() }
     }
 
-    @Test func failedRevoke_stillRefuses() async {
+    @Test func failedEnding_stillRefuses() async {
         let app = SessionScenario(
-            owners: FakeDeviceOwnerStore(owner: "alice"), service: FakeTokenService(revoke: .failure(.offline)))
+            owners: FakeDeviceOwnerStore(owner: "alice"), service: FakeTokenService(end: .failure(.offline)))
         await app.model.launch()
 
         await app.model.signedIn(.fake(sub: "bob"))
@@ -68,7 +68,7 @@ extension SessionModelTests {
     func unreadableOwner_showsStorageError() async {
         let owners = FakeDeviceOwnerStore(owner: "alice")
         owners.failReads()
-        let app = SessionScenario(owners: owners, service: FakeTokenService(revoke: .success(())))
+        let app = SessionScenario(owners: owners, service: FakeTokenService(end: .success(())))
         await app.model.launch()
 
         await app.model.signedIn(alice)
@@ -76,32 +76,32 @@ extension SessionModelTests {
         #expect(app.model.stage == .storageUnavailable)
         #expect(!app.model.showsSignIn)
         #expect(app.store.saved == nil)
-        #expect(await app.service.revoked == [alice])
+        #expect(await app.service.ended == [alice])
         await #expect(throws: RenewalError.rejected) { try await app.session.token() }
     }
 
-    @Test func ownerWriteFailure_revokes_andShowsStorageError() async {
+    @Test func ownerWriteFailure_endsTheSignIn_andShowsStorageError() async {
         let owners = FakeDeviceOwnerStore()
         owners.failWrites()
-        let app = SessionScenario(owners: owners, service: FakeTokenService(revoke: .success(())))
+        let app = SessionScenario(owners: owners, service: FakeTokenService(end: .success(())))
         await app.model.launch()
 
         await app.model.signedIn(alice)
 
-        #expect(await app.service.revoked == [alice])
+        #expect(await app.service.ended == [alice])
         #expect(app.model.stage == .storageUnavailable)
         #expect(app.store.saved == nil)
     }
 
-    @Test func tokenWithoutSubject_isFailed_andRevoked() async {
+    @Test func tokenWithoutSubject_isFailed_andEnded() async {
         let owners = FakeDeviceOwnerStore()
-        let app = SessionScenario(owners: owners, service: FakeTokenService(revoke: .success(())))
+        let app = SessionScenario(owners: owners, service: FakeTokenService(end: .success(())))
         await app.model.launch()
         let nobody = AuthTokens.fake(sub: nil)
 
         await app.model.signedIn(nobody)
 
-        #expect(await app.service.revoked == [nobody])
+        #expect(await app.service.ended == [nobody])
         #expect(app.model.notice == .failed)
         #expect(app.model.stage == .signedOut)
         #expect(app.store.saved == nil)
@@ -110,7 +110,7 @@ extension SessionModelTests {
 
     @Test func newAttempt_clearsTheNotice_soTheSameOneShowsAgain() async {
         let app = SessionScenario(
-            owners: FakeDeviceOwnerStore(owner: "alice"), service: FakeTokenService(revoke: .success(())))
+            owners: FakeDeviceOwnerStore(owner: "alice"), service: FakeTokenService(end: .success(())))
         await app.model.launch()
         await app.model.signedIn(.fake(sub: "bob"))
 
@@ -179,7 +179,7 @@ extension SessionModelTests {
     }
 
     @Test func otherAccountAfterEnding_keepsTheStageCovered() async throws {
-        let app = try await readyApp(service: FakeTokenService([.failure(.rejected)], revoke: .success(())))
+        let app = try await readyApp(service: FakeTokenService([.failure(.rejected)], end: .success(())))
         await app.endSignIn(refusing: alice.accessToken)
 
         await app.model.signedIn(.fake(sub: "bob"))
@@ -194,7 +194,7 @@ extension SessionModelTests {
     @Test func unreadableOwnerAfterEnding_showsStorageError_notSignIn() async throws {
         let owners = FakeDeviceOwnerStore()
         let app = try await readyApp(
-            owners: owners, service: FakeTokenService([.failure(.rejected)], revoke: .success(())))
+            owners: owners, service: FakeTokenService([.failure(.rejected)], end: .success(())))
         await app.endSignIn(refusing: alice.accessToken)
         owners.failReads()
 

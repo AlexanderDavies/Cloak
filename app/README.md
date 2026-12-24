@@ -66,8 +66,8 @@ conversation list:
    in. Try again."). The cause is logged by case name and code, never its description. Every sign-in uses a
    private browser session, so Keycloak always asks for credentials, and asks for a long-lived sign-in
    (`offline_access`), which is saved in the device-only Keychain and restored at the next launch, behind the
-   lock and without the network. The first account to sign in owns the device's data: any other account's sign-in is
-   revoked and refused with an explanation, and a saved sign-in that does not match the owner (after a reinstall, say) is
+   lock and without the network. The first account to sign in owns the device's data: any other account is
+   refused with an explanation and that one sign-in is ended in Keycloak, and a saved sign-in that does not match the owner (after a reinstall, say) is
    deleted. While the app runs, every request and chat connection gets its access token from one `SignInSession`,
    which renews it shortly before it expires; if the server still answers 401, the token is renewed and the request
    or connection is tried once more. A message sent while the chat is still connecting waits for that attempt, then goes
