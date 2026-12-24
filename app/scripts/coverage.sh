@@ -11,12 +11,12 @@ SIM=${SIM:-iPhone 17}
 # Excluded from the denominator (not meaningful unit-test surface, keel-ios:testing):
 #  - pure SwiftUI views (*View.swift), the app entry, generated code;
 #  - platform-edge adapters that only delegate to Apple/third-party SDKs and are verified by manual
-#    E2E, not units — the real WebSocket transport and the AppAuth client. (The iOS app can't
+#    E2E, not units — the real WebSocket transport, the AppAuth client and LocalAuthentication. (The iOS app can't
 #    integration-test these the way the server tests adapters on Testcontainers.)
 # The transport's *pure* logic (envelope encode/decode) lives on MessageEnvelope, NOT in the excluded
 # adapter, so it IS counted; its error-surfacing contract is covered via the mock at the view-model
 # level. Only the URLSession plumbing (connect/send/receiveLoop) stays excluded here.
-EXCLUDE_REGEX='(View\.swift|CloakApp\.swift|WebSocketMessageTransport\.swift|AuthService\.swift|URLSessionHTTPRunner\.swift|\.generated\.swift)$'
+EXCLUDE_REGEX='(View\.swift|CloakApp\.swift|WebSocketMessageTransport\.swift|AuthService\.swift|URLSessionHTTPRunner\.swift|LocalDeviceAuthenticator\.swift|\.generated\.swift)$'
 DERIVED=build/derived
 RESULT="$DERIVED/TestResults.xcresult"
 

@@ -159,7 +159,8 @@ SIM="iPhone 17" ./scripts/coverage.sh   # Swift Testing + coverage; fails below 
 
 Tests run against a **mocked** `MessageTransport` — no backend required. SwiftLint runs as a build phase
 and fails on violations. The coverage gate counts the app's own sources, excluding pure views, the app
-entry, and platform-edge adapters (the real WebSocket/AppAuth, verified by manual E2E).
+entry, and platform-edge adapters (the real WebSocket, AppAuth and LocalAuthentication,
+verified by manual E2E).
 
 ## Architecture
 
