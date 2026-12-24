@@ -33,7 +33,7 @@ import Testing
     }
 
     /// `AppLock` takes no `Date`, so the phone's date cannot reach it: only the monotonic instant moves here.
-    @Test("spec:app-lock/changing-the-phones-clock-does-not-skip-the-lock")
+    @Test("spec:app-lock/changing-the-phone-s-clock-does-not-skip-the-lock")
     func wallClockMovedBack_stillLocks() async {
         let lock = await makeOpenLock()
         authenticator.answer = false

@@ -108,6 +108,23 @@ extension ChatThreadViewModelTests {
         #expect(chat.model.bubbles.map(\.status) == [.sent, .sent, .sent])
         await chat.close(start)
     }
+
+    @Test(.timeLimit(.minutes(1)))
+    func waitingMessageFails_theOnesBehindItStillGoOutInOrder() async throws {
+        let chat = ConnectingChat(holding: .token, unencryptable: "one")
+        let start = Task { await chat.model.start() }
+        await chat.tokens.gate.waitUntilHeld()
+        let sends = [await chat.beginSend("one"), await chat.beginSend("two"), await chat.beginSend("three")]
+
+        await chat.tokens.gate.release()
+        for send in sends { await send.value }
+
+        #expect(try await chat.transport.sentTexts() == ["two", "three"])
+        #expect(chat.model.bubbles.map(\.status) == [.failed, .sent, .sent])
+        #expect(chat.repository.statuses == [.failed, .sent, .sent])
+        #expect(chat.model.error == "Your message couldn't be sent.")
+        await chat.close(start)
+    }
 }
 
 /// A chat thread whose connection attempt can be held part-way.
@@ -116,11 +133,13 @@ private struct ConnectingChat {
     let tokens: GatedAccessTokens
     let transport: SocketTransport
     let repository = StatusRepository()
-    let crypto = RecordingCrypto()
+    let crypto: RecordingCrypto
     let bundles = GatedBundleClient()
     let model: ChatThreadViewModel
 
-    init(holding step: GatedAccessTokens.Step, refusals: Int = 0, hasSession: Bool = true) {
+    init(holding step: GatedAccessTokens.Step, refusals: Int = 0, hasSession: Bool = true,
+         unencryptable: String? = nil) {
+        crypto = RecordingCrypto(unencryptable: unencryptable)
         tokens = GatedAccessTokens(holding: step)
         transport = SocketTransport(refusals: refusals)
         model = ChatThreadViewModel(
@@ -262,14 +281,20 @@ private final class StatusRepository: MessageRepository {
     func latestPerConversation() throws -> [StoredMessage] { [] }
 }
 
-/// Leaves the text readable and records it in the order it was encrypted.
+/// Leaves the text readable and records it in the order it was encrypted. Refuses to encrypt `unencryptable`.
 private final class RecordingCrypto: MessageCrypting {
+    struct Refused: Error {}
+
+    private let unencryptable: String?
     private let texts = OSAllocatedUnfairLock(initialState: [String]())
+
+    init(unencryptable: String?) { self.unencryptable = unencryptable }
 
     var encrypted: [String] { texts.withLock { $0 } }
 
     func encrypt(_ plaintext: Data, to recipientSub: String, deviceId: UInt32) throws -> EncryptedPayload {
         let text = try MessageContent.deserialize(plaintext).text
+        guard text != unencryptable else { throw Refused() }
         texts.withLock { $0.append(text) }
         return EncryptedPayload(ciphertext: plaintext, type: .normal)
     }

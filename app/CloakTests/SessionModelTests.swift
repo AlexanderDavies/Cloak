@@ -83,20 +83,32 @@ import Testing
 
     @Test func launch_beforeUnlock_makesNoNetworkCall() async {
         let app = SessionScenario(
-            saved: .fake(sub: "alice", expiresIn: 0), owners: FakeDeviceOwnerStore(owner: "alice"))
+            saved: .fake(sub: "alice", expiresIn: 0), owners: FakeDeviceOwnerStore(owner: "alice"),
+            service: FakeTokenService([.success(.fake(sub: "alice", name: "renewed"))]))
         app.authenticator.answer = nil
+        let publisher = DeviceRegistrationServiceTests.MockPublisher()
+        let setup = SetupKeysViewModel(
+            registration: DeviceRegistrationService(
+                publisher: publisher, vault: DeviceRegistrationServiceTests.MockVault(),
+                state: DeviceRegistrationServiceTests.MemoryState(), oneTimeCount: 1),
+            tokens: app.session)
 
         await app.model.launch()
         app.lock.didActivate()
         let prompt = Task { await app.lock.promptIfNeeded() }
         await app.authenticator.waitForPrompts(1)
 
-        // Key setup is what makes the first request, so it must not be on screen yet.
-        #expect(!app.model.runsSetup)
+        // Key setup makes the first requests, a renewal and the upload, as soon as the model lets it run.
+        if app.model.runsSetup { await setup.run() }
         #expect(await app.service.renewals.isEmpty)
+        #expect(await publisher.publishCount == 0)
         app.authenticator.finish(prompt: 1, confirmed: true)
         await prompt.value
-        #expect(app.model.runsSetup)
+
+        if app.model.runsSetup { await setup.run() }
+        #expect(setup.phase == .ready)
+        #expect(await app.service.renewals.count == 1)
+        #expect(await publisher.publishCount == 1)
     }
 
     @Test func launch_withNothingSaved_showsSignIn_unlocked() async {
