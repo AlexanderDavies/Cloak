@@ -25,6 +25,9 @@ struct ConversationSummary: Identifiable, Equatable, Sendable {
     /// Shown when local history cannot be read; the store error's own text (its SQL) never reaches the screen.
     static let readFailureMessage = "Couldn't load your conversations from this device. Reopen Cloak to retry."
 
+    /// Slightly longer than the server's backlog settle window (`cloak.messages.backlog-settle-lag`).
+    static let settleDelay: Duration = .seconds(4)
+
     /// One entry per conversation, newest-message-first (order comes from `latestPerConversation()`).
     private(set) var conversations: [ConversationSummary] = []
     private(set) var error: String?
@@ -33,12 +36,12 @@ struct ConversationSummary: Identifiable, Equatable, Sendable {
 
     private let repository: any MessageRepository
     private let backlogSync: any BacklogSyncing
-    /// Slightly longer than the server's backlog settle window (`cloak.messages.backlog-settle-lag`).
     private let settleDelay: Duration
     /// The running sync. Not tied to a view, so leaving the list or letting go of a pull does not cut it short.
     @ObservationIgnored private var sync: Task<Void, Never>?
 
-    init(repository: any MessageRepository, backlogSync: any BacklogSyncing, settleDelay: Duration = .seconds(4)) {
+    init(repository: any MessageRepository, backlogSync: any BacklogSyncing,
+         settleDelay: Duration = ConversationListViewModel.settleDelay) {
         self.repository = repository
         self.backlogSync = backlogSync
         self.settleDelay = settleDelay
