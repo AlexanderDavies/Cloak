@@ -55,6 +55,11 @@ final class StartConversationViewModel {
         }
     }
 
+    /// Clears a failure left by the ended sign-in. The handle, and an answer about it, stay.
+    func signedInAgain() {
+        if case .failed = state { state = .idle }
+    }
+
     /// Fixed text for each lookup or renewal failure; never the error's own description
     /// (keel-ios:api-and-errors §14.2).
     private static func failureText(for error: any Error) -> String {

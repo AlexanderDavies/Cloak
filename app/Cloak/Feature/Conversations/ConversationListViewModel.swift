@@ -28,11 +28,15 @@ struct ConversationSummary: Identifiable, Equatable, Sendable {
     /// One entry per conversation, newest-message-first (order comes from `latestPerConversation()`).
     private(set) var conversations: [ConversationSummary] = []
     private(set) var error: String?
+    /// Goes up when a sync ends, so an open chat can show what it fetched.
+    private(set) var syncCount = 0
 
     private let repository: any MessageRepository
     private let backlogSync: any BacklogSyncing
     /// Slightly longer than the server's backlog settle window (`cloak.messages.backlog-settle-lag`).
     private let settleDelay: Duration
+    /// The running sync. Not tied to a view, so leaving the list or letting go of a pull does not cut it short.
+    @ObservationIgnored private var sync: Task<Void, Never>?
 
     init(repository: any MessageRepository, backlogSync: any BacklogSyncing, settleDelay: Duration = .seconds(4)) {
         self.repository = repository
@@ -65,12 +69,24 @@ struct ConversationSummary: Identifiable, Equatable, Sendable {
     /// invisible: the list still renders (from local history) and simply stops growing, so without
     /// this the user is shown a silently-truncated inbox (root CLAUDE.md — never silently drop).
     /// A repository read failure from `load()` takes precedence: it makes the whole list untrustworthy.
+    ///
+    /// Joins a sync that is already running rather than starting a second one.
     func refresh() async {
+        let running = sync ?? Task {
+            await syncAndLoad()
+            sync = nil
+        }
+        sync = running
+        await running.value
+    }
+
+    private func syncAndLoad() async {
         let outcome = await backlogSync.sync()
         load()
         if error == nil, let syncError = Self.message(for: outcome) {
             error = syncError
         }
+        syncCount += 1
     }
 
     /// The list's on-appear pull. The server withholds a message until it settles, so one sent just
@@ -81,6 +97,13 @@ struct ConversationSummary: Identifiable, Equatable, Sendable {
         try? await Task.sleep(for: settleDelay)
         guard !Task.isCancelled else { return }
         await refresh()
+    }
+
+    /// Catches up after an ended sign-in. A sync still running can be one the ended sign-in is about to fail, so this
+    /// one starts after it.
+    func signedInAgain() async {
+        await sync?.value
+        await refreshOnAppear()
     }
 
     /// User-facing text for a sync outcome. Deliberately generic — a peer's `sub`, a message id, or

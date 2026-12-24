@@ -6,6 +6,10 @@ import SwiftUI
 /// excluded from coverage (keel-ios:testing).
 struct ChatThreadView: View {
     @State var model: ChatThreadViewModel
+    /// Changes when the user has signed in again.
+    let signedInAgain: Int
+    /// Changes when a backlog sync has ended, which can have added to this chat's history.
+    let syncCount: Int
     @State private var draft = ""
 
     var body: some View {
@@ -22,10 +26,12 @@ struct ChatThreadView: View {
         }
         .navigationTitle("Chat")
         .navigationBarTitleDisplayMode(.inline)
-        .task {
+        .task(id: model.restartCount) {
             model.loadHistory()
             await model.start()
         }
+        .onChange(of: signedInAgain) { model.signedInAgain() }
+        .onChange(of: syncCount) { model.loadHistory() }
     }
 
     private var messageList: some View {
