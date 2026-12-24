@@ -101,10 +101,10 @@ private actor RefusingTransport: MessageTransport {
         if refusesSends { throw HTTPStatusError(status: 401) }
     }
 
-    func inbound() async -> AsyncThrowingStream<MessageEnvelope, Error> {
+    func inbound() async -> AsyncThrowingStream<InboundFrame, Error> {
         subscriptions += 1
         return AsyncThrowingStream { [frames] continuation in
-            for frame in frames { continuation.yield(frame) }
+            for frame in frames { continuation.yield(.message(frame)) }
             continuation.finish()
         }
     }

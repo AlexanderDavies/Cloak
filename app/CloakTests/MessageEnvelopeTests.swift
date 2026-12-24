@@ -17,6 +17,7 @@ import Foundation
         #expect(env.toSub == "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")
         // Delivery frame carries the server-stamped sender identity.
         #expect(env.fromSub == "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
+        #expect(env.toIdentityKey == "BQECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g")
     }
 
     @Test func decodesConversationIdFromSlice3Fixture() throws {
@@ -34,6 +35,13 @@ import Foundation
             messageType: .preKey, conversationId: "convo-1", ciphertext: "AQID")
         #expect(env.fromSub == nil)
         #expect(!(try env.jsonText()).contains("fromSub"))
+    }
+
+    @Test func outboundEnvelopeOmitsToIdentityKeyWhenNil() throws {
+        let env = MessageEnvelope(
+            messageId: "m1", toSub: "bob", toDeviceId: 1, fromDeviceId: 1,
+            messageType: .preKey, conversationId: "convo-1", ciphertext: "AQID")
+        #expect(!(try env.jsonText()).contains("toIdentityKey"))
     }
 
     // NOTE: adapted from the slice2 fixture to the slice3 fixture — see comment on

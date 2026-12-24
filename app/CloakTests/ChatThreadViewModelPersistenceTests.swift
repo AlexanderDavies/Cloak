@@ -80,6 +80,20 @@ import GRDB
         #expect(thread.contains { $0.body == "hi" && $0.isMine && $0.status == .sent })
     }
 
+    /// The server returns ids in lower case, so that is the one form a new message is given.
+    @Test func newMessage_hasALowercaseId() async throws {
+        let repository = try makeRepository()
+        let transport = FakeMessageTransport()
+        let viewModel = makeViewModel(repository: repository, transport: transport)
+
+        await viewModel.send("hi")
+
+        let sentId = try #require(transport.sentEnvelopes.first?.messageId)
+        #expect(UUID(uuidString: sentId) != nil)
+        #expect(sentId == sentId.lowercased())
+        #expect(try repository.loadThread(conversationId: convoId).map(\.messageId) == [sentId])
+    }
+
     /// A transport failure must leave a `failed` row in the DB, not just a `failed` UI bubble —
     /// the persist(sending) → send → mark step must not lose the attempt on failure.
     @Test("spec:message-history/failed-send-is-marked-failed")
@@ -231,7 +245,7 @@ private final class FakeMessageTransport: MessageTransport, @unchecked Sendable 
         sentEnvelopes.append(envelope)
     }
 
-    func inbound() async -> AsyncThrowingStream<MessageEnvelope, Error> {
+    func inbound() async -> AsyncThrowingStream<InboundFrame, Error> {
         AsyncThrowingStream { $0.finish() }
     }
 

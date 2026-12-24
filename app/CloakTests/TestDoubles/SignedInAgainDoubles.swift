@@ -77,7 +77,7 @@ final class ScriptedTransport: MessageTransport {
     private var failures: Int
     private var holdsNext: Bool
     private var held: CheckedContinuation<Void, Never>?
-    private var inboundContinuation: AsyncThrowingStream<MessageEnvelope, Error>.Continuation?
+    private var inboundContinuation: AsyncThrowingStream<InboundFrame, Error>.Continuation?
 
     /// - Parameters:
     ///   - failures: how many attempts fail for lack of a server.
@@ -112,8 +112,8 @@ final class ScriptedTransport: MessageTransport {
     }
 
     /// The chat subscribes once its connection is open.
-    func inbound() async -> AsyncThrowingStream<MessageEnvelope, Error> {
-        let (stream, continuation) = AsyncThrowingStream<MessageEnvelope, Error>.makeStream()
+    func inbound() async -> AsyncThrowingStream<InboundFrame, Error> {
+        let (stream, continuation) = AsyncThrowingStream<InboundFrame, Error>.makeStream()
         inboundContinuation = continuation
         opened.record()
         return stream

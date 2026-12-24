@@ -11,7 +11,7 @@ enum WebSocketTransportError: Error {
 /// (keel-ios:concurrency, keel-ios:api-and-errors).
 /// Reconnection, backoff, and the persisted offline outbox (keel-ios:api-and-errors) are later slices.
 actor WebSocketMessageTransport: MessageTransport {
-    private typealias Inbound = AsyncThrowingStream<MessageEnvelope, Error>.Continuation
+    private typealias Inbound = AsyncThrowingStream<InboundFrame, Error>.Continuation
 
     private static let log = Log.logger(category: "transport")
     /// How long the server may take to accept or refuse the connection. An open one is not limited by it.
@@ -62,7 +62,7 @@ actor WebSocketMessageTransport: MessageTransport {
         try await task.send(.string(envelope.jsonText()))
     }
 
-    func inbound() async -> AsyncThrowingStream<MessageEnvelope, Error> {
+    func inbound() async -> AsyncThrowingStream<InboundFrame, Error> {
         AsyncThrowingStream { continuation in
             guard let task else { return continuation.finish(throwing: WebSocketTransportError.notConnected) }
             self.continuation = continuation
@@ -87,12 +87,12 @@ actor WebSocketMessageTransport: MessageTransport {
                         from task: URLSessionWebSocketTask, _ continuation: Inbound) {
         switch result {
         case let .success(message):
-            // A frame that is not an envelope is ignored (messaging spec), but never silently: the drop is
-            // logged by its kind only, never its content (ciphertext and routing stay out of logs).
+            // A frame that is neither an envelope nor a receipt is ignored (messaging spec), but never silently:
+            // the drop is logged by its kind only, never its content (ciphertext and routing stay out of logs).
             switch message {
             case let .string(text):
                 do {
-                    continuation.yield(try MessageEnvelope.decode(text: text))
+                    continuation.yield(try InboundFrame.decode(text: text))
                 } catch {
                     let kind = Log.kind(of: error)
                     Self.log.error("Dropped an undecodable inbound WebSocket frame \(kind, privacy: .public)")

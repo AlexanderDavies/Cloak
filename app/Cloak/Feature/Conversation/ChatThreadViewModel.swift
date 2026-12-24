@@ -119,7 +119,7 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
         }
     }
 
-    /// Connects the transport, then subscribes to the inbound stream and routes each envelope to
+    /// Connects the transport, then subscribes to the inbound stream and routes each delivered message to
     /// `receive(_:)`.
     ///
     /// Lifecycle (called from the view's `.task` modifier, again for each new ``restartCount``):
@@ -135,8 +135,11 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
         do {
             current = try await connect()
             let stream = await transport.inbound()
-            for try await envelope in stream {
-                await receive(envelope)
+            for try await frame in stream {
+                switch frame {
+                case let .message(envelope): await receive(envelope)
+                case .receipt: break  // Not acted on yet: a message counts as sent once it is written.
+                }
             }
         } catch is CancellationError {
             // View dismissed — not an error to surface.
@@ -213,7 +216,7 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
     /// `failed` row, never silently lose the message" contract as a failure after the send. Any
     /// failure surfaces on `self.error` (never silently dropped — root CLAUDE.md §key-principles).
     func send(_ text: String) async {
-        let messageId = UUID().uuidString
+        let messageId = UUID().uuidString.lowercased()  // the one form the server returns
         let content = MessageContent(sentAt: Date(), text: text)
         let stored = StoredMessage(
             messageId: messageId, conversationId: conversationId, peerSub: recipient.sub,

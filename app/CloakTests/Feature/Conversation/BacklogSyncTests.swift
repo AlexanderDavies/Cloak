@@ -329,3 +329,30 @@ import Testing
         #expect(outcome == .unreachable)
     }
 }
+
+// MARK: - Message ids in either case
+
+extension BacklogSyncTests {
+    /// Older installs sent ids in capitals, which live delivery repeats and the backlog returns in lower case.
+    @Test("spec:message-history/stored-message-is-not-decrypted-again")
+    func liveMessageServedAgainInLowercase_isNotDecryptedAgain() async throws {
+        let harness = try makeHarness()
+        let liveId = "6F9619FF-8B86-D011-B42D-00C04FC964FF"
+        try harness.repository.save(StoredMessage(
+            messageId: liveId, conversationId: Self.bobConversation, peerSub: "bob",
+            isMine: false, sentAt: Date(timeIntervalSince1970: 5), body: "arrived live", status: .sent))
+        let served = backlogMessage(
+            id: liveId.lowercased(), ciphertext: Data("ct".utf8).base64EncodedString(), cursor: "cur-1")
+        let crypto = FakeMessageCrypto(decryptResult: Data(), failsEveryDecrypt: true)
+        let sync = makeSync(
+            client: FakeMessageHistoryClient(pages: [BacklogPage(messages: [served], hasMore: false)]),
+            crypto: crypto, repository: harness.repository, cursor: harness.cursor)
+
+        let outcome = await sync.sync()
+
+        #expect(crypto.decryptCallCount == 0)
+        #expect(outcome == .completed)
+        #expect(harness.cursor.highWaterMark() == "cur-1")
+        #expect(try harness.repository.loadThread(conversationId: Self.bobConversation).count == 1)
+    }
+}

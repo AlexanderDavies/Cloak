@@ -216,7 +216,7 @@ private actor SocketTransport: MessageTransport {
     private var refusals: Int
     private var isOpen = false
     private var sent: [MessageEnvelope] = []
-    private var inboundContinuation: AsyncThrowingStream<MessageEnvelope, Error>.Continuation?
+    private var inboundContinuation: AsyncThrowingStream<InboundFrame, Error>.Continuation?
     private(set) var connects = 0
     private(set) var sendCalls = 0
 
@@ -238,8 +238,8 @@ private actor SocketTransport: MessageTransport {
         sent.append(envelope)
     }
 
-    func inbound() async -> AsyncThrowingStream<MessageEnvelope, Error> {
-        let (stream, continuation) = AsyncThrowingStream<MessageEnvelope, Error>.makeStream()
+    func inbound() async -> AsyncThrowingStream<InboundFrame, Error> {
+        let (stream, continuation) = AsyncThrowingStream<InboundFrame, Error>.makeStream()
         inboundContinuation = continuation
         return stream
     }

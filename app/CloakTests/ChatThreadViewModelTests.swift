@@ -365,11 +365,11 @@ private final class FakeMessageTransport: MessageTransport, @unchecked Sendable 
         sentEnvelopes.append(envelope)
     }
 
-    func inbound() async -> AsyncThrowingStream<MessageEnvelope, Error> {
+    func inbound() async -> AsyncThrowingStream<InboundFrame, Error> {
         let frames = inboundFrames
         let error = inboundError
         return AsyncThrowingStream { continuation in
-            for frame in frames { continuation.yield(frame) }
+            for frame in frames { continuation.yield(.message(frame)) }
             continuation.finish(throwing: error)
         }
     }
