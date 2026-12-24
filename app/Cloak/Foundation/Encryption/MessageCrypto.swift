@@ -6,6 +6,8 @@ import LibSignalClient
 struct EncryptedPayload: Sendable {
     let ciphertext: Data
     let type: SignalMessageType
+    /// The recipient's public identity key this message can be opened with (33 bytes).
+    let recipientIdentityKey: Data
 }
 
 /// Encrypts and decrypts Signal messages for a single local device (app/CLAUDE.md encryption boundary).
@@ -37,18 +39,23 @@ struct MessageCrypto: MessageCrypting {
     /// (a `PreKeySignalMessage`). Later calls return `type == .normal` (a `SignalMessage`).
     func encrypt(_ plaintext: Data, to recipientSub: String, deviceId: UInt32) throws -> EncryptedPayload {
         let peerAddress = try ProtocolAddress(name: recipientSub, deviceId: deviceId)
-        let encrypted = try store.exclusively {
-            try signalEncrypt(
+        let (encrypted, recipientKey) = try store.exclusively {
+            let message = try signalEncrypt(
                 message: plaintext,
                 for: peerAddress,
                 localAddress: localAddress,
                 sessionStore: store,
                 identityStore: store,
                 context: NullContext())
+            // libsignal encrypts only when the session's key is the stored one, or saves it when none is stored, so
+            // until another operation runs the stored key is the one this message was made for.
+            return (message, try store.identity(for: peerAddress, context: NullContext()))
         }
+        guard let recipientKey else { throw MessageCryptoError.recipientKeyMissing }
         // CiphertextMessage.MessageType is a struct (not an enum); compare against the static .preKey.
         let msgType: SignalMessageType = encrypted.messageType == .preKey ? .preKey : .normal
-        return EncryptedPayload(ciphertext: encrypted.serialize(), type: msgType)
+        return EncryptedPayload(
+            ciphertext: encrypted.serialize(), type: msgType, recipientIdentityKey: recipientKey.serialize())
     }
 
     // MARK: - Decrypt
@@ -90,4 +97,9 @@ struct MessageCrypto: MessageCrypting {
             }
         }
     }
+}
+
+enum MessageCryptoError: Error {
+    /// libsignal encrypted a message but no identity key is stored for its recipient.
+    case recipientKeyMissing
 }

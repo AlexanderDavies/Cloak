@@ -18,6 +18,7 @@ final class SignalKeyStore: IdentityKeyStore, PreKeyStore, SignedPreKeyStore, Se
     private let database: DatabaseQueue
     private let identity: IdentityKeyPair
     private let registrationId: UInt32
+    private let keyChanges: KeyChangeLog
     private let sessionLock = NSLock()
 
     /// Runs one whole libsignal operation (load session → crypto → store session) exclusively.
@@ -32,10 +33,15 @@ final class SignalKeyStore: IdentityKeyStore, PreKeyStore, SignedPreKeyStore, Se
     ///   - database: The encrypted GRDB queue (from ``EncryptedDatabase``) holding key material.
     ///   - identity: This device's long-term identity key pair.
     ///   - registrationId: This device's libsignal registration id.
-    init(database: DatabaseQueue, identity: IdentityKeyPair, registrationId: UInt32) throws {
+    ///   - now: The time a key change is noticed at.
+    init(
+        database: DatabaseQueue, identity: IdentityKeyPair, registrationId: UInt32,
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) throws {
         self.database = database
         self.identity = identity
         self.registrationId = registrationId
+        self.keyChanges = KeyChangeLog(now: now)
         try database.write { connection in
             try connection.execute(
                 sql: "CREATE TABLE IF NOT EXISTS prekey(id INTEGER PRIMARY KEY, record BLOB NOT NULL)")
@@ -67,6 +73,7 @@ final class SignalKeyStore: IdentityKeyStore, PreKeyStore, SignedPreKeyStore, Se
                         id INTEGER PRIMARY KEY,
                         record BLOB NOT NULL)
                     """)
+            try keyChanges.prepare(connection)
         }
     }
 
@@ -108,26 +115,33 @@ final class SignalKeyStore: IdentityKeyStore, PreKeyStore, SignedPreKeyStore, Se
     func saveIdentity(
         _ identity: IdentityKey, for address: ProtocolAddress, context: StoreContext
     ) throws -> IdentityChange {
+        try database.write { try saveIdentity(identity, for: address, in: $0) }
+    }
+
+    /// Stores the contact's key and, in the same transaction, records a change when it is new for them.
+    private func saveIdentity(
+        _ identity: IdentityKey, for address: ProtocolAddress, in connection: Database
+    ) throws -> IdentityChange {
         let serialized = identity.serialize()
-        return try database.write { connection in
-            let existing = try Data.fetchOne(
-                connection, sql: "SELECT key FROM peer_identity WHERE name = ?",
-                arguments: [address.name])
-            try connection.execute(
-                sql: "INSERT OR REPLACE INTO peer_identity(name, key) VALUES (?, ?)",
-                arguments: [address.name, serialized])
-            if let existing, existing != serialized {
-                return .replacedExisting
-            }
-            return .newOrUnchanged
-        }
+        let existing = try Data.fetchOne(
+            connection, sql: "SELECT key FROM peer_identity WHERE name = ?", arguments: [address.name])
+        let replacesStoredKey = existing != nil && existing != serialized
+        try connection.execute(
+            sql: "INSERT OR REPLACE INTO peer_identity(name, key) VALUES (?, ?)",
+            arguments: [address.name, serialized])
+        try keyChanges.record(
+            serialized, for: address.name, replacesStoredKey: replacesStoredKey, in: connection)
+        return replacesStoredKey ? .replacedExisting : .newOrUnchanged
     }
 
     func isTrustedIdentity(
         _ identity: IdentityKey, for address: ProtocolAddress, direction: Direction,
         context: StoreContext
     ) throws -> Bool {
-        // Trust-on-first-use: an unknown peer is trusted, a known peer must match its stored key.
+        // A contact who reinstalls writes with a new key, and libsignal saves it only once the message has decrypted.
+        if direction == .receiving { return true }
+        // Sending, which includes starting a session from a bundle, trusts a first key and then only the stored one.
+        // A changed key is accepted for sending only through `replaceSession`.
         guard let stored = try self.identity(for: address, context: context) else { return true }
         return stored == identity
     }
@@ -201,11 +215,15 @@ final class SignalKeyStore: IdentityKeyStore, PreKeyStore, SignedPreKeyStore, Se
     func storeSession(
         _ record: SessionRecord, for address: ProtocolAddress, context: StoreContext
     ) throws {
-        try database.write {
-            try $0.execute(
-                sql: "INSERT OR REPLACE INTO session(address, record) VALUES (?, ?)",
-                arguments: [sessionKey(address), record.serialize()])
-        }
+        try database.write { try saveSession(record, for: address, in: $0) }
+    }
+
+    private func saveSession(
+        _ record: SessionRecord, for address: ProtocolAddress, in connection: Database
+    ) throws {
+        try connection.execute(
+            sql: "INSERT OR REPLACE INTO session(address, record) VALUES (?, ?)",
+            arguments: [sessionKey(address), record.serialize()])
     }
 
     func loadSession(for address: ProtocolAddress, context: StoreContext) throws -> SessionRecord? {
@@ -251,5 +269,41 @@ final class SignalKeyStore: IdentityKeyStore, PreKeyStore, SignedPreKeyStore, Se
         id: UInt32, signedPreKeyId: UInt32, baseKey: PublicKey, context: StoreContext
     ) throws {
         // No-op: the last-resort key is never consumed; it stays in the store indefinitely.
+    }
+}
+
+extension SignalKeyStore: KeyChangeReading {
+    func changes(peerSub: String) throws -> [KeyChange] {
+        try database.read { try keyChanges.changes(peerSub: peerSub, in: $0) }
+    }
+}
+
+extension SignalKeyStore {
+    /// Replaces the session with `address`, accepting `identity` in place of the stored key. Exclusive, like every
+    /// other libsignal operation.
+    ///
+    /// `establish` works on an in-memory store that trusts only `identity` and starts from the stored session record,
+    /// so libsignal archives the old session and late messages on it still open. The key, the session and the change
+    /// are then saved in one transaction; when `establish` throws, nothing is saved.
+    func replaceSession(
+        with address: ProtocolAddress, accepting identity: IdentityKey,
+        establish: (InMemorySignalProtocolStore) throws -> Void
+    ) throws {
+        try exclusively {
+            let context = NullContext()
+            let staging = InMemorySignalProtocolStore(identity: self.identity, registrationId: registrationId)
+            _ = try staging.saveIdentity(identity, for: address, context: context)
+            if let current = try loadSession(for: address, context: context) {
+                try staging.storeSession(current, for: address, context: context)
+            }
+            try establish(staging)
+            guard let session = try staging.loadSession(for: address, context: context) else {
+                throw SignalError.sessionNotFound("no session was established")
+            }
+            try database.write { connection in
+                _ = try saveIdentity(identity, for: address, in: connection)
+                try saveSession(session, for: address, in: connection)
+            }
+        }
     }
 }

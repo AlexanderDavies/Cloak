@@ -12,6 +12,10 @@ protocol SessionEstablishing: Sendable {
     /// initiator session for `recipientSub` in the store. Throws if a prekey signature is invalid.
     func establishOutbound(with bundle: RemotePreKeyBundle, recipientSub: String) throws
 
+    /// Starts a new session with a contact whose keys changed, accepting the bundle's identity key. The new key, the
+    /// session and the change are saved together, or not at all when a prekey signature is invalid.
+    func replaceSession(with bundle: RemotePreKeyBundle, recipientSub: String) throws
+
     /// Whether a Signal session already exists in the store for `(recipientSub, deviceId)`.
     /// Callers use this to avoid re-running X3DH for a peer they already have a session with
     /// (which would consume another one-time prekey and reset the Double-Ratchet state).
@@ -48,6 +52,20 @@ struct SessionEstablisher: SessionEstablishing {
                 ourAddress: localAddress,
                 sessionStore: store,
                 identityStore: store,
+                context: NullContext())
+        }
+    }
+
+    func replaceSession(with bundle: RemotePreKeyBundle, recipientSub: String) throws {
+        let remoteAddress = try ProtocolAddress(name: recipientSub, deviceId: bundle.deviceId)
+        let libBundle = try buildPreKeyBundle(from: bundle)
+        try store.replaceSession(with: remoteAddress, accepting: libBundle.identityKey) { staging in
+            try processPreKeyBundle(
+                libBundle,
+                for: remoteAddress,
+                ourAddress: localAddress,
+                sessionStore: staging,
+                identityStore: staging,
                 context: NullContext())
         }
     }

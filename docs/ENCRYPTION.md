@@ -353,6 +353,29 @@ a **PreKeySignalMessage** larger than a normal message, and why it is tagged
 `messageType: 3` (see §8). libsignal packs all of this into the serialized blob; Cloak
 treats it as opaque bytes.
 
+### 6.5 When a contact's identity key changes
+
+Someone who reinstalls Cloak, or moves to a new iPhone, has a new identity key. libsignal asks the
+app whether to trust a key, saying only whether it is *sending* or *receiving*:
+
+| Direction | When libsignal asks | Trusted |
+|-----------|---------------------|---------|
+| Receiving | Opening a message | Any key. libsignal saves it only after the message has decrypted, so one that does not open changes nothing |
+| Sending | Encrypting, and starting a session from a bundle | The first key seen for a contact (trust on first use), then only the stored one |
+
+The one exception for sending is `replaceSession`, for a bundle fetched on purpose because the contact's
+keys changed. libsignal checks the bundle's signatures and builds the session in memory, trusting only that
+bundle's key. The key, the session and the record of the change are then saved in one transaction; a bundle
+that does not verify saves nothing. The old session is archived inside the new session record, so a late
+message made with it still opens.
+
+Replacing a stored key with one never seen for that contact records a **key change**, in the transaction that
+replaces the key. A late message can bring the earlier key back for a while; both keys have been seen by then,
+so nothing more is recorded. A first key is not a change.
+
+Accepting new keys keeps the chat working, but the change is then the only sign of a takeover: whoever controls the
+contact's account, or the server, can offer new keys too. Cloak has no way to compare keys yet.
+
 ---
 
 ## 7. Ongoing messages: the Double Ratchet
@@ -471,7 +494,9 @@ Inside it, libsignal's store protocols are implemented over these tables (`Signa
 | Table | libsignal store | Holds | Lifecycle |
 |-------|-----------------|-------|-----------|
 | `local_identity` (single row) | `IdentityKeyStore` | This device's identity key pair + registration id | Written once at registration |
-| `peer_identity` (name → key) | `IdentityKeyStore` | Other users' identity public keys, for trust-on-first-use | Grows as you talk to people |
+| `peer_identity` (name → key) | `IdentityKeyStore` | Each contact's current identity public key; sending requires it (§6.5) | Set on first use, replaced when their keys change |
+| `seen_peer_identity` (name, key) | — (Cloak's own) | Every identity public key seen for each contact, so one change is recorded once | Grows with each new key; keys already in `peer_identity` count as seen |
+| `key_change` (id → contact, time) | — (Cloak's own) | When a contact's key was replaced by one not seen before; holds no key | One row per change |
 | `prekey` (id → record) | `PreKeyStore` | One-time EC prekey **private** keys | Each deleted when consumed |
 | `signed_prekey` (id → record) | `SignedPreKeyStore` | Signed prekey private key | Rotated (Slice 9) |
 | `kyber_prekey` (id → record) | `KyberPreKeyStore` | Kyber prekey private key | Last-resort, reusable (Slice 9 adds rotation/one-time) |
