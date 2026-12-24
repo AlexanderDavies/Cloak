@@ -1,50 +1,46 @@
-import GRDB
 import OSLog
 import SwiftUI
 
 @main
 struct CloakApp: App {
-    private static let log = Log.logger(category: "app")
-
-    // Composition root (keel-ios:architecture). Endpoints come from the build configuration (AppConfig).
-    private let config: AppConfig? = Self.loadConfig()
+    private let startup = AppStartup()
 
     var body: some Scene {
         WindowGroup {
-            rootView
+            switch startup.outcome {
+            case let .success(graph):
+                RootView(graph: graph)
+            case let .failure(failure):
+                // `EncryptedDatabase.openDefault()` can throw (Keychain/SQLCipher) and the configuration can be
+                // missing or invalid; either way show a fixed error screen rather than crashing the app at launch.
+                ErrorStateView(title: failure.title, message: failure.message)
+            }
         }
     }
+}
 
-    @ViewBuilder
-    private var rootView: some View {
-        switch Launch.resolve(config: config, openGraph: Self.makeGraph) {
-        case let .ready(config, websocketURL, (registration, database)):
-            RootView(
-                auth: KeycloakAuthService(issuer: config.oidcIssuer, clientId: config.oidcClientID),
-                makeSession: { Self.makeSession(config: config) },
-                registration: registration,
-                database: database,
-                baseURL: config.apiBaseURL,
-                websocketURL: websocketURL)
+/// Starts the app once, when its first screen is built: SwiftUI evaluates `body` again whenever it likes, and iOS can
+/// create the `App` ahead of time, before the Keychain is readable.
+@MainActor
+private final class AppStartup {
+    private static let log = Log.logger(category: "app")
+
+    enum Outcome {
+        case success(AppGraph)
+        case failure(LaunchFailure)
+    }
+
+    // Composition root (keel-ios:architecture). Endpoints come from the build configuration (AppConfig).
+    private(set) lazy var outcome: Outcome = {
+        switch Launch.resolve(config: Self.loadConfig(), openGraph: { _ in Self.openStore() }) {
+        case let .ready(config, websocketURL, store):
+            let graph = AppGraph(config: config, websocketURL: websocketURL, store: store)
+            graph.start()
+            return .success(graph)
         case let .failed(failure):
-            // `EncryptedDatabase.openDefault()` can throw (Keychain/SQLCipher) and the configuration can be
-            // missing or invalid; either way show a fixed error screen rather than crashing the app at launch.
-            ErrorStateView(title: failure.title, message: failure.message)
+            return .failure(failure)
         }
-    }
-
-    /// A session that renews with Keycloak and, until the app can lock, is never saved.
-    @MainActor
-    private static func makeSession(config: AppConfig) -> SignInSession {
-        SignInSession(
-            service: KeycloakTokenClient(
-                issuer: config.oidcIssuer, clientId: config.oidcClientID,
-                runner: URLSessionHTTPFormRunner(), now: { Date() }),
-            store: KeychainSignInStore(),
-            background: UIKitBackgroundTime(application: .shared),
-            canSave: { false },
-            now: { Date() })
-    }
+    }()
 
     /// The build configuration, or `nil` (logged by key) when a value is missing or invalid.
     private static func loadConfig() -> AppConfig? {
@@ -61,24 +57,17 @@ struct CloakApp: App {
         }
     }
 
-    /// Opens the encrypted store, builds the device-registration service, and returns both so the
-    /// composition root can rebuild `SignalKeyStore` from the persisted identity after registration.
-    /// Returns `nil` if the store cannot be opened so the caller can fall back to the error state.
-    private static func makeGraph(baseURL: URL) -> (DeviceRegistrationService, DatabaseQueue)? {
+    /// Opens the encrypted store, or returns `nil` if it cannot be opened.
+    private static func openStore() -> LocalStore? {
         do {
-            let database = try EncryptedDatabase.openDefault()
+            let store = try LocalStore(database: EncryptedDatabase.openDefault())
             // Best-effort: if it fails, an interrupted send keeps showing "Sending…" until a later launch.
             do {
-                try GRDBMessageRepository(database: database).failInterruptedSends()
+                try store.messages.failInterruptedSends()
             } catch {
                 log.error("Marking interrupted sends failed \(Log.kind(of: error), privacy: .public)")
             }
-            let registration = DeviceRegistrationService(
-                publisher: HTTPDeviceKeyPublisher(baseURL: baseURL, runner: URLSessionHTTPRunner()),
-                vault: GRDBDeviceKeyVault(database: database),
-                state: try GRDBRegistrationState(database: database),
-                oneTimeCount: 100)
-            return (registration, database)
+            return store
         } catch {
             log.error("Local store failed to open \(Log.kind(of: error), privacy: .public)")
             return nil

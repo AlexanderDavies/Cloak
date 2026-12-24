@@ -99,6 +99,43 @@ import UIKit
         #expect(noWindowAuth.calls == 0)
     }
 
+    @Test("spec:onboarding/ended-sign-in-is-explained")
+    func endedNotice_saysMessagesAreStillHere() {
+        let model = SignInViewModel(auth: FakeAuthService([]))
+
+        model.show(.ended)
+
+        #expect(message(model) == "Your sign-in has ended. Sign in again to carry on. "
+            + "Your messages are still on this iPhone.")
+    }
+
+    @Test("spec:onboarding/refused-account-is-explained")
+    func otherAccountNotice_saysWhatToDo() {
+        let model = SignInViewModel(auth: FakeAuthService([]))
+
+        model.show(.otherAccount)
+
+        #expect(message(model) == "This iPhone has another account's messages. Sign in with that account. "
+            + "To use a different one, delete Cloak first, which removes the messages and keys on this iPhone.")
+    }
+
+    @Test func failedNotice_showsGenericFailure() {
+        let model = SignInViewModel(auth: FakeAuthService([]))
+
+        model.show(.failed)
+
+        #expect(message(model) == generic)
+    }
+
+    @Test func noticeShown_nextAttempt_clearsIt() async {
+        let model = SignInViewModel(auth: FakeAuthService([.failure(SignInError.cancelled)]))
+        model.show(.ended)
+
+        #expect(await model.signIn(presenting: UIViewController()) == nil)
+
+        #expect(model.state == .idle)
+    }
+
     @Test func nonSignInError_showsGenericFailure() async {
         let model = SignInViewModel(auth: FakeAuthService([.failure(URLError(.badURL))]))
 

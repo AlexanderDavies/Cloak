@@ -25,6 +25,8 @@ actor SignInSession: AccessTokens {
     private var tokens: AuthTokens?
     /// Counts sign-ins (not renewals), to tell whether a newer one arrived during an `await`.
     private var signIn = 0
+    /// Counts deletions of the saved copy, to tell whether one happened during an `await`.
+    private var deletions = 0
     /// The current sign-in's renewal, while it runs.
     private var renewal: Task<String, any Error>?
 
@@ -44,9 +46,10 @@ actor SignInSession: AccessTokens {
     func begin(_ tokens: AuthTokens) async {
         restore(tokens)
         let started = signIn
+        let deleted = deletions
         let allowed = await canSave()
         // A renewal may have saved newer tokens meanwhile; these are used up then.
-        guard signIn == started, self.tokens == tokens else { return }
+        guard signIn == started, self.tokens == tokens, deletions == deleted else { return }
         save(tokens, allowed: allowed)
     }
 
@@ -58,8 +61,10 @@ actor SignInSession: AccessTokens {
         renewal = nil
     }
 
-    /// Deletes the saved copy; the running sign-in carries on.
+    /// Deletes the saved copy; the running sign-in carries on. A save already waiting for permission is dropped, so it
+    /// cannot put the copy back; the next renewal asks again.
     func deleteSaved() {
+        deletions += 1
         do {
             try store.delete()
         } catch {
@@ -104,9 +109,10 @@ actor SignInSession: AccessTokens {
     private func renew(_ old: AuthTokens, of started: Int) async throws -> String {
         do {
             let new = try await service.renew(old)
+            let deleted = deletions
             let allowed = await canSave()
             if signIn == started {
-                save(new, allowed: allowed)
+                if deletions == deleted { save(new, allowed: allowed) }
                 tokens = new
             }
             return new.accessToken

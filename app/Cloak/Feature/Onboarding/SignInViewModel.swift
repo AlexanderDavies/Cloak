@@ -1,6 +1,16 @@
 import Foundation
 import UIKit
 
+/// Something the user must be told on the sign-in screen that did not come from the running attempt.
+enum SignInNotice: Equatable {
+    /// Keycloak ended the earlier sign-in.
+    case ended
+    /// The device holds another account's messages.
+    case otherAccount
+    /// The sign-in could not be used.
+    case failed
+}
+
 /// Drives the sign-in screen (keel-ios:screens-and-design-system): runs ``AuthService/login(presenting:)`` once at a
 /// time and turns its ``SignInError`` into the text the user sees. The tokens are returned to the caller, never
 /// stored.
@@ -27,7 +37,7 @@ final class SignInViewModel {
         guard state != .signingIn else { return nil }
         guard let presenter else {
             Self.log.error("Sign-in failed no window to present from")
-            state = .failed(Self.message(for: .failed))
+            state = .failed(Self.message(for: SignInError.failed))
             return nil
         }
         state = .signingIn
@@ -47,6 +57,24 @@ final class SignInViewModel {
                 state = .failed(Self.message(for: signInError))
             }
             return nil
+        }
+    }
+
+    /// Shows `notice` until the next attempt.
+    func show(_ notice: SignInNotice) {
+        state = .failed(Self.message(for: notice))
+    }
+
+    private static func message(for notice: SignInNotice) -> LocalizedStringResource {
+        switch notice {
+        case .ended:
+            "Your sign-in has ended. Sign in again to carry on. Your messages are still on this iPhone."
+        case .otherAccount:
+            """
+            This iPhone has another account's messages. Sign in with that account. To use a different one, delete \
+            Cloak first, which removes the messages and keys on this iPhone.
+            """
+        case .failed: message(for: SignInError.failed)
         }
     }
 

@@ -11,16 +11,22 @@ actor FakeTokenService: TokenService {
     private let gated: Bool
     private var held: [String: CheckedContinuation<Reply, Never>] = [:]
     private var heldWaiters: [String: CheckedContinuation<Void, Never>] = [:]
+    private let revokeAnswer: Result<Void, RenewalError>?
+    /// The tokens each `revoke` was given, in order.
+    private(set) var revoked: [AuthTokens] = []
     /// The tokens each `renew` was given, in order.
     private(set) var renewals: [AuthTokens] = []
 
-    init(_ results: [Reply] = []) {
+    /// - Parameter revoke: how `revoke` answers; `nil` makes any call a test failure.
+    init(_ results: [Reply] = [], revoke: Result<Void, RenewalError>? = nil) {
         self.results = results
+        revokeAnswer = revoke
         gated = false
     }
 
     init(gated: Bool) {
         results = []
+        revokeAnswer = nil
         self.gated = gated
     }
 
@@ -32,7 +38,12 @@ actor FakeTokenService: TokenService {
     }
 
     func revoke(_ tokens: AuthTokens) async throws {
-        Issue.record("FakeTokenService: unexpected revoke")
+        revoked.append(tokens)
+        guard let revokeAnswer else {
+            Issue.record("FakeTokenService: unexpected revoke")
+            return
+        }
+        try revokeAnswer.get()
     }
 
     /// Returns once a renewal of `refreshToken` is holding.

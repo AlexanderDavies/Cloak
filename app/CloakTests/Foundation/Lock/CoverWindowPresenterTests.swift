@@ -105,6 +105,49 @@ import UIKit
         #expect(later.isKeyWindow)
     }
 
+    /// At launch the cover goes up before the app's window has ever been key.
+    @Test func noKeyWindowWhenCovered_hide_makesTheFrontAppWindowKey() {
+        defer { tearDown() }
+        let hidden = scene.windows.filter { !$0.isHidden }
+        hidden.forEach { $0.isHidden = true }
+        defer { hidden.filter { $0 !== appWindow }.forEach { $0.isHidden = false } }
+        #expect(scene.keyWindow == nil)
+        presenter.show(lock)
+        #expect(scene.frontAppWindow == nil)
+        let launched = UIWindow(windowScene: scene)
+        launched.isHidden = false
+        let panel = UIWindow(windowScene: scene)
+        panel.windowLevel = .statusBar
+        panel.isHidden = false
+        defer { [launched, panel].forEach { $0.windowScene = nil } }
+
+        presenter.hide()
+
+        #expect(launched.isKeyWindow)
+    }
+
+    @Test func frontAppWindow_amongSeveral_isTheLastShown() {
+        defer { tearDown() }
+        let other = UIWindow(windowScene: scene)
+        let hidden = UIWindow(windowScene: scene)
+        defer { [other, hidden].forEach { $0.windowScene = nil } }
+
+        other.makeKeyAndVisible()
+        #expect(scene.frontAppWindow === other)
+        appWindow.makeKeyAndVisible()
+
+        #expect(scene.frontAppWindow === appWindow)
+    }
+
+    @Test func frontAppWindow_whileCovered_isTheAppsOwn() {
+        defer { tearDown() }
+
+        presenter.show(lock)
+
+        #expect(scene.keyWindow !== appWindow)
+        #expect(scene.frontAppWindow === appWindow)
+    }
+
     @Test func showingTheCover_endsEditing() {
         defer { tearDown() }
         field.text = "an unsent draft"

@@ -1,9 +1,17 @@
 import SwiftUI
 import UIKit
 
+/// Something that can hide a whole scene.
+@MainActor
+protocol ContentCover: AnyObject {
+    /// Covers the scene before returning. Does nothing when it is already covered.
+    func show(_ lock: AppLock)
+    func hide()
+}
+
 /// Shows the lock screen in its own window over everything else in the scene, including sheets and alerts.
 @MainActor
-final class CoverWindowPresenter {
+final class CoverWindowPresenter: ContentCover {
     private let scene: UIWindowScene
     private var cover: UIWindow?
     private weak var appKeyWindow: UIWindow?
@@ -38,7 +46,8 @@ final class CoverWindowPresenter {
         cover.isHidden = true
         cover.windowScene = nil
         self.cover = nil
-        if wasKey { appKeyWindow?.makeKey() }
+        // At launch the cover can go up before the app's window has been key.
+        if wasKey { (appKeyWindow ?? scene.frontAppWindow)?.makeKey() }
         UIAccessibility.post(notification: .screenChanged, argument: nil)
     }
 }
