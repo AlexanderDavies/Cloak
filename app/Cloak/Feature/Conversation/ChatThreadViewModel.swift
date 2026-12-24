@@ -29,6 +29,8 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
     private(set) var bubbles: [ChatBubble] = []
     /// Non-nil when connecting, sending, or opening a message fails.
     private(set) var error: String?
+    /// The message that ``error`` is about, while it says that one couldn't be sent.
+    @ObservationIgnored private var failedMessageId: String?
     /// Goes up when the ended connection is wanted again; the view then runs ``start()`` again.
     private(set) var restartCount = 0
 
@@ -125,7 +127,7 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
         } catch {
             Self.log.error(
                 "Send not saved messageId=\(messageId, privacy: .public) \(Log.kind(of: error), privacy: .public)")
-            self.error = Self.sendFailedMessage
+            showSendError(for: messageId)
             return
         }
         insert(ChatBubble(id: messageId, text: text, isMine: true, sentAt: content.sentAt, status: .sending))
@@ -134,7 +136,17 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
 
     private func show(_ status: MessageStatus, for messageId: String) {
         if let index = bubbles.firstIndex(where: { $0.id == messageId }) { bubbles[index].status = status }
-        if status == .failed { error = Self.sendFailedMessage }
+        switch status {
+        case .failed: showSendError(for: messageId)
+        // Accepted after it was shown as failed.
+        case .sent where error == Self.sendFailedMessage && failedMessageId == messageId: error = nil
+        case .sent, .sending: break
+        }
+    }
+
+    private func showSendError(for messageId: String) {
+        error = Self.sendFailedMessage
+        failedMessageId = messageId
     }
 
     /// Decrypts an inbound envelope, persists it, and inserts a non-mine bubble at its sentAt-sorted

@@ -1,8 +1,9 @@
 import Foundation
 import OSLog
 
-/// One contact's connection: connects, reads, and encrypts and sends messages. It outlives the chat screen: when the
-/// user leaves, the messages already handed to ``send(_:messageId:)`` finish first, and then it closes.
+/// One contact's connection: connects, reads, and encrypts and sends messages. A message is sent once the server's
+/// receipt says that it was accepted. The connection outlives the chat screen: when the user leaves, the messages
+/// already handed to ``send(_:messageId:)`` get their result first, and then it closes.
 ///
 /// It connects once. After it has ended, the next opening of the chat gets a new one from ``ChatConnections``.
 @MainActor
@@ -46,6 +47,7 @@ final class ChatConnection {
     /// Holds messages back until the connection is open.
     private let queue = SendQueue()
     private let session: SessionSetup
+    private let receipts: ReceiptTracker
 
     private var phase = Phase.idle
     private var visit: Visit?
@@ -60,11 +62,17 @@ final class ChatConnection {
 
     /// The ids of the messages handed over that have no result yet, oldest first.
     private var unfinished: [String] = []
-    /// The background time held after leaving, waiting for the last of them.
-    private var allSent: CheckedContinuation<Void, Never>?
+    /// The ``send(_:messageId:)`` calls waiting for their message's result.
+    private var resultWaiters: [String: CheckedContinuation<Void, Never>] = [:]
+    /// The background time held, waiting for the last of the unfinished messages.
+    private var allFinished: CheckedContinuation<Void, Never>?
     private var holdsBackgroundTime = false
 
-    init(recipient: ResolvedRecipient, services: Services, transport: any MessageTransport) {
+    /// - Parameter receiptTimeout: how long the server may take to answer a message once it is written.
+    init(
+        recipient: ResolvedRecipient, services: Services, transport: any MessageTransport,
+        receiptTimeout: Duration = .seconds(10), clock: any Clock<Duration>
+    ) {
         self.recipient = recipient
         self.services = services
         self.transport = transport
@@ -72,6 +80,8 @@ final class ChatConnection {
         session = SessionSetup(
             recipient: recipient, bundleClient: services.bundleClient, establisher: services.establisher,
             tokens: services.tokens)
+        receipts = ReceiptTracker(timeout: receiptTimeout, clock: clock)
+        receipts.onTimeout = { [weak self] in self?.receiptTimedOut($0) }
     }
 
     // MARK: - Opening and leaving the chat
@@ -102,11 +112,7 @@ final class ChatConnection {
         self.visit = nil
         isLeft = true
         visit.end.resume(throwing: CancellationError())
-        if unfinished.isEmpty {
-            end(with: .failure(CancellationError()))
-        } else {
-            holdBackgroundTime()
-        }
+        if unfinished.isEmpty { end(with: .failure(CancellationError())) }
     }
 
     /// Ignores a visit that is already over: a newer one may be using the connection.
@@ -114,17 +120,18 @@ final class ChatConnection {
         if visit?.number == number { leave() }
     }
 
-    /// Asks iOS for time until the last message has its result and the connection is closed.
+    /// Asks iOS for time until the last message has its result and, if the chat was left, the connection is closed.
+    /// Asked for with the first message, not on leaving: the user can also leave the app with the chat still open.
     private func holdBackgroundTime() {
         guard !holdsBackgroundTime else { return }
         holdsBackgroundTime = true
         // Throws nothing: the work does not.
-        Task { [background = services.background] in try await background.run { await self.waitUntilAllSent() } }
+        Task { [background = services.background] in try await background.run { await self.waitUntilAllFinished() } }
     }
 
-    private func waitUntilAllSent() async {
+    private func waitUntilAllFinished() async {
         while !unfinished.isEmpty {
-            await withCheckedContinuation { allSent = $0 }
+            await withCheckedContinuation { allFinished = $0 }
         }
         holdsBackgroundTime = false
         await disconnecting?.value
@@ -182,9 +189,39 @@ final class ChatConnection {
                 return
             }
             await onMessage(envelope)
-        case .receipt:
-            break  // Not acted on yet: a message counts as sent once it is written.
+        case let .receipt(receipt):
+            handle(receipt)
         }
+    }
+
+    /// Only "accepted" can still change a message that has its result: the server has it, so it did not fail.
+    private func handle(_ receipt: MessageReceipt) {
+        let messageId = receipt.messageId
+        guard !hasEnded, receipts.expects(messageId) else {
+            Self.log.notice("Ignored a receipt messageId=\(messageId, privacy: .public)")
+            return
+        }
+        switch receipt.outcome {
+        case .accepted:
+            receipts.accepted(messageId)
+            if unfinished.contains(messageId) {
+                settle(messageId, as: .sent)
+            } else {
+                report(.sent, for: messageId)
+            }
+        case .rejected, .recipientKeysChanged:
+            Self.log.error(
+                """
+                Message refused messageId=\(messageId, privacy: .public) \
+                outcome=\(receipt.outcome.rawValue, privacy: .public)
+                """)
+            settle(messageId, as: .failed)
+        }
+    }
+
+    private func receiptTimedOut(_ messageId: String) {
+        Self.log.error("No receipt in time messageId=\(messageId, privacy: .public)")
+        settle(messageId, as: .failed)
     }
 
     /// Ends the connection, once: later calls, such as the reader's after leaving, change nothing.
@@ -208,33 +245,48 @@ final class ChatConnection {
     // MARK: - Sending
 
     /// Lazily ensures a PQXDH session, then encrypts and sends `content`. While connecting, all of that waits for the
-    /// connection. The message's result is stored and reported to ``onStatus``, at the latest when the connection ends.
+    /// connection; once written, no message waits for another's receipt. Returns when the message has its result,
+    /// which is stored and reported to ``onStatus``, at the latest when the connection ends.
     func send(_ content: MessageContent, messageId: String) async {
         unfinished.append(messageId)
+        holdBackgroundTime()
         do {
             try await queue.run {
                 try await session.ensure()
                 // It may have failed with its connection meanwhile; encrypting it would only use up a key.
                 guard unfinished.contains(messageId) else { throw WebSocketTransportError.notConnected }
-                try await transport.send(try encrypt(content, messageId: messageId))
+                try await write(try encrypt(content, messageId: messageId))
             }
-            settle(messageId, as: .sent)
         } catch {
             Self.log.error(
                 "Send failed messageId=\(messageId, privacy: .public) \(Log.kind(of: error), privacy: .public)")
             settle(messageId, as: .failed)
         }
+        guard unfinished.contains(messageId) else { return }
+        await withCheckedContinuation { resultWaiters[messageId] = $0 }
     }
 
-    /// Gives a message its result, once: one that failed with its connection stays failed.
+    /// Writes the message and starts the wait for its receipt, unless that came first.
+    private func write(_ envelope: MessageEnvelope) async throws {
+        receipts.willWrite(envelope.messageId)
+        try await transport.send(envelope)
+        guard unfinished.contains(envelope.messageId) else { return }
+        // Nobody is left to read the receipt.
+        guard !hasEnded else { throw WebSocketTransportError.notConnected }
+        receipts.didWrite(envelope.messageId)
+    }
+
+    /// Gives an unfinished message its result, once.
     private func settle(_ messageId: String, as status: MessageStatus) {
         guard let index = unfinished.firstIndex(of: messageId) else { return }
         unfinished.remove(at: index)
+        receipts.stopWaiting(for: messageId)
         report(status, for: messageId)
+        resultWaiters.removeValue(forKey: messageId)?.resume()
         guard unfinished.isEmpty else { return }
         if isLeft { end(with: .failure(CancellationError())) }
-        allSent?.resume()
-        allSent = nil
+        allFinished?.resume()
+        allFinished = nil
     }
 
     private func encrypt(_ content: MessageContent, messageId: String) throws -> MessageEnvelope {

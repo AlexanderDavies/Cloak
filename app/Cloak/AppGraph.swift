@@ -107,6 +107,7 @@ final class AppGraph {
                     bundleClient: HTTPPreKeyBundleClient(baseURL: baseURL, runner: URLSessionHTTPGetRunner()),
                     establisher: SessionEstablisher(store: keys, localAddress: address),
                     crypto: crypto, tokens: session, background: background),
+                clock: ContinuousClock(),  // goes on while the app is suspended
                 makeTransport: { [websocketURL] in WebSocketMessageTransport(url: websocketURL) }),
             crypto: crypto,
             backlogSync: BacklogSync(

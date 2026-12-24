@@ -93,7 +93,10 @@ conversation list:
    Each message's plaintext is `{ sentAt, text }`, encrypted as the Signal payload — the send
    timestamp never travels as cleartext metadata. The thread sorts and inserts by that
    sender-authoritative `sentAt`, so a late-arriving message lands at its correct position rather
-   than being appended. A sent message moves `sending → sent` (or `→ failed` on a transport error).
+   than being appended. A message moves `sending → sent` once the server's receipt says it was accepted. It becomes
+   `failed` when it can't be written, is refused, or has no receipt within 10 seconds or before the connection ends;
+   a late "accepted" on the same connection still turns it to `sent`. Leaving the chat or the app doesn't stop the wait:
+   background time is held until every message has its result.
    Messages are grouped under centred day separators ("Today", "Yesterday", weekday, then date). Each
    bubble shows its time inside, on its own line beneath the text, right-aligned; the Sending/Sent mark + label joins it
    only on the latest outgoing message, and a Failed mark + label on every failed message.

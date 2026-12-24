@@ -20,7 +20,7 @@ import GRDB
 
     private func makeViewModel(
         repository: MessageRepository,
-        transport: FakeMessageTransport = FakeMessageTransport(),
+        transport: ScriptedTransport = ScriptedTransport(),
         establisher: SessionEstablishing = FakePersistenceSessionEstablisher(),
         bundleClient: PreKeyBundleClient = FakePersistenceBundleClient()
     ) -> ChatThreadViewModel {
@@ -69,7 +69,9 @@ import GRDB
 
     @Test func sendPersistsThenMarksSent() async throws {
         let repository = try makeRepository()
-        let viewModel = makeViewModel(repository: repository)
+        let transport = ScriptedTransport()
+        let viewModel = makeViewModel(repository: repository, transport: transport)
+        let visit = await viewModel.open(over: transport)
 
         await viewModel.send("hi")
 
@@ -78,17 +80,20 @@ import GRDB
         #expect(viewModel.error == nil)
         let thread = try repository.loadThread(conversationId: convoId)
         #expect(thread.contains { $0.body == "hi" && $0.isMine && $0.status == .sent })
+        visit.cancel()
     }
 
     /// The server returns ids in lower case, so that is the one form a new message is given.
     @Test func newMessage_hasALowercaseId() async throws {
         let repository = try makeRepository()
-        let transport = FakeMessageTransport()
+        let transport = ScriptedTransport()
         let viewModel = makeViewModel(repository: repository, transport: transport)
+        let visit = await viewModel.open(over: transport)
 
         await viewModel.send("hi")
+        visit.cancel()
 
-        let sentId = try #require(transport.sentEnvelopes.first?.messageId)
+        let sentId = try #require(transport.sent.first?.messageId)
         #expect(UUID(uuidString: sentId) != nil)
         #expect(sentId == sentId.lowercased())
         #expect(try repository.loadThread(conversationId: convoId).map(\.messageId) == [sentId])
@@ -98,12 +103,13 @@ import GRDB
     /// the persist(sending) → send → mark step must not lose the attempt on failure.
     @Test("spec:message-history/failed-send-is-marked-failed")
     func sendMarksFailedInBothUiAndRepositoryWhenTransportFails() async throws {
-        enum TransportError: Error { case down }
         let repository = try makeRepository()
-        let transport = FakeMessageTransport(sendError: TransportError.down)
+        let transport = ScriptedTransport(failsSends: true)
         let viewModel = makeViewModel(repository: repository, transport: transport)
+        let visit = await viewModel.open(over: transport)
 
         await viewModel.send("hi")
+        visit.cancel()
 
         #expect(viewModel.bubbles.last?.status == .failed)
         #expect(viewModel.error != nil)
@@ -114,13 +120,13 @@ import GRDB
 
     /// A message that cannot be stored is not sent either, and the user is told.
     @Test func sendThatCannotBeSaved_isNotSent_andShowsTheError() async throws {
-        let transport = FakeMessageTransport()
+        let transport = ScriptedTransport()
         let viewModel = makeViewModel(
             repository: FlakySaveRepository(wrapping: try makeRepository(), failures: 1), transport: transport)
 
         await viewModel.send("hi")
 
-        #expect(transport.sentEnvelopes.isEmpty)
+        #expect(transport.sent.isEmpty)
         #expect(viewModel.error == "Your message couldn't be sent.")
     }
 
@@ -238,31 +244,6 @@ import GRDB
 }
 
 // MARK: - Persistence-test fakes
-
-/// Deterministic fake transport: captures sent envelopes and can be told to fail `send` once
-/// (mirrors the intent of `ChatThreadViewModelTests`'s own `FakeMessageTransport`, kept separate
-/// here to avoid coupling this file's line count to that suite's).
-private final class FakeMessageTransport: MessageTransport, @unchecked Sendable {
-    private(set) var sentEnvelopes: [MessageEnvelope] = []
-    private let sendError: Error?
-
-    init(sendError: Error? = nil) {
-        self.sendError = sendError
-    }
-
-    func connect(accessToken: String) async throws {}
-
-    func send(_ envelope: MessageEnvelope) async throws {
-        if let sendError { throw sendError }
-        sentEnvelopes.append(envelope)
-    }
-
-    func inbound() async -> AsyncThrowingStream<InboundFrame, Error> {
-        AsyncThrowingStream { $0.finish() }
-    }
-
-    func disconnect() async {}
-}
 
 /// Identity-passthrough crypto: `encrypt` returns the plaintext unchanged as "ciphertext" and
 /// `decrypt` returns the ciphertext unchanged as "plaintext". Sufficient for exercising the

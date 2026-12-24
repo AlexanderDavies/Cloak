@@ -8,7 +8,7 @@ import LibSignalClient
 /// and decrypt-on-receive.
 ///
 /// Wire setup: real `SessionEstablisher` + `MessageCrypto` over two temp SQLCipher `SignalKeyStore`s
-/// (Alice + Bob), a `MockPreKeyBundleClient` returning Bob's bundle, and a `FakeMessageTransport`.
+/// (Alice + Bob), a `MockPreKeyBundleClient` returning Bob's bundle, and a fake transport.
 @Suite @MainActor struct ChatThreadViewModelTests {
 
     // MARK: - Participant setup
@@ -73,17 +73,16 @@ import LibSignalClient
     private func makeViewModel(
         alice: ParticipantSetup,
         bob: ParticipantSetup,
-        transport: FakeMessageTransport,
+        transport: any MessageTransport = FakeMessageTransport(),
         bundleClient: MockPreKeyBundleClient
     ) throws -> ChatThreadViewModel {
-        let establisher = SessionEstablisher(store: alice.store, localAddress: alice.address)
-        return ChatThreadViewModel(
+        ChatThreadViewModel(
             recipient: ResolvedRecipient(sub: "bob", deviceId: 1),
             myDeviceId: 1,
             repository: try Self.makeRepository(),
             mySub: "alice",
             bundleClient: bundleClient,
-            establisher: establisher,
+            establisher: SessionEstablisher(store: alice.store, localAddress: alice.address),
             crypto: alice.crypto,
             transport: transport,
             tokens: FakeAccessTokens())
@@ -103,9 +102,10 @@ import LibSignalClient
     @Test func sendFirstMessage_preKeyEnvelope_mineBubbleAppended() async throws {
         let alice = try makeParticipant(sub: "alice")
         let bob = try makeParticipant(sub: "bob")
-        let transport = FakeMessageTransport()
+        let transport = ScriptedTransport()
         let bundleClient = MockPreKeyBundleClient(bundle: bob.bundle)
         let viewModel = try makeViewModel(alice: alice, bob: bob, transport: transport, bundleClient: bundleClient)
+        let visit = await viewModel.open(over: transport)
 
         await viewModel.send("hi")
 
@@ -118,7 +118,7 @@ import LibSignalClient
         #expect(bubble.isMine)
         #expect(!bubble.id.isEmpty)
 
-        let env = try #require(transport.sentEnvelopes.first)
+        let env = try #require(transport.sent.first)
         #expect(env.messageType == .preKey, "First message to a new peer must be a preKey message")
         #expect(env.toSub == "bob")
         #expect(env.toDeviceId == 1)
@@ -128,15 +128,17 @@ import LibSignalClient
         #expect(
             env.conversationId == ConversationKey.of(["alice", "bob"]),
             "The server drops any frame whose conversationId mismatches the canonical sorted-subs hash")
+        visit.cancel()
     }
 
     /// A second send() does NOT re-fetch the bundle (session already established).
     @Test func secondSend_doesNotReFetchBundle_bubbleAppended() async throws {
         let alice = try makeParticipant(sub: "alice")
         let bob = try makeParticipant(sub: "bob")
-        let transport = FakeMessageTransport()
+        let transport = ScriptedTransport()
         let bundleClient = MockPreKeyBundleClient(bundle: bob.bundle)
         let viewModel = try makeViewModel(alice: alice, bob: bob, transport: transport, bundleClient: bundleClient)
+        let visit = await viewModel.open(over: transport)
 
         await viewModel.send("hi")
         await viewModel.send("again")
@@ -147,7 +149,8 @@ import LibSignalClient
         #expect(viewModel.bubbles[1].text == "again")
         #expect(viewModel.bubbles[1].isMine)
         #expect(viewModel.error == nil)
-        #expect(transport.sentEnvelopes.count == 2)
+        #expect(transport.sent.count == 2)
+        visit.cancel()
     }
 
     /// Two concurrent first-sends must establish the session only once (one bundle fetch), not race
@@ -156,9 +159,10 @@ import LibSignalClient
     func concurrentFirstSends_fetchBundleOnce() async throws {
         let alice = try makeParticipant(sub: "alice")
         let bob = try makeParticipant(sub: "bob")
-        let transport = FakeMessageTransport()
+        let transport = ScriptedTransport()
         let bundleClient = MockPreKeyBundleClient(bundle: bob.bundle)
         let viewModel = try makeViewModel(alice: alice, bob: bob, transport: transport, bundleClient: bundleClient)
+        let visit = await viewModel.open(over: transport)
 
         async let first: Void = viewModel.send("hi")
         async let second: Void = viewModel.send("yo")
@@ -167,7 +171,8 @@ import LibSignalClient
         #expect(bundleClient.fetchCount == 1, "Concurrent first-sends must fetch the bundle exactly once")
         #expect(viewModel.bubbles.count == 2)
         #expect(viewModel.error == nil)
-        #expect(transport.sentEnvelopes.count == 2)
+        #expect(transport.sent.count == 2)
+        visit.cancel()
     }
 
     /// A new view model over a store that already holds a session (e.g. a re-entered thread) must
@@ -181,16 +186,18 @@ import LibSignalClient
         let establisher = SessionEstablisher(store: alice.store, localAddress: alice.address)
         try establisher.establishOutbound(with: bob.bundle, recipientSub: "bob")
 
-        let transport = FakeMessageTransport()
+        let transport = ScriptedTransport()
         let bundleClient = MockPreKeyBundleClient(bundle: bob.bundle)
         let viewModel = try makeViewModel(alice: alice, bob: bob, transport: transport, bundleClient: bundleClient)
+        let visit = await viewModel.open(over: transport)
 
         await viewModel.send("again")
 
         #expect(bundleClient.fetchCount == 0, "An existing store session must be reused, not re-fetched")
         #expect(viewModel.bubbles.count == 1)
         #expect(viewModel.error == nil)
-        #expect(transport.sentEnvelopes.count == 1)
+        #expect(transport.sent.count == 1)
+        visit.cancel()
     }
 
     // MARK: - receive() tests
@@ -200,9 +207,8 @@ import LibSignalClient
     @Test func inboundPreKeyFrame_decryptedAndBubbleAppended() async throws {
         let alice = try makeParticipant(sub: "alice")
         let bob = try makeParticipant(sub: "bob")
-        let transport = FakeMessageTransport()
         let bundleClient = MockPreKeyBundleClient(bundle: bob.bundle)
-        let viewModel = try makeViewModel(alice: alice, bob: bob, transport: transport, bundleClient: bundleClient)
+        let viewModel = try makeViewModel(alice: alice, bob: bob, bundleClient: bundleClient)
 
         // Bob runs X3DH against Alice's bundle to get an outbound session, then encrypts a
         // serialized MessageContent (the wire plaintext, not raw text — sentAt travels inside it).
@@ -236,9 +242,8 @@ import LibSignalClient
     func decryptFailure_setsError_doesNotCrash() async throws {
         let alice = try makeParticipant(sub: "alice")
         let bob = try makeParticipant(sub: "bob")
-        let transport = FakeMessageTransport()
         let bundleClient = MockPreKeyBundleClient(bundle: bob.bundle)
-        let viewModel = try makeViewModel(alice: alice, bob: bob, transport: transport, bundleClient: bundleClient)
+        let viewModel = try makeViewModel(alice: alice, bob: bob, bundleClient: bundleClient)
 
         // Valid base64, but the decoded bytes are not a valid Signal message — decrypt throws.
         let garbled = Data("notavalidciphertextXXXXXXXXXXXXXXXXX".utf8).base64EncodedString()
@@ -262,9 +267,8 @@ import LibSignalClient
     @Test func inboundFrameFromOtherSender_isIgnored() async throws {
         let alice = try makeParticipant(sub: "alice")
         let bob = try makeParticipant(sub: "bob")
-        let transport = FakeMessageTransport()
         let bundleClient = MockPreKeyBundleClient(bundle: bob.bundle)
-        let viewModel = try makeViewModel(alice: alice, bob: bob, transport: transport, bundleClient: bundleClient)
+        let viewModel = try makeViewModel(alice: alice, bob: bob, bundleClient: bundleClient)
 
         // A well-formed-looking frame from "charlie" (not the thread's peer "bob").
         let foreignEnv = MessageEnvelope(
@@ -347,10 +351,9 @@ import LibSignalClient
 
 /// Deterministic fake: pre-queues inbound frames in the stream at construction time (no continuation
 /// capture needed). All yields and the finish signal are enqueued synchronously in the stream's
-/// initializer closure, so iterating the stream is fully deterministic. Captures sent envelopes for
-/// inspection. Avoids the C7-class deadlock.
+/// initializer closure, so iterating the stream is fully deterministic. Avoids the
+/// C7-class deadlock.
 private final class FakeMessageTransport: MessageTransport, @unchecked Sendable {
-    private(set) var sentEnvelopes: [MessageEnvelope] = []
     private let inboundFrames: [MessageEnvelope]
     private let inboundError: Error?
 
@@ -361,9 +364,7 @@ private final class FakeMessageTransport: MessageTransport, @unchecked Sendable 
 
     func connect(accessToken: String) async throws {}
 
-    func send(_ envelope: MessageEnvelope) async throws {
-        sentEnvelopes.append(envelope)
-    }
+    func send(_ envelope: MessageEnvelope) async throws {}
 
     func inbound() async -> AsyncThrowingStream<InboundFrame, Error> {
         let frames = inboundFrames

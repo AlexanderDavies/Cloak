@@ -3,17 +3,24 @@
 @MainActor
 final class ChatConnections {
     private let services: ChatConnection.Services
+    private let clock: any Clock<Duration>
     private let makeTransport: () -> any MessageTransport
     private var current: [ResolvedRecipient: ChatConnection] = [:]
 
-    init(services: ChatConnection.Services, makeTransport: @escaping () -> any MessageTransport) {
+    /// - Parameter clock: times the wait for the server's receipts.
+    init(
+        services: ChatConnection.Services, clock: any Clock<Duration>,
+        makeTransport: @escaping () -> any MessageTransport
+    ) {
         self.services = services
+        self.clock = clock
         self.makeTransport = makeTransport
     }
 
     func connection(for recipient: ResolvedRecipient) -> ChatConnection {
         if let connection = current[recipient] { return connection }
-        let connection = ChatConnection(recipient: recipient, services: services, transport: makeTransport())
+        let connection = ChatConnection(
+            recipient: recipient, services: services, transport: makeTransport(), clock: clock)
         connection.onEnd = { [weak self] in self?.current[recipient] = nil }
         current[recipient] = connection
         return connection

@@ -15,6 +15,7 @@ extension ChatThreadViewModel {
                 services: ChatConnection.Services(
                     mySub: mySub, myDeviceId: myDeviceId, repository: repository, bundleClient: bundleClient,
                     establisher: establisher, crypto: crypto, tokens: tokens, background: FakeBackgroundTime()),
+                clock: ManualClock(),
                 makeTransport: { transport }))
     }
 }
@@ -28,6 +29,8 @@ final class ConnectionScenario {
     let bundles: HeldBundleClient
     let sessions: CountingSessions
     let background = WatchedBackgroundTime()
+    /// Times the wait for receipts.
+    let clock = ManualClock()
     let connections: ChatConnections
 
     /// - Parameters:
@@ -44,6 +47,7 @@ final class ConnectionScenario {
                 mySub: "alice", myDeviceId: 1, repository: repository, bundleClient: bundles,
                 establisher: sessions, crypto: crypto, tokens: FakeAccessTokens(),
                 background: background),
+            clock: clock,
             makeTransport: { queue.next() })
     }
 
@@ -65,6 +69,15 @@ final class ConnectionScenario {
 
     func storedStatuses() throws -> [MessageStatus] {
         try repository.loadThread(conversationId: ConversationKey.of(["alice", "bob"])).map(\.status)
+    }
+}
+
+extension ChatThreadViewModel {
+    /// Opens the chat and returns once its connection, over `transport`, is open. Cancel the result to leave.
+    func open(over transport: ScriptedTransport) async -> Task<Void, Never> {
+        let visit = Task { await start() }
+        await transport.opened.wait(for: 1)
+        return visit
     }
 }
 
