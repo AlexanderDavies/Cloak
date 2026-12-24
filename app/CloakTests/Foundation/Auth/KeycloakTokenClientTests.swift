@@ -88,7 +88,7 @@ import Foundation
     }
 
     @Test(arguments: [URLError.Code.timedOut, .cannotConnectToHost])
-    func busyOrDown_isUnavailable(code: URLError.Code) async throws {
+    func timedOutOrUnreachable_isUnavailable(code: URLError.Code) async throws {
         let client = try client(FakeFormRunner(failure: URLError(code)))
 
         await #expect(throws: RenewalError.unavailable) { try await client.renew(tokens) }
@@ -135,6 +135,12 @@ import Foundation
         let client = try client(FakeFormRunner(status: 503, body: ""))
 
         await #expect(throws: RenewalError.unavailable) { try await client.revoke(tokens) }
+    }
+
+    @Test func revoke_withNoNetwork_isOffline() async throws {
+        let client = try client(FakeFormRunner(failure: URLError(.notConnectedToInternet)))
+
+        await #expect(throws: RenewalError.offline) { try await client.revoke(tokens) }
     }
 
     @Test func subject_isTheAccessTokensSub() {

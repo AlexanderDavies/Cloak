@@ -42,12 +42,19 @@ import Testing
         #expect(try store.load() == nil)
     }
 
-    @Test func undecodableItem_throws() throws {
+    @Test func undecodableItem_throws_andIsKept() throws {
+        let undecodable = Data("not a sign-in".utf8)
         var item = itemQuery
-        item[kSecValueData as String] = Data("not a sign-in".utf8)
+        item[kSecValueData as String] = undecodable
         try #require(SecItemAdd(item as CFDictionary, nil) == errSecSuccess)
 
         #expect(throws: DecodingError.self) { try store.load() }
+
+        var query = itemQuery
+        query[kSecReturnData as String] = true
+        var result: CFTypeRef?
+        #expect(SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess)
+        #expect(result as? Data == undecodable)
     }
 
     @Test func savedItem_isThisDeviceOnly_afterFirstUnlock() throws {

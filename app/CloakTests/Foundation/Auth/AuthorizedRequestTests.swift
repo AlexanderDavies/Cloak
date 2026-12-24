@@ -64,12 +64,16 @@ private actor ScriptedRequest {
     @Test(arguments: [
         HTTPStatusError(status: 403), HTTPStatusError(status: 503), URLError(.notConnectedToInternet),
         UserLookupError.notFound
-    ] as [any Error])
-    func otherFailures_areNotRetried(failure: any Error) async throws {
+    ] as [any Error & Equatable])
+    func otherFailures_areNotRetried(failure: any Error & Equatable) async throws {
+        try await expectNotRetried(failure)
+    }
+
+    private func expectNotRetried(_ failure: some Error & Equatable) async throws {
         let tokens = FakeAccessTokens()
         let request = ScriptedRequest(failures: [failure])
 
-        await #expect(throws: (any Error).self) { try await tokens.authorized { try await request.run($0) } }
+        await #expect(throws: failure) { try await tokens.authorized { try await request.run($0) } }
 
         #expect(await request.tokens == ["access-old"])
         #expect(await tokens.refused.isEmpty)
