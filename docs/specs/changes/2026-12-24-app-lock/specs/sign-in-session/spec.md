@@ -82,7 +82,7 @@ The app SHALL end the sign-in only when Keycloak rejects its renewal. It SHALL t
 - **THEN** the request fails, the user stays signed in and the next request tries again
 
 ### Requirement: One account per device
-The first account to sign in SHALL own the device's data. The app SHALL refuse a sign-in by any other account, revoke it, show none of the owner's data, and explain what to do.
+The first account to sign in SHALL own the device's data. The app SHALL refuse a sign-in by any other account, end that one sign-in in Keycloak, show none of the owner's data, and explain what to do.
 
 #### Scenario: First sign-in owns the device
 - **WHEN** an account signs in on a device with no owner

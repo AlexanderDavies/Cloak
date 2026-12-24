@@ -52,7 +52,7 @@ signed in.
 | Second 401 with a renewed token | Fail that request; stay signed in | Sign out (keel-ios:auth-and-security §9.2) | Until H2 the server answers 401 when it cannot reach Keycloak; signing out would turn an outage into a sign-out |
 | Lost renewal reply | Accept it: the next renewal is rejected and the user signs in again, with data kept | `refreshTokenMaxReuse` 1 | Keel's realm rule is single use, so a stolen token ends the session. Tested: replaying a used token closes the whole session |
 | Whose device it is | The owner's `sub` is stored in the encrypted database. The first sign-in after this update becomes the owner | Work it out from stored conversations | Cloak is unreleased; existing installs are development devices |
-| Another account signs in | Refuse, revoke that new sign-in, and explain | Wipe and switch | The wipe is H5's |
+| Another account signs in | Refuse, end that one new sign-in (Keycloak's logout endpoint), and explain | Wipe and switch | The wipe is H5's |
 | Keycloak's browser session | Every sign-in uses a private browser session (`prefersEphemeralSession`, in the pinned AppAuth 1.7.6), so it always asks for credentials | Shared session; `prompt=login` after a refusal | A shared session can sign in with no password: someone holding the phone could tap Sign in and get past the lock. It would also pick the refused account again |
 | Sign-in ends with a chat open | The sign-in screen covers the conversations; they stay in memory, so the same account returns to the same chat and draft | Rebuild the screens; save drafts to disk | Never lose what the user was writing; no new stored data |
 | Reinstalled app | A saved sign-in with no matching owner in the database is discarded | Trust it | Keychain items outlive an uninstalled app |
@@ -68,7 +68,7 @@ Exact text:
 | Lookup refused after renewal | "Cloak couldn't confirm your sign-in. Try again in a moment." |
 
 ## Component map
-- **app** — `Foundation/Auth` (session component, Keychain storage, renewal and revocation through AppAuth), an app lock
+- **app** — `Foundation/Auth` (session component, Keychain storage, renewal and ending a sign-in through `KeycloakTokenClient`), an app lock
   unit and lock screen, `Feature/Conversation/RootView.swift` (which screen to show), the four HTTP clients' callers and
   the chat connection (renew after a 401), `Info.plist` / `project.yml` (Face ID reason).
 - **iam** — `offlineSessionIdleTimeout` stated in the realm; README client table.
@@ -110,7 +110,7 @@ Exact text:
 | Keycloak rejects the renewal | Sign-in ended: sign-in screen, data kept |
 | 401 with a freshly renewed token | That request fails; stay signed in |
 | Renewal reply lost | The next renewal is rejected, so the sign-in ends; data kept |
-| Revoking a refused account's sign-in fails | Logged; the tokens are dropped anyway |
+| Ending a refused account's sign-in fails | Logged; the tokens are dropped anyway |
 
 ## Privacy & security gate
 
