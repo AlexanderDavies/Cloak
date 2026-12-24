@@ -134,6 +134,7 @@ private struct SignedInScreens {
                 mySub: "alice", myDeviceId: 1, repository: repository, bundleClient: UnreachableBundleClient(),
                 establisher: FixedSessions(exists: true), crypto: ReadableCrypto(), tokens: app.session,
                 background: FakeBackgroundTime()),
+            clock: ManualClock(),
             makeTransport: { [transport] in transport })
     }
 

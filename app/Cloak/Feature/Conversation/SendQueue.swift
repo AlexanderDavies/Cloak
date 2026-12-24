@@ -14,9 +14,11 @@ final class SendQueue {
         if !isSendingWaiting { sendNextWaiting() }
     }
 
-    /// Fails every message held back. Later ones are not held.
+    /// Fails every message held back, as its connection has ended. Later ones are not held, not even behind one that
+    /// is still going out.
     func fail(with error: any Error) {
         isHeld = false
+        isSendingWaiting = false
         let failed = waiting
         waiting = []
         for message in failed { message.resume(throwing: error) }

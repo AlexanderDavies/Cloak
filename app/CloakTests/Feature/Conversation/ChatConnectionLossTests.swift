@@ -95,4 +95,62 @@ extension ChatConnectionTests {
         chat.bundles.release()
         await send.value
     }
+
+    /// Nobody reads the receipt any more, so it fails at once even if the transport takes it.
+    @Test func messageWrittenAfterTheConnectionIsLost_failsAtOnce() async throws {
+        let transport = ScriptedTransport()
+        let chat = try ConnectionScenario([transport])
+        let connection = chat.connection()
+        let visit = Task { try await connection.run() }
+        await transport.opened.wait(for: 1)
+        transport.drop()
+        await #expect(throws: URLError.self) { try await visit.value }
+
+        await (try chat.send("m1", over: connection)).value
+
+        #expect(try chat.storedStatuses() == [.failed])
+        #expect(chat.clock.sleeps.isEmpty)
+    }
+
+    /// The abandoned message still has its turn: it is waiting for keys that may take long to come, or never do.
+    @Test func sendAfterTheConnectionIsLost_doesNotWaitForAnAbandonedMessage() async throws {
+        let transport = ScriptedTransport(holdsFirst: true)
+        let chat = try ConnectionScenario([transport], hasSession: false)
+        let connection = chat.connection()
+        let visit = Task { try await connection.run() }
+        await transport.attempts.wait(for: 1)
+        let abandoned = try chat.send("m1", over: connection)
+        await settle()
+        transport.release()
+        await chat.bundles.fetches.wait(for: 1)
+        transport.drop()
+        await #expect(throws: URLError.self) { try await visit.value }
+
+        await (try chat.send("m2", over: connection)).value
+
+        #expect(try chat.storedStatuses() == [.failed, .failed])
+        #expect(chat.bundles.fetches.count == 1)
+        chat.bundles.release()
+        await abandoned.value
+    }
+
+    @Test func messagesSentWhileConnecting_areWrittenOneAtATime() async throws {
+        let transport = ScriptedTransport(holdsFirst: true, holdsFirstSend: true)
+        let chat = try ConnectionScenario([transport])
+        let connection = chat.connection()
+        let visit = Task { try await connection.run() }
+        await transport.attempts.wait(for: 1)
+        let sends = [try chat.send("m1", over: connection), try chat.send("m2", over: connection)]
+        await settle()
+        transport.release()
+        await transport.writes.wait(for: 1)
+        await settle()
+        #expect(transport.writes.count == 1)
+
+        transport.release()
+        for send in sends { await send.value }
+
+        #expect(transport.sent.map(\.messageId) == ["m1", "m2"])
+        visit.cancel()
+    }
 }

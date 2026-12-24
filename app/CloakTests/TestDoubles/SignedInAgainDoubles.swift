@@ -66,7 +66,8 @@ final class GatedSync: BacklogSyncing {
     }
 }
 
-/// A connection that accepts any token except `refused`, answered with 401, and stays open until ``drop()``.
+/// A connection that accepts any token except `refused`, answered with 401, and stays open until ``drop()``. It
+/// answers each message as told, by default with "accepted".
 @MainActor
 final class ScriptedTransport: MessageTransport {
     /// Every attempt, whether accepted or not.
@@ -84,19 +85,27 @@ final class ScriptedTransport: MessageTransport {
     private var failures: Int
     private var holdsNext: Bool
     private var holdsNextSend: Bool
+    private let receipt: MessageReceipt.Outcome?
+    private let failsSends: Bool
     private var held: CheckedContinuation<Void, Never>?
     private var inboundContinuation: AsyncThrowingStream<InboundFrame, Error>.Continuation?
+    /// Frames that arrived before the chat subscribed.
+    private var early: [InboundFrame] = []
 
     /// - Parameters:
     ///   - failures: how many attempts fail for lack of a server.
     ///   - holdsFirst: the first attempt waits for ``release()``.
     ///   - holdsFirstSend: the first message waits for ``release()``.
+    ///   - receipt: the answer to each message once it is written; none when `nil`, for ``answer(_:_:)`` to give.
+    ///   - failsSends: no message can be written.
     init(refusing refused: Set<String> = [], failures: Int = 0, holdsFirst: Bool = false,
-         holdsFirstSend: Bool = false) {
+         holdsFirstSend: Bool = false, receipt: MessageReceipt.Outcome? = .accepted, failsSends: Bool = false) {
         self.refused = refused
         self.failures = failures
         holdsNext = holdsFirst
         holdsNextSend = holdsFirstSend
+        self.receipt = receipt
+        self.failsSends = failsSends
     }
 
     func connect(accessToken: String) async throws {
@@ -128,13 +137,17 @@ final class ScriptedTransport: MessageTransport {
         } else {
             writes.record()
         }
+        guard !failsSends else { throw URLError(.networkConnectionLost) }
         sent.append(envelope)
+        if let receipt { answer(envelope.messageId, receipt) }
     }
 
     /// The chat subscribes once its connection is open.
     func inbound() async -> AsyncThrowingStream<InboundFrame, Error> {
         let (stream, continuation) = AsyncThrowingStream<InboundFrame, Error>.makeStream()
         inboundContinuation = continuation
+        early.forEach { continuation.yield($0) }
+        early = []
         continuation.onTermination = { [readingEnded] _ in Task { @MainActor in readingEnded.record() } }
         opened.record()
         return AsyncThrowingStream(unfolding: { @MainActor [reads] in
@@ -146,7 +159,15 @@ final class ScriptedTransport: MessageTransport {
 
     func disconnect() async { disconnects.record() }
 
-    func deliver(_ envelope: MessageEnvelope) { inboundContinuation?.yield(.message(envelope)) }
+    func deliver(_ envelope: MessageEnvelope) { receive(.message(envelope)) }
+
+    func answer(_ messageId: String, _ outcome: MessageReceipt.Outcome) {
+        receive(.receipt(MessageReceipt(messageId: messageId, outcome: outcome)))
+    }
+
+    private func receive(_ frame: InboundFrame) {
+        if let inboundContinuation { inboundContinuation.yield(frame) } else { early.append(frame) }
+    }
 
     func release() {
         held?.resume()

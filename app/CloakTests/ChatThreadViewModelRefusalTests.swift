@@ -31,16 +31,18 @@ extension ChatThreadViewModelTests {
     }
 
     @Test func refusedKeyFetch_renewsAndSendsTheMessageOnce() async {
-        let transport = RefusingTransport()
+        let transport = ScriptedTransport()
         let bundles = RefusingBundleClient()
         let model = makeModel(transport: transport, bundleClient: bundles, hasSession: false)
+        let visit = await model.open(over: transport)
 
         await model.send("hi")
 
         #expect(await bundles.tokens == ["access-old", "access-new"])
-        #expect(await transport.sent.count == 1)
+        #expect(transport.sent.count == 1)
         #expect(model.bubbles.map(\.status) == [.sent])
         #expect(model.error == nil)
+        visit.cancel()
     }
 
     /// Only the connection and the key fetch are retried: a refused message is shown as failed, never sent again.
@@ -56,7 +58,8 @@ extension ChatThreadViewModelTests {
     }
 
     private func makeModel(
-        transport: RefusingTransport, bundleClient: PreKeyBundleClient = RefusingBundleClient(), hasSession: Bool = true
+        transport: any MessageTransport, bundleClient: PreKeyBundleClient = RefusingBundleClient(),
+        hasSession: Bool = true
     ) -> ChatThreadViewModel {
         ChatThreadViewModel(
             recipient: ResolvedRecipient(sub: "bob", deviceId: 1), myDeviceId: 1, repository: EmptyRepository(),

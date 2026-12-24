@@ -212,16 +212,20 @@ private struct GatedAccessTokens: AccessTokens {
 }
 
 /// Like the real transport: refuses `refusals` connections with 401, and throws from `send` until one is open. An
-/// open connection stays open and quiet.
+/// open connection stays open, and accepts every message.
 private actor SocketTransport: MessageTransport {
     private var refusals: Int
     private var isOpen = false
     private var sent: [MessageEnvelope] = []
-    private var inboundContinuation: AsyncThrowingStream<InboundFrame, Error>.Continuation?
+    private let frames: AsyncThrowingStream<InboundFrame, Error>
+    private let received: AsyncThrowingStream<InboundFrame, Error>.Continuation
     private(set) var connects = 0
     private(set) var sendCalls = 0
 
-    init(refusals: Int) { self.refusals = refusals }
+    init(refusals: Int) {
+        self.refusals = refusals
+        (frames, received) = AsyncThrowingStream.makeStream()
+    }
 
     func connect(accessToken: String) async throws {
         try Task.checkCancellation()
@@ -237,13 +241,10 @@ private actor SocketTransport: MessageTransport {
         sendCalls += 1
         guard isOpen else { throw WebSocketTransportError.notConnected }
         sent.append(envelope)
+        received.yield(.receipt(MessageReceipt(messageId: envelope.messageId, outcome: .accepted)))
     }
 
-    func inbound() async -> AsyncThrowingStream<InboundFrame, Error> {
-        let (stream, continuation) = AsyncThrowingStream<InboundFrame, Error>.makeStream()
-        inboundContinuation = continuation
-        return stream
-    }
+    func inbound() async -> AsyncThrowingStream<InboundFrame, Error> { frames }
 
     func disconnect() async {}
 
