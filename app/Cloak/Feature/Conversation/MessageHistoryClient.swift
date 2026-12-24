@@ -15,6 +15,26 @@ struct BacklogMessage: Codable, Equatable, Sendable {
 struct BacklogPage: Codable, Equatable, Sendable {
     let messages: [BacklogMessage]
     let hasMore: Bool
+    /// Some messages stored for this device were made for keys it has since replaced, and are never returned.
+    let hasMessagesForEarlierKeys: Bool
+
+    init(messages: [BacklogMessage], hasMore: Bool, hasMessagesForEarlierKeys: Bool = false) {
+        self.messages = messages
+        self.hasMore = hasMore
+        self.hasMessagesForEarlierKeys = hasMessagesForEarlierKeys
+    }
+}
+
+extension BacklogPage {
+    /// A server that predates the field leaves it out.
+    init(from decoder: any Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        let earlierKeys = try fields.decodeIfPresent(Bool.self, forKey: .hasMessagesForEarlierKeys)
+        self.init(
+            messages: try fields.decode([BacklogMessage].self, forKey: .messages),
+            hasMore: try fields.decode(Bool.self, forKey: .hasMore),
+            hasMessagesForEarlierKeys: earlierKeys ?? false)
+    }
 }
 
 protocol MessageHistoryClient: Sendable {

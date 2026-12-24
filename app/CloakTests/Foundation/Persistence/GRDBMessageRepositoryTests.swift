@@ -67,6 +67,41 @@ import Testing
         #expect(try repo.loadThread(conversationId: "c1").first?.status == .sent)
     }
 
+    @Test func saveSkipsAnIdAlreadyStoredInTheOtherCase() throws {
+        let repo = try makeRepo()
+        for (id, body) in [("ABC-1", "first"), ("abc-1", "again")] {
+            try repo.save(StoredMessage(messageId: id, conversationId: "c1", peerSub: "bob",
+                isMine: false, sentAt: Date(timeIntervalSince1970: 1), body: body, status: .sent))
+        }
+        #expect(try repo.loadThread(conversationId: "c1").map(\.body) == ["first"])
+    }
+
+    @Test func updateStatusFindsAnIdStoredInTheOtherCase() throws {
+        let repo = try makeRepo()
+        try repo.save(StoredMessage(messageId: "ABC-1", conversationId: "c1", peerSub: "bob",
+            isMine: true, sentAt: Date(timeIntervalSince1970: 1), body: "x", status: .sending))
+        try repo.updateStatus(messageId: "abc-1", status: .sent)
+        #expect(try repo.loadThread(conversationId: "c1").first?.status == .sent)
+    }
+
+    /// An existing install may already hold one message in both forms; it must still open.
+    @Test func opensAStoreHoldingAnIdInBothForms() throws {
+        let path = NSTemporaryDirectory() + UUID().uuidString + ".sqlite"
+        let database = try EncryptedDatabase.open(path: path, passphrase: "test-pass")
+        _ = try GRDBMessageRepository(database: database)
+        try database.write { conn in
+            try conn.execute(sql: "DROP INDEX IF EXISTS idx_message_id_nocase")
+            for id in ["ABC-1", "abc-1"] {
+                try conn.execute(sql: "INSERT INTO message VALUES (?, 'c1', 'bob', 0, 1, 'x', 'sent')",
+                                 arguments: [id])
+            }
+        }
+
+        let repo = try GRDBMessageRepository(database: database)
+
+        #expect(try repo.loadThread(conversationId: "c1").count == 2)
+    }
+
     @Test func latestPerConversationReturnsNewestEach() throws {
         let repo = try makeRepo()
         try repo.save(StoredMessage(messageId: "a1", conversationId: "cA", peerSub: "bob",

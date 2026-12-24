@@ -17,6 +17,7 @@ import Foundation
         let page = try await client.fetchHistory(cursor: nil, limit: 50, accessToken: "t")
 
         #expect(page.hasMore == false)
+        #expect(page.hasMessagesForEarlierKeys == false)
         #expect(page.messages.count == 1)
         let message = try #require(page.messages.first)
         #expect(message.messageId == "11111111-1111-1111-1111-111111111111")
@@ -27,6 +28,30 @@ import Foundation
         #expect(message.conversationId == "32eaa687f333efc245cc57c857f22ca5fb0e4757ea0a3c147ee2b6da131f77d0")
         #expect(message.ciphertext == "BASE64_OPAQUE")
         #expect(message.cursor.isEmpty == false)
+    }
+
+    @Test func historyWithoutTheEarlierKeysField_readsFalse() async throws {
+        let page = try await fetchPage("""
+        { "data": { "messages": [], "hasMore": false }, "errors": null, "traceId": null }
+        """)
+
+        #expect(page.hasMessagesForEarlierKeys == false)
+    }
+
+    @Test func historyReportingEarlierKeys_readsTrue() async throws {
+        let page = try await fetchPage("""
+        { "data": { "messages": [], "hasMore": false, "hasMessagesForEarlierKeys": true },
+          "errors": null, "traceId": null }
+        """)
+
+        #expect(page.hasMessagesForEarlierKeys)
+    }
+
+    private func fetchPage(_ body: String) async throws -> BacklogPage {
+        let client = HTTPMessageHistoryClient(
+            baseURL: try #require(URL(string: "https://api")),
+            runner: StubRunner(response: Data(body.utf8)))
+        return try await client.fetchHistory(cursor: nil, limit: 50, accessToken: "t")
     }
 
     // MARK: - HTTP request shape

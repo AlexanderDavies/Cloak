@@ -12,7 +12,8 @@
         "cursor": "MTcyMjIwMDAwMDAwMDAwMDoxMTExMTExMS0xMTExLTExMTEtMTExMS0xMTExMTExMTExMTE="
       }
     ],
-    "hasMore": false
+    "hasMore": false,
+    "hasMessagesForEarlierKeys": false
   },
   "errors": null,
   "traceId": null

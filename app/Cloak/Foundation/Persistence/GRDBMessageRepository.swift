@@ -6,8 +6,11 @@ import GRDB
 ///
 /// Double-Ratchet decryption is destructive: once a ciphertext is decrypted the ratchet advances and
 /// it can never be decrypted again, so this table (not the server's ciphertext queue) is the only
-/// source of truth for history. `save` upserts on `message_id` so the same message arriving twice —
+/// source of truth for history. `save` keeps the first copy of a `message_id` so the same message arriving twice —
 /// once live, once via backlog pull — never double-renders.
+///
+/// Ids are compared ignoring case: older builds sent them in capitals, which live delivery repeats, while the backlog
+/// returns them in lower case. Stored ids are not rewritten.
 struct GRDBMessageRepository: MessageRepository {
     private let database: DatabaseQueue
 
@@ -27,30 +30,31 @@ struct GRDBMessageRepository: MessageRepository {
                 """)
             try conn.execute(sql:
                 "CREATE INDEX IF NOT EXISTS idx_message_thread ON message(conversation_id, sent_at)")
+            // The primary key's index compares bytes, so it cannot serve a lookup ignoring case. Not unique: an
+            // existing store may hold one message in both forms.
+            try conn.execute(sql:
+                "CREATE INDEX IF NOT EXISTS idx_message_id_nocase ON message(message_id COLLATE NOCASE)")
         }
     }
 
     func save(_ message: StoredMessage) throws {
         try database.write { conn in
+            guard try !Self.isStored(message.messageId, in: conn) else { return }
             try conn.execute(sql: """
                 INSERT INTO message(message_id, conversation_id, peer_sub, is_mine, sent_at, body, status)
                 VALUES (?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(message_id) DO NOTHING
                 """, arguments: [message.messageId, message.conversationId, message.peerSub, message.isMine,
                                  message.sentAt.timeIntervalSince1970, message.body, message.status.rawValue])
         }
     }
 
     func contains(messageId: String) throws -> Bool {
-        try database.read { conn in
-            try Bool.fetchOne(conn, sql: "SELECT EXISTS(SELECT 1 FROM message WHERE message_id = ?)",
-                              arguments: [messageId]) ?? false
-        }
+        try database.read { conn in try Self.isStored(messageId, in: conn) }
     }
 
     func updateStatus(messageId: String, status: MessageStatus) throws {
         try database.write { conn in
-            try conn.execute(sql: "UPDATE message SET status = ? WHERE message_id = ?",
+            try conn.execute(sql: "UPDATE message SET status = ? WHERE message_id = ? COLLATE NOCASE",
                              arguments: [status.rawValue, messageId])
         }
     }
@@ -86,6 +90,11 @@ struct GRDBMessageRepository: MessageRepository {
                 ORDER BY sent_at DESC
                 """).map(Self.decode)
         }
+    }
+
+    private static func isStored(_ messageId: String, in conn: Database) throws -> Bool {
+        try Bool.fetchOne(conn, sql: "SELECT EXISTS(SELECT 1 FROM message WHERE message_id = ? COLLATE NOCASE)",
+                          arguments: [messageId]) ?? false
     }
 
     private static func decode(_ row: Row) -> StoredMessage {

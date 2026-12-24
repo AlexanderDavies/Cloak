@@ -131,7 +131,7 @@ private struct LeakyTransport: MessageTransport {
     func send(_ envelope: MessageEnvelope) async throws {
         if failSend { throw LeakyError() }
     }
-    func inbound() async -> AsyncThrowingStream<MessageEnvelope, Error> {
+    func inbound() async -> AsyncThrowingStream<InboundFrame, Error> {
         let fail = failInbound
         return AsyncThrowingStream { $0.finish(throwing: fail ? LeakyError() : nil) }
     }

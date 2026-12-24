@@ -18,7 +18,8 @@ enum SignalMessageType: Int, Codable, Sendable {
 /// `fromSub` is present only on the **delivery** frame (server→client), server-stamped from the
 /// sender's validated JWT `sub`; it is `nil` on the **inbound** frame the client sends (the server
 /// derives the sender itself). Being optional, it is omitted from the outbound JSON when `nil`
-/// (synthesized `encodeIfPresent`), so the server's inbound DTO is unaffected.
+/// (synthesized `encodeIfPresent`), so the server's inbound DTO is unaffected. `toIdentityKey` is optional and
+/// omitted the same way; the server accepts a message without it unchecked.
 struct MessageEnvelope: Codable, Equatable, Sendable {
     let messageId: String
     let toSub: String
@@ -28,6 +29,8 @@ struct MessageEnvelope: Codable, Equatable, Sendable {
     let conversationId: String
     let ciphertext: String
     let fromSub: String?
+    /// The recipient's public identity key the ciphertext was made for, base64. Only on the frame the client sends.
+    let toIdentityKey: String?
 
     init(
         messageId: String,
@@ -37,7 +40,8 @@ struct MessageEnvelope: Codable, Equatable, Sendable {
         messageType: SignalMessageType,
         conversationId: String,
         ciphertext: String,
-        fromSub: String? = nil
+        fromSub: String? = nil,
+        toIdentityKey: String? = nil
     ) {
         self.messageId = messageId
         self.toSub = toSub
@@ -47,6 +51,7 @@ struct MessageEnvelope: Codable, Equatable, Sendable {
         self.conversationId = conversationId
         self.ciphertext = ciphertext
         self.fromSub = fromSub
+        self.toIdentityKey = toIdentityKey
     }
 }
 
@@ -75,11 +80,11 @@ protocol MessageTransport: Sendable {
     /// token) when the server refuses it, and never waits forever.
     func connect(accessToken: String) async throws
     func send(_ envelope: MessageEnvelope) async throws
-    /// Stream of envelopes delivered by the server. **Single-subscriber:** call once, after `connect`
-    /// returns; frames that arrived in between are kept for it. A second call supersedes the first
+    /// Stream of the server's frames: delivered messages and receipts. **Single-subscriber:** call once, after
+    /// `connect` returns; frames that arrived in between are kept for it. A second call supersedes the first
     /// (multi-subscriber fan-out is a later-slice concern).
     /// The stream **finishes throwing** when the underlying transport fails, so the consumer can
     /// surface the error instead of hanging forever (never silently drop messages — root CLAUDE.md).
-    func inbound() async -> AsyncThrowingStream<MessageEnvelope, Error>
+    func inbound() async -> AsyncThrowingStream<InboundFrame, Error>
     func disconnect() async
 }
