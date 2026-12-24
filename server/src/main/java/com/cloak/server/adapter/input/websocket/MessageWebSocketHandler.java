@@ -75,6 +75,18 @@ public class MessageWebSocketHandler extends TextWebSocketHandler {
     registry.remove(sub(session), session);
   }
 
+  /** Decodes the optional key; its length is the use case's rule. */
+  private static byte[] identityKey(String base64) {
+    if (base64 == null) {
+      return null;
+    }
+    try {
+      return Base64.getDecoder().decode(base64);
+    } catch (IllegalArgumentException e) {
+      throw new InvalidFrameException("toIdentityKey is not base64");
+    }
+  }
+
   @Override
   protected void handleTextMessage(WebSocketSession session, TextMessage message) {
     // Open the message trace at the WS hop so the whole path (route → JDBC → Kafka → delivery)
@@ -87,18 +99,19 @@ public class MessageWebSocketHandler extends TextWebSocketHandler {
               // Decoded outside the try below so a malformed-base64 IllegalArgumentException is
               // never mistaken for a conversationId-validation rejection.
               byte[] ciphertext = Base64.getDecoder().decode(env.ciphertext());
-              var cmd =
-                  new RouteMessageCommand(
-                      env.messageId(),
-                      sub(session), // sender = authenticated principal, never a client field
-                      env.toSub(),
-                      env.conversationId(),
-                      env.fromDeviceId(),
-                      env.toDeviceId(),
-                      env.messageType(),
-                      ciphertext);
               try {
-                useCase.route(cmd);
+                var cmd =
+                    new RouteMessageCommand(
+                        env.messageId(),
+                        sub(session), // sender = authenticated principal, never a client field
+                        env.toSub(),
+                        env.conversationId(),
+                        env.fromDeviceId(),
+                        env.toDeviceId(),
+                        env.messageType(),
+                        ciphertext,
+                        identityKey(env.toIdentityKey()));
+                useCase.route(cmd, outcome -> {}); // the sender is not told yet
               } catch (InvalidFrameException e) {
                 // Validation rejection only — the frame was never persisted or published, so this
                 // log line is true. Anything else (e.g. a malformed message id reaching JDBC, or a

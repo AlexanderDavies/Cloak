@@ -39,7 +39,8 @@ class MessagePublishIntegrationTest extends IntegrationTestBase {
             1,
             1,
             3,
-            new Ciphertext(cipher)));
+            new Ciphertext(cipher),
+            null));
 
     var props =
         Map.<String, Object>of(

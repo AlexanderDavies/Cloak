@@ -72,7 +72,15 @@ class MessageHistoryControllerIntegrationTest extends IntegrationTestBase {
     var convo = ConversationId.canonical(fromSub, toSub);
     repository.save(
         Message.create(
-            new MessageId(id), fromSub, toSub, convo, 1, 1, 3, new Ciphertext(new byte[] {1, 2})));
+            new MessageId(id),
+            fromSub,
+            toSub,
+            convo,
+            1,
+            1,
+            3,
+            new Ciphertext(new byte[] {1, 2}),
+            null));
     return id;
   }
 

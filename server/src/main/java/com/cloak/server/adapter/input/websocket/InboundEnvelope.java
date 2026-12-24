@@ -8,7 +8,8 @@ package com.cloak.server.adapter.input.websocket;
  * messageType} discriminates the decrypt path: {@code 2} = normal SignalMessage, {@code 3} =
  * PreKeySignalMessage. {@code conversationId} is client-supplied but validated, not trusted: the
  * server recomputes it from the authenticated sender and {@code toSub} and drops the frame on
- * mismatch (see {@code docs/contracts/slice3-message-envelope.md}).
+ * mismatch (see {@code docs/contracts/slice3-message-envelope.md}). {@code toIdentityKey} is the
+ * base64 public identity key of the recipient the ciphertext was made for; it may be absent.
  */
 public record InboundEnvelope(
     String messageId,
@@ -17,4 +18,5 @@ public record InboundEnvelope(
     int fromDeviceId,
     int messageType,
     String conversationId,
-    String ciphertext) {}
+    String ciphertext,
+    String toIdentityKey) {}

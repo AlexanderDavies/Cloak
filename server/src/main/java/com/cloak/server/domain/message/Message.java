@@ -10,6 +10,7 @@ public final class Message {
   private final int recipientDeviceId;
   private final int messageType;
   private final Ciphertext ciphertext;
+  private final byte[] recipientIdentityKey;
 
   private Message(
       MessageId id,
@@ -19,7 +20,8 @@ public final class Message {
       int senderDeviceId,
       int recipientDeviceId,
       int messageType,
-      Ciphertext ciphertext) {
+      Ciphertext ciphertext,
+      byte[] recipientIdentityKey) {
     this.id = id;
     this.senderSub = senderSub;
     this.recipientSub = recipientSub;
@@ -28,6 +30,7 @@ public final class Message {
     this.recipientDeviceId = recipientDeviceId;
     this.messageType = messageType;
     this.ciphertext = ciphertext;
+    this.recipientIdentityKey = copy(recipientIdentityKey);
   }
 
   /**
@@ -42,6 +45,8 @@ public final class Message {
    * @param recipientDeviceId libsignal integer device number of the recipient
    * @param messageType {@code 2} = normal SignalMessage, {@code 3} = PreKeySignalMessage
    * @param ciphertext opaque encrypted payload
+   * @param recipientIdentityKey the recipient's public identity key the ciphertext was made for, or
+   *     null when the sender named none
    * @return the assembled message
    */
   public static Message create(
@@ -52,7 +57,8 @@ public final class Message {
       int senderDeviceId,
       int recipientDeviceId,
       int messageType,
-      Ciphertext ciphertext) {
+      Ciphertext ciphertext,
+      byte[] recipientIdentityKey) {
     return new Message(
         id,
         senderSub,
@@ -61,7 +67,8 @@ public final class Message {
         senderDeviceId,
         recipientDeviceId,
         messageType,
-        ciphertext);
+        ciphertext,
+        recipientIdentityKey);
   }
 
   /** Returns the message identity. */
@@ -105,5 +112,14 @@ public final class Message {
   /** Returns the opaque ciphertext. */
   public Ciphertext ciphertext() {
     return ciphertext;
+  }
+
+  /** Returns the recipient identity key the ciphertext was made for, or null if none was named. */
+  public byte[] recipientIdentityKey() {
+    return copy(recipientIdentityKey);
+  }
+
+  private static byte[] copy(byte[] key) {
+    return key == null ? null : key.clone();
   }
 }

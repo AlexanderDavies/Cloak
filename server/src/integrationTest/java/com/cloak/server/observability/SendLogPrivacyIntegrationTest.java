@@ -59,7 +59,8 @@ class SendLogPrivacyIntegrationTest extends IntegrationTestBase {
                           1,
                           1,
                           3,
-                          new Ciphertext(new byte[OVER_REQUEST_LIMIT]))));
+                          new Ciphertext(new byte[OVER_REQUEST_LIMIT]),
+                          null)));
 
       assertThat(thrown)
           .isInstanceOf(KafkaException.class)

@@ -35,7 +35,9 @@ class MetricsIntegrationTest extends IntegrationTestBase {
             1,
             1,
             2,
-            new byte[] {1, 2, 3}));
+            new byte[] {1, 2, 3},
+            null),
+        outcome -> {});
 
     await()
         .atMost(Duration.ofSeconds(30))

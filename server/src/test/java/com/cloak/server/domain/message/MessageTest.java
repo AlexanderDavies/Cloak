@@ -25,7 +25,8 @@ class MessageTest {
             1,
             1,
             3,
-            new Ciphertext(new byte[] {9, 9}));
+            new Ciphertext(new byte[] {9, 9}),
+            null);
     assertThat(msg.recipientSub()).isEqualTo("bob-sub");
     assertThat(msg.conversationId()).isEqualTo(convo);
     assertThat(msg.senderDeviceId()).isEqualTo(1);

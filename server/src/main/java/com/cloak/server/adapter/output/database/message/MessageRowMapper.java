@@ -18,7 +18,8 @@ class MessageRowMapper {
         m.senderDeviceId(),
         m.recipientDeviceId(),
         (short) m.messageType(),
-        m.ciphertext().value());
+        m.ciphertext().value(),
+        m.recipientIdentityKey());
   }
 
   Message toDomain(EncryptedMessageEntity e) {
@@ -30,6 +31,7 @@ class MessageRowMapper {
         e.getSenderDeviceId(),
         e.getRecipientDeviceId(),
         e.getMessageType(),
-        new Ciphertext(e.getCiphertext()));
+        new Ciphertext(e.getCiphertext()),
+        e.getRecipientIdentityKey());
   }
 }
