@@ -202,6 +202,16 @@ On receipt, the server persists the complete row (ciphertext byte-for-byte plus 
 to PostgreSQL, then publishes an Avro envelope to `cloak.messages.outbound` keyed by the
 recipient's `sub`.
 
+**Receipt frame (server → sender):** `{ "type": "receipt", "messageId": …, "outcome": … }` answers a frame on the
+connection that sent it, never on the sender's other connections (`MessageReceiptIntegrationTest`). `messageId` is
+repeated as received. `accepted` is sent once the row is committed, before the publish to Kafka;
+`recipientKeysChanged` when `toIdentityKey` is out of date; `rejected` when the frame fails validation. A frame
+without a `messageId` gets none, and nor does one that closes the connection (unreadable JSON, ciphertext that is not
+base64, an id that is not a UUID) or one that could not be stored.
+
+Receipts and deliveries share each session through Spring's `ConcurrentWebSocketSessionDecorator` (send limit 10 s,
+buffer 512 KiB). A session over either limit is closed; its client reconnects and fetches the backlog.
+
 **Delivery frame (server → recipient):** the consumer reads the Avro envelope and forwards
 `{ messageId, toSub, fromSub, toDeviceId, fromDeviceId, messageType, conversationId,
 ciphertext(base64) }` to every open WebSocket session of the recipient. `fromSub` is the

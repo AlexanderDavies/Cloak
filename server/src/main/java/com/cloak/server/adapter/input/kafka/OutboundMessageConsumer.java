@@ -2,13 +2,10 @@ package com.cloak.server.adapter.input.kafka;
 
 import com.cloak.server.adapter.input.websocket.WebSocketSessionRegistry;
 import com.cloak.server.adapter.output.kafka.message.OutboundEnvelope;
-import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.TextMessage;
@@ -27,8 +24,6 @@ import tools.jackson.databind.json.JsonMapper;
 @Component
 public class OutboundMessageConsumer {
 
-  private static final Logger log = LoggerFactory.getLogger(OutboundMessageConsumer.class);
-
   private final WebSocketSessionRegistry registry;
   private final JsonMapper jsonMapper;
 
@@ -46,21 +41,22 @@ public class OutboundMessageConsumer {
   /**
    * Consumes one outbound envelope and forwards the cleartext delivery frame to every open session
    * of the recipient. The ciphertext is re-encoded as base64 and forwarded unchanged. Delivery is
-   * best-effort per session: a failing send is logged and skipped so it neither aborts delivery to
-   * the recipient's other sessions nor fails the Kafka record (which would redeliver duplicates to
-   * sessions already served).
+   * best-effort per session: a failing send is logged and skipped (see {@link
+   * WebSocketSessionRegistry#send}) so it neither aborts delivery to the recipient's other sessions
+   * nor fails the Kafka record (which would redeliver duplicates to sessions already served).
    *
    * @param env the Avro envelope published by the router, keyed by recipient {@code sub}
    */
   @KafkaListener(topics = "cloak.messages.outbound", groupId = "cloak-server")
   public void onOutbound(OutboundEnvelope env) {
     String toSub = env.getToSub().toString();
+    String messageId = env.getMessageId().toString();
     ByteBuffer buf = env.getCiphertext();
     byte[] ciphertext = new byte[buf.remaining()];
     buf.duplicate().get(ciphertext); // duplicate() so the source buffer's position is untouched
 
     Map<String, Object> payload = new LinkedHashMap<>();
-    payload.put("messageId", env.getMessageId().toString());
+    payload.put("messageId", messageId);
     payload.put("toSub", toSub);
     payload.put("fromSub", env.getFromSub().toString());
     payload.put("toDeviceId", env.getToDeviceId());
@@ -75,14 +71,7 @@ public class OutboundMessageConsumer {
       if (!session.isOpen()) {
         continue;
       }
-      try {
-        session.sendMessage(frame);
-      } catch (IOException e) {
-        // A single recipient session must not abort delivery to the others; routing sub only,
-        // never the frame/ciphertext.
-        log.warn(
-            "WebSocket delivery to a session for recipient {} failed: {}", toSub, e.toString());
-      }
+      WebSocketSessionRegistry.send(session, frame, "Delivery", messageId);
     }
   }
 }

@@ -4,8 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -13,28 +15,35 @@ import static org.mockito.Mockito.when;
 import com.cloak.server.usecase.InvalidFrameException;
 import com.cloak.server.usecase.RouteMessageCommand;
 import com.cloak.server.usecase.RouteMessageUseCase;
+import com.cloak.server.usecase.RouteOutcome;
+import com.cloak.server.usecase.RouteReceipt;
 import io.micrometer.observation.ObservationRegistry;
+import java.io.IOException;
 import java.security.Principal;
 import java.time.Instant;
 import java.util.Base64;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 import tools.jackson.databind.json.JsonMapper;
 
+@ExtendWith(OutputCaptureExtension.class)
 class MessageWebSocketHandlerTest {
 
   private final RouteMessageUseCase useCase = mock(RouteMessageUseCase.class);
 
+  private final WebSocketSessionRegistry registry = new WebSocketSessionRegistry();
+
   private final MessageWebSocketHandler handler =
       new MessageWebSocketHandler(
-          useCase,
-          new WebSocketSessionRegistry(),
-          JsonMapper.builder().build(),
-          ObservationRegistry.NOOP);
+          useCase, registry, JsonMapper.builder().build(), ObservationRegistry.NOOP);
 
   @Test
   void connection_withoutJwtPrincipal_isRejected() {
@@ -97,8 +106,85 @@ class MessageWebSocketHandlerTest {
     verifyNoInteractions(useCase);
   }
 
+  @Test
+  void receipt_goesOnlyToTheSessionTheFrameCameFrom() throws Exception {
+    final WebSocketSession sending = connected("s1");
+    final WebSocketSession other = connected("s2");
+    doAnswer(
+            call -> {
+              call.<RouteReceipt>getArgument(1).send(RouteOutcome.ACCEPTED);
+              return null;
+            })
+        .when(useCase)
+        .route(any(), any());
+
+    handler.handleTextMessage(sending, frame());
+
+    var sent = ArgumentCaptor.forClass(TextMessage.class);
+    verify(sending).sendMessage(sent.capture());
+    assertThat(sent.getValue().getPayload())
+        .isEqualTo(
+            "{\"type\":\"receipt\",\"messageId\":\"11111111-1111-1111-1111-111111111111\","
+                + "\"outcome\":\"accepted\"}");
+    verify(other, never()).sendMessage(any());
+  }
+
+  @Test
+  void failingReceipt_isLoggedByKind_andDoesNotThrow(CapturedOutput output) throws Exception {
+    WebSocketSession session = connected("s1");
+    doThrow(new IOException("alice-sub unreachable")).when(session).sendMessage(any());
+    doThrow(new InvalidFrameException("bad frame")).when(useCase).route(any(), any());
+
+    assertThatCode(() -> handler.handleTextMessage(session, frame())).doesNotThrowAnyException();
+
+    assertThat(output.getAll().lines().filter(line -> line.contains("not sent")))
+        .singleElement()
+        .asString()
+        .contains("11111111-1111-1111-1111-111111111111", IOException.class.getName())
+        .doesNotContain("alice-sub", "unreachable");
+  }
+
+  @Test
+  void sessionGoneBeforeItsReceipt_isLogged_andDoesNotThrow(CapturedOutput output)
+      throws Exception {
+    WebSocketSession session = connected("s1");
+    handler.afterConnectionClosed(session, CloseStatus.NORMAL);
+    doThrow(new InvalidFrameException("bad frame")).when(useCase).route(any(), any());
+
+    assertThatCode(() -> handler.handleTextMessage(session, frame())).doesNotThrowAnyException();
+
+    verify(session, never()).sendMessage(any());
+    assertThat(output.getAll())
+        .contains("Receipt not sent for 11111111-1111-1111-1111-111111111111: session gone");
+  }
+
+  @Test
+  void rejectedFrameWithoutMessageId_isNotAnswered() throws Exception {
+    WebSocketSession session = connected("s1");
+    doThrow(new InvalidFrameException("bad frame")).when(useCase).route(any(), any());
+
+    handler.handleTextMessage(
+        session,
+        new TextMessage(
+            "{\"toSub\":\"bob-sub\",\"toDeviceId\":1,\"fromDeviceId\":1,\"messageType\":2,"
+                + "\"conversationId\":\"c\",\"ciphertext\":\"AQID\"}"));
+
+    verify(session, never()).sendMessage(any());
+  }
+
+  private WebSocketSession connected(String id) {
+    WebSocketSession session = authenticatedSession(id);
+    handler.afterConnectionEstablished(session);
+    return session;
+  }
+
   private WebSocketSession authenticatedSession() {
+    return authenticatedSession("unregistered");
+  }
+
+  private WebSocketSession authenticatedSession(String id) {
     WebSocketSession session = mock(WebSocketSession.class);
+    when(session.getId()).thenReturn(id);
     Jwt jwt =
         Jwt.withTokenValue("token")
             .header("alg", "none")
