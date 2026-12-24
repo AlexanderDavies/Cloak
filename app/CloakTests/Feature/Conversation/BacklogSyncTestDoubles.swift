@@ -60,7 +60,7 @@ struct LiveRaceCrypto: MessageCrypting {
     let conversationId: String
 
     func encrypt(_ plaintext: Data, to recipientSub: String, deviceId: UInt32) throws -> EncryptedPayload {
-        EncryptedPayload(ciphertext: plaintext, type: .normal)
+        EncryptedPayload(ciphertext: plaintext, type: .normal, recipientIdentityKey: Data())
     }
 
     func decrypt(_ ciphertext: Data, type: SignalMessageType, from senderSub: String, deviceId: UInt32) throws
@@ -89,7 +89,7 @@ final class FakeMessageCrypto: MessageCrypting, @unchecked Sendable {
     }
 
     func encrypt(_ plaintext: Data, to recipientSub: String, deviceId: UInt32) throws -> EncryptedPayload {
-        EncryptedPayload(ciphertext: plaintext, type: .normal)
+        EncryptedPayload(ciphertext: plaintext, type: .normal, recipientIdentityKey: Data())
     }
 
     func decrypt(_ ciphertext: Data, type: SignalMessageType, from senderSub: String, deviceId: UInt32) throws

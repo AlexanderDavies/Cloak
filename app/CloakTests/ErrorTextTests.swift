@@ -140,7 +140,7 @@ private struct LeakyTransport: MessageTransport {
 
 private struct PassthroughCrypto: MessageCrypting {
     func encrypt(_ plaintext: Data, to recipientSub: String, deviceId: UInt32) throws -> EncryptedPayload {
-        EncryptedPayload(ciphertext: plaintext, type: .normal)
+        EncryptedPayload(ciphertext: plaintext, type: .normal, recipientIdentityKey: Data())
     }
     func decrypt(_ ciphertext: Data, type: SignalMessageType, from senderSub: String, deviceId: UInt32) throws
         -> Data { ciphertext }
@@ -156,6 +156,7 @@ private struct LeakyCrypto: MessageCrypting {
 
 private struct ReadySessions: SessionEstablishing {
     func establishOutbound(with bundle: RemotePreKeyBundle, recipientSub: String) throws {}
+    func replaceSession(with bundle: RemotePreKeyBundle, recipientSub: String) throws {}
     func hasSession(recipientSub: String, deviceId: UInt32) -> Bool { true }
 }
 

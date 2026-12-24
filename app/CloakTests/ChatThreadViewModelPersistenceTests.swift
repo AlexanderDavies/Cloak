@@ -258,7 +258,7 @@ private final class FakeMessageTransport: MessageTransport, @unchecked Sendable 
 /// covered by `ChatThreadViewModelTests`).
 private struct FakePersistenceCrypto: MessageCrypting {
     func encrypt(_ plaintext: Data, to recipientSub: String, deviceId: UInt32) throws -> EncryptedPayload {
-        EncryptedPayload(ciphertext: plaintext, type: .normal)
+        EncryptedPayload(ciphertext: plaintext, type: .normal, recipientIdentityKey: Data())
     }
 
     func decrypt(_ ciphertext: Data, type: SignalMessageType, from senderSub: String, deviceId: UInt32) throws
@@ -270,6 +270,7 @@ private struct FakePersistenceCrypto: MessageCrypting {
 /// Reports a session as always already established, so `send` never needs a real bundle fetch.
 private struct FakePersistenceSessionEstablisher: SessionEstablishing {
     func establishOutbound(with bundle: RemotePreKeyBundle, recipientSub: String) throws {}
+    func replaceSession(with bundle: RemotePreKeyBundle, recipientSub: String) throws {}
     func hasSession(recipientSub: String, deviceId: UInt32) -> Bool { true }
 }
 
@@ -288,6 +289,7 @@ private struct FakePersistenceBundleClient: PreKeyBundleClient {
 /// Reports no existing session, forcing `send` to attempt establishment via the bundle client.
 private struct FakeNeverEstablishedSessionEstablisher: SessionEstablishing {
     func establishOutbound(with bundle: RemotePreKeyBundle, recipientSub: String) throws {}
+    func replaceSession(with bundle: RemotePreKeyBundle, recipientSub: String) throws {}
     func hasSession(recipientSub: String, deviceId: UInt32) -> Bool { false }
 }
 
