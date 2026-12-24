@@ -59,10 +59,11 @@ final class SceneCover {
         if model.hidesContent { cover?.show(lock) } else { cover?.hide() }
     }
 
-    /// Follows changes that come from elsewhere: the launch finishing, or the owner being confirmed.
+    /// Follows changes that come from elsewhere: the launch finishing, the app locking behind a cover that is already
+    /// up, or the owner being confirmed.
     private func coverWhenNeeded() {
         withObservationTracking {
-            _ = model.hidesContent
+            _ = (model.hidesContent, lock.isLocked)
         } onChange: { [weak self] in
             // Called before the value changes, so look again afterwards.
             Task { @MainActor in

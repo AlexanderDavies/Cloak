@@ -9,7 +9,14 @@ import UIKit
     @Observable
     final class FakeContentCover: ContentCover {
         private(set) var isShown = false
-        func show(_ lock: AppLock) { isShown = true }
+        /// Whether the app was locked when the cover was last shown.
+        private(set) var sawLock = false
+
+        func show(_ lock: AppLock) {
+            isShown = true
+            sawLock = lock.isLocked
+        }
+
         func hide() { isShown = false }
     }
 
@@ -72,6 +79,22 @@ import UIKit
         await waitUntil { !cover.isShown }
 
         #expect(!app.lock.isLocked)
+    }
+
+    /// The scene can be active before the saved sign-in has been read, so no activation follows the lock.
+    @Test func lockedWhileCovered_showsTheCoverAgain() async {
+        let app = SessionScenario()
+        app.authenticator.answer = false
+        let sceneCover = sceneCover(app)
+        sceneCover.attach(scene, isActive: true)
+        #expect(cover.isShown)
+        #expect(!cover.sawLock)
+        app.lock.isSignedIn = true
+
+        app.lock.lockAtLaunch()
+        await waitUntil { cover.sawLock }
+
+        #expect(cover.isShown)
     }
 
     @Test func longAbsence_neverUncovers_andPromptsOnce() async {

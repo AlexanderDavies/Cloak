@@ -56,6 +56,67 @@ import UIKit
         #expect(cover.frame == scene.screen.bounds)
     }
 
+    /// `accessibilityViewIsModal` is documented for sibling views only, so it says nothing about other windows.
+    @Test("spec:app-lock/locked-content-cannot-be-reached")
+    func shownCover_hidesEveryOtherWindowFromVoiceOver_andHideRestoresThem() throws {
+        defer { tearDown() }
+        let alert = UIWindow(windowScene: scene)
+        alert.windowLevel = .alert
+        alert.isHidden = false
+        let alreadyHidden = UIWindow(windowScene: scene)
+        alreadyHidden.isHidden = false
+        alreadyHidden.accessibilityElementsHidden = true
+        defer { [alert, alreadyHidden].forEach { $0.windowScene = nil } }
+
+        presenter.show(lock)
+
+        let cover = try #require(touchedWindow)
+        #expect(scene.windows.filter { !$0.accessibilityElementsHidden } == [cover])
+
+        presenter.hide()
+
+        #expect(!appWindow.accessibilityElementsHidden)
+        #expect(!alert.accessibilityElementsHidden)
+        #expect(alreadyHidden.accessibilityElementsHidden)
+    }
+
+    @Test("spec:app-lock/locked-content-cannot-be-reached")
+    func windowAppearingWhileCovered_isHiddenFromVoiceOver_untilUncovered() {
+        defer { tearDown() }
+        presenter.show(lock)
+        let later = UIWindow(windowScene: scene)
+        defer { later.windowScene = nil }
+
+        later.isHidden = false
+        #expect(later.accessibilityElementsHidden)
+        // Appearing again must not take the hidden value for the window's own.
+        later.isHidden = true
+        later.isHidden = false
+        presenter.hide()
+        #expect(!later.accessibilityElementsHidden)
+
+        later.isHidden = true
+        later.isHidden = false
+        #expect(!later.accessibilityElementsHidden)
+    }
+
+    @Test func coverBecomingTheLockScreen_isAnnouncedOnce() throws {
+        defer { tearDown() }
+        let announced = Announcements()
+        let presenter = CoverWindowPresenter(scene: scene) { announced.windows.append($0) }
+        defer { presenter.hide() }
+        lock.isSignedIn = true
+
+        presenter.show(lock)
+        #expect(announced.windows.count == 1)
+        lock.lockAtLaunch()
+        presenter.show(lock)
+        presenter.show(lock)
+
+        #expect(announced.windows.count == 2)
+        #expect(try #require(announced.windows.last) === touchedWindow)
+    }
+
     @Test func hide_restoresTheAppsKeyWindow_andRemovesTheCover() {
         defer { tearDown() }
         let windows = scene.windows.count
@@ -158,4 +219,9 @@ import UIKit
         #expect(!field.isFirstResponder)
         #expect(field.text == "an unsent draft")
     }
+}
+
+@MainActor
+private final class Announcements {
+    var windows: [UIWindow?] = []
 }
