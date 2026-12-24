@@ -6,18 +6,18 @@ import UIKit
 /// the test calls ``release()``, so a test can act while a sign-in is in flight without sleeping.
 @MainActor
 final class FakeAuthService: AuthService {
-    private var results: [Result<String, any Error>]
+    private var results: [Result<AuthTokens, any Error>]
     private let gated: Bool
     private var held: CheckedContinuation<Void, Never>?
     private var heldWaiter: CheckedContinuation<Void, Never>?
     private(set) var calls = 0
 
-    init(_ results: [Result<String, any Error>], gated: Bool = false) {
+    init(_ results: [Result<AuthTokens, any Error>], gated: Bool = false) {
         self.results = results
         self.gated = gated
     }
 
-    func login(presenting: UIViewController) async throws -> String {
+    func login(presenting: UIViewController) async throws -> AuthTokens {
         calls += 1
         if gated {
             // A second login while one is held would leak the first continuation and hang the test: fail instead.

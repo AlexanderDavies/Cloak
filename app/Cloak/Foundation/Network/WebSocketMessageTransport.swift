@@ -3,7 +3,7 @@ import os
 
 /// Errors surfaced by ``WebSocketMessageTransport``.
 enum WebSocketTransportError: Error {
-    /// `send` was called before `connect` established the socket.
+    /// `send` or `inbound` was called without a connection.
     case notConnected
 }
 
@@ -11,21 +11,48 @@ enum WebSocketTransportError: Error {
 /// (keel-ios:concurrency, keel-ios:api-and-errors).
 /// Reconnection, backoff, and the persisted offline outbox (keel-ios:api-and-errors) are later slices.
 actor WebSocketMessageTransport: MessageTransport {
+    private typealias Inbound = AsyncThrowingStream<MessageEnvelope, Error>.Continuation
+
     private static let log = Log.logger(category: "transport")
+    /// How long the server may take to accept or refuse the connection. An open one is not limited by it.
+    private static let openTimeout: TimeInterval = 15
 
     private let url: URL
     private var task: URLSessionWebSocketTask?
-    private var continuation: AsyncThrowingStream<MessageEnvelope, Error>.Continuation?
+    private var continuation: Inbound?
 
     init(url: URL) { self.url = url }
 
     func connect(accessToken: String) async throws {
-        var request = URLRequest(url: url)
+        var request = URLRequest(url: url, timeoutInterval: Self.openTimeout)
         request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
         let task = URLSession(configuration: .default).webSocketTask(with: request)
+        // Set before it is open, so a message sent meanwhile waits for the connection, or fails with it.
         self.task = task
-        task.resume()
-        receiveLoop()
+        do {
+            try await Self.open(task)
+        } catch {
+            if self.task === task { self.task = nil }
+            try Task.checkCancellation()
+            if let status = (task.response as? HTTPURLResponse)?.statusCode, status != 101 {
+                throw HTTPStatusError(status: status)
+            }
+            throw error
+        }
+    }
+
+    /// Starts `task` and returns once the server has accepted the connection. A ping would not do: its reply is not
+    /// read while an earlier message waits to be received, and the server may send one at once.
+    private static func open(_ task: URLSessionWebSocketTask) async throws {
+        // Attached before anything can cancel the task: a task that ends without its delegate never reports it.
+        let opening = OpeningDelegate()
+        task.delegate = opening
+        try await withTaskCancellationHandler {
+            task.resume()
+            try await withCheckedThrowingContinuation { opening.outcome.deliver(to: $0) }
+        } onCancel: {
+            task.cancel()
+        }
     }
 
     func send(_ envelope: MessageEnvelope) async throws {
@@ -36,7 +63,12 @@ actor WebSocketMessageTransport: MessageTransport {
     }
 
     func inbound() async -> AsyncThrowingStream<MessageEnvelope, Error> {
-        AsyncThrowingStream { continuation in self.continuation = continuation }
+        AsyncThrowingStream { continuation in
+            guard let task else { return continuation.finish(throwing: WebSocketTransportError.notConnected) }
+            self.continuation = continuation
+            // Reading starts only now that someone listens; the socket keeps what arrived earlier.
+            receiveLoop(task, continuation)
+        }
     }
 
     func disconnect() {
@@ -44,14 +76,15 @@ actor WebSocketMessageTransport: MessageTransport {
         continuation?.finish()
     }
 
-    private func receiveLoop() {
-        task?.receive { [weak self] result in
+    private func receiveLoop(_ task: URLSessionWebSocketTask, _ continuation: Inbound) {
+        task.receive { [weak self] result in
             guard let self else { return }
-            Task { await self.handle(result) }
+            Task { await self.handle(result, from: task, continuation) }
         }
     }
 
-    private func handle(_ result: Result<URLSessionWebSocketTask.Message, Error>) {
+    private func handle(_ result: Result<URLSessionWebSocketTask.Message, Error>,
+                        from task: URLSessionWebSocketTask, _ continuation: Inbound) {
         switch result {
         case let .success(message):
             // A frame that is not an envelope is ignored (messaging spec), but never silently: the drop is
@@ -59,7 +92,7 @@ actor WebSocketMessageTransport: MessageTransport {
             switch message {
             case let .string(text):
                 do {
-                    continuation?.yield(try MessageEnvelope.decode(text: text))
+                    continuation.yield(try MessageEnvelope.decode(text: text))
                 } catch {
                     let kind = Log.kind(of: error)
                     Self.log.error("Dropped an undecodable inbound WebSocket frame \(kind, privacy: .public)")
@@ -69,11 +102,26 @@ actor WebSocketMessageTransport: MessageTransport {
             @unknown default:
                 Self.log.error("Dropped an inbound WebSocket frame of unknown type")
             }
-            receiveLoop()                                 // keep listening for the next frame
+            receiveLoop(task, continuation)               // keep listening for the next frame
         case let .failure(error):
-            // Surface the failure (dropped connection, rejected upgrade / 401, expired token) to the
-            // consumer instead of silently going deaf. Reconnection/backoff is a later slice (keel-ios:api-and-errors).
-            continuation?.finish(throwing: error)
+            // Surface the dropped connection to the consumer instead of silently going deaf.
+            // Reconnection/backoff is a later slice (keel-ios:api-and-errors).
+            continuation.finish(throwing: error)
         }
+    }
+}
+
+/// Reports whether a WebSocket task opened or failed to.
+private final class OpeningDelegate: NSObject, URLSessionWebSocketDelegate {
+    let outcome = FirstResult()
+
+    func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask,
+                    didOpenWithProtocol protocol: String?) {
+        outcome.set(.success(()))
+    }
+
+    /// Also called when an open connection ends, which nobody waits for here: `receive` reports that.
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
+        outcome.set(.failure(error ?? URLError(.badServerResponse)))
     }
 }

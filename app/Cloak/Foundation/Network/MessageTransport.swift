@@ -71,10 +71,13 @@ extension MessageEnvelope {
 /// The network/WebSocket boundary (keel-ios:api-and-errors). Tests mock this; the app never talks
 /// to a live backend in tests (keel-ios:testing).
 protocol MessageTransport: Sendable {
+    /// Returns once the connection is open. Throws `HTTPStatusError` with the server's status (401 for a refused
+    /// token) when the server refuses it, and never waits forever.
     func connect(accessToken: String) async throws
     func send(_ envelope: MessageEnvelope) async throws
-    /// Stream of envelopes delivered by the server. **Single-subscriber:** call once before `connect`;
-    /// a second call supersedes the first (multi-subscriber fan-out is a later-slice concern).
+    /// Stream of envelopes delivered by the server. **Single-subscriber:** call once, after `connect`
+    /// returns; frames that arrived in between are kept for it. A second call supersedes the first
+    /// (multi-subscriber fan-out is a later-slice concern).
     /// The stream **finishes throwing** when the underlying transport fails, so the consumer can
     /// surface the error instead of hanging forever (never silently drop messages — root CLAUDE.md).
     func inbound() async -> AsyncThrowingStream<MessageEnvelope, Error>

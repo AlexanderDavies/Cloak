@@ -19,7 +19,9 @@ The authoritative list is root `CLAUDE.md` §1.
   with content and sees ciphertext plus routing fields (sender and recipient `sub` and device ids, conversation id,
   message type). Send time and content type travel inside the encrypted payload.
 - **Identity:** the app signs in with Keycloak (OIDC authorization code + PKCE, branded theme, self-registration); the
-  server validates JWTs locally through JWKS (`aud: cloak-api`). The user key everywhere is the token `sub`.
+  server validates JWTs locally through JWKS (`aud: cloak-api`). The user key everywhere is the token `sub`. The sign-in
+  is saved in the device-only Keychain (an offline token, 30 days since its last renewal), renewed by the app as needed
+  and restored at launch behind the app lock (Face ID, Touch ID or passcode). One account owns a device's data.
 - **Keys:** on first sign-in the app generates an identity key, a signed prekey, 100 one-time prekeys and a last-resort
   Kyber prekey, stores the private parts in SQLCipher, and publishes the public bundle (`PUT /v1/keys`). A sender
   looks up a user (`GET /v1/users/lookup`) and fetches a bundle (`GET /v1/keys/{sub}`, atomically consuming one
@@ -58,6 +60,8 @@ The authoritative list is root `CLAUDE.md` §1.
 | `messaging` | Sending, routing, delivering and decrypting messages between two users |
 | `message-history` | The server backlog and the app's local encrypted history |
 | `onboarding` | The branded sign-in and registration, the app's sign-in screen and its failure messages, the key setup screen that registers the device, and the error screens shown when the app cannot start or its keys cannot be loaded |
+| `sign-in-session` | Keeping the user signed in: saving, renewing and ending the sign-in, and one account per device |
+| `app-lock` | Locking the app with Face ID, Touch ID or the passcode, and covering its content when it is not active |
 
 ## Adoption audit (2026-12-15)
 
@@ -89,7 +93,7 @@ after the adoption (ADR 0006).
 
 | Row | Component | Finding | Skill |
 |-----|-----------|---------|-------|
-| R1 | app | One XcodeGen target with `Feature/` and `Foundation/` folders, not the layered SwiftPM package graph with `check-layers` (ADR 0005); libsignal stays behind one Foundation package (ADR 0004). The composition root lives in `RootView`; no String Catalog or accessibility pass; no UI or snapshot tests; app fakes do not read `docs/contracts/fixtures/`; no dedicated test simulator; `os.Logger` not used consistently. Keel's block in `app/CLAUDE.md` describes this target shape. | `keel-ios:architecture`, `keel-ios:accessibility-and-localization`, `keel-ios:testing`, `keel-ios:observability`, `keel-ios:tooling-and-release` |
+| R1 | app | One XcodeGen target with `Feature/` and `Foundation/` folders, not the layered SwiftPM package graph with `check-layers` (ADR 0005); libsignal stays behind one Foundation package (ADR 0004). The composition root is `AppGraph`, in the app target; no String Catalog or accessibility pass; no UI or snapshot tests; app fakes do not read `docs/contracts/fixtures/`; no dedicated test simulator; `os.Logger` not used consistently. Keel's block in `app/CLAUDE.md` describes this target shape. | `keel-ios:architecture`, `keel-ios:accessibility-and-localization`, `keel-ios:testing`, `keel-ios:observability`, `keel-ios:tooling-and-release` |
 | R2 | db | One `cloak` role (a superuser, from `POSTGRES_USER`) owns the schema, runs Flyway and serves the server, with no statement, lock or idle-in-transaction timeouts and no `lock_timeout` for Flyway; Keel separates owner (Flyway), app (DML only) and monitor roles in `initdb/` and runs Postgres 18 (Cloak: 16). Done right after the adoption (ADR 0006). | `keel-postgres:schema-and-data`, `keel-postgres:migrations` |
 | R3 | obs | `otel-lgtm` alone: no Keel Collector, no receivers for Postgres (`cloak_monitor` is ready), Kafka and Keycloak (whose user-event metrics need Keycloak newer than the pinned 26.0.8, then `KC_METRICS_ENABLED` and `KC_EVENT_METRICS_USER_ENABLED` in `iam/docker-compose.yml`; 26.8.2 needs nothing more), no SLOs, burn-rate alerts or runbooks. Dashboards live in `obs/dashboards/` with `allowUiUpdates: true`. The server reports `service.name` `cloak-server` (not `server`) with no `service.namespace` or `deployment.environment.name`, reads only `OTLP_HTTP_URL` (not `OTEL_EXPORTER_OTLP_ENDPOINT`), and emits Micrometer's `http.server.requests` in ms, not `http.server.request.duration` in seconds, which burn-rate rules need. | `keel-otel:telemetry`, `keel-otel:dashboards-and-alerts` |
 | R4 | queue | Topics from `create-topics.sh` and Avro schemas in `server/src/main/avro/`; Keel keeps topics as code (`topics.sh`) and schemas in `queue/schemas/` with a `history-check` in CI. No retention set; the compatibility level is the registry default (BACKWARD, not `BACKWARD_TRANSITIVE`); the DLQ is one shared `cloak.messages.dlq`, not `<topic>.dlq`; `outbound` is not a past-tense event name. The producer may register schemas (`auto.register.schemas` and `use.latest.version` unset) and `KafkaTopicsConfig` creates the topic from code; both go once `topics-lib.sh` registers schemas and creates topics, or a fresh stack could not send. | `keel-kafka:topics-and-schemas` |
@@ -99,7 +103,7 @@ after the adoption (ADR 0006).
 | H2 | server | With no keys cached and Keycloak unreachable, every authenticated request gets 401 (which tells clients to sign in again) and an ERROR stack trace in the log, not 503 with `Retry-After`. Keys are cached about 5 minutes (Nimbus default) with no outage tolerance, and an unknown `kid` is refetched at once with no rate limit. (Startup no longer needs Keycloak: the issuer and the key URL are configured apart, so there is no discovery call; `KeycloakDownStartupIntegrationTest`.) | `keel-keycloak:tokens-and-clients` |
 | H3 | db, server | `device.id` is a random v4 UUID (rule: `bigint` identity or `uuidv7()`); the `device` aggregate has no `version` column or `@Version`; `encrypted_message` has no retention (decide with Feature 4). | `keel-postgres:schema-and-data` |
 | H4 | iam, app | The iOS redirect URI `com.cloak.app://oauth-callback` (exact since fix now 1) differs from Keel's `com.cloak.app:/oauth2redirect`: a contract change for both sides. | `keel-keycloak:realm` |
-| H5 | app | Logout does not wipe local state; no `X-App-Version` header or 426 handling for a minimum supported version. | `keel-ios:auth-and-security`, `keel-ios:api-and-errors`, `keel-ios:tooling-and-release` |
+| H5 | app | No sign-out: nothing in the app ends the saved sign-in or wipes local state (messages, keys, device owner); only deleting the app does. No `X-App-Version` header or 426 handling for a minimum supported version. | `keel-ios:auth-and-security`, `keel-ios:api-and-errors`, `keel-ios:tooling-and-release` |
 | H6 | iam, app | No password policy, `verifyEmail`, or OTP / WebAuthn required actions. Turning them on changes self-registration (onboarding spec), and `verifyEmail` needs SMTP or a local mail catcher. | `keel-keycloak:realm` |
 
 **Carried into the first PR that touches each file** (reviewers' minor notes on files that are closed after review):

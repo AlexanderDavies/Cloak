@@ -4,6 +4,8 @@ import UIKit
 @testable import Cloak
 
 @Suite @MainActor struct SignInViewModelTests {
+    private static let tokens = AuthTokens(
+        accessToken: "access", refreshToken: "refresh", accessTokenExpiry: Date(timeIntervalSince1970: 1_800_000_000))
     private let generic = "Couldn't sign in. Try again."
 
     /// The failure text shown, or `nil` when the state is not `failed`.
@@ -13,20 +15,20 @@ import UIKit
     }
 
     @Test("spec:onboarding/successful-sign-in-goes-on-to-key-setup")
-    func successfulSignIn_returnsTokenOnce_andShowsNoError() async {
-        let auth = FakeAuthService([.success("tok")])
+    func successfulSignIn_returnsTokensOnce_andShowsNoError() async {
+        let auth = FakeAuthService([.success(Self.tokens)])
         let model = SignInViewModel(auth: auth)
 
-        let token = await model.signIn(presenting: UIViewController())
+        let tokens = await model.signIn(presenting: UIViewController())
 
-        #expect(token == "tok")
+        #expect(tokens == Self.tokens)
         #expect(auth.calls == 1)
         #expect(model.state == .idle)
     }
 
     @Test("spec:onboarding/a-second-tap-while-signing-in-is-ignored", .timeLimit(.minutes(1)))
     func secondTapWhileSigningIn_startsNoSecondSignIn() async {
-        let auth = FakeAuthService([.success("tok")], gated: true)
+        let auth = FakeAuthService([.success(Self.tokens)], gated: true)
         let model = SignInViewModel(auth: auth)
         let presenter = UIViewController()
 
@@ -38,7 +40,7 @@ import UIKit
         #expect(second == nil)
 
         auth.release()
-        #expect(await first.value == "tok")
+        #expect(await first.value == Self.tokens)
         #expect(auth.calls == 1)
         #expect(model.state == .idle)
     }
@@ -46,7 +48,7 @@ import UIKit
     @Test("spec:onboarding/cancelled-sign-in-shows-no-error")
     func cancelAfterFailure_clearsTheMessage_andAllowsAnotherTap() async {
         let auth = FakeAuthService([
-            .failure(SignInError.offline), .failure(SignInError.cancelled), .success("tok")
+            .failure(SignInError.offline), .failure(SignInError.cancelled), .success(Self.tokens)
         ])
         let model = SignInViewModel(auth: auth)
         let presenter = UIViewController()
@@ -57,7 +59,7 @@ import UIKit
         #expect(await model.signIn(presenting: presenter) == nil)
         #expect(model.state == .idle)
 
-        #expect(await model.signIn(presenting: presenter) == "tok")
+        #expect(await model.signIn(presenting: presenter) == Self.tokens)
         #expect(auth.calls == 3)
     }
 
@@ -95,6 +97,43 @@ import UIKit
         #expect(await noWindowModel.signIn(presenting: nil) == nil)
         #expect(message(noWindowModel) == generic)
         #expect(noWindowAuth.calls == 0)
+    }
+
+    @Test("spec:onboarding/ended-sign-in-is-explained")
+    func endedNotice_saysMessagesAreStillHere() {
+        let model = SignInViewModel(auth: FakeAuthService([]))
+
+        model.show(.ended)
+
+        #expect(message(model) == "Your sign-in has ended. Sign in again to carry on. "
+            + "Your messages are still on this iPhone.")
+    }
+
+    @Test("spec:onboarding/refused-account-is-explained")
+    func otherAccountNotice_saysWhatToDo() {
+        let model = SignInViewModel(auth: FakeAuthService([]))
+
+        model.show(.otherAccount)
+
+        #expect(message(model) == "This iPhone has another account's messages. Sign in with that account. "
+            + "To use a different one, delete Cloak first, which removes the messages and keys on this iPhone.")
+    }
+
+    @Test func failedNotice_showsGenericFailure() {
+        let model = SignInViewModel(auth: FakeAuthService([]))
+
+        model.show(.failed)
+
+        #expect(message(model) == generic)
+    }
+
+    @Test func noticeShown_nextAttempt_clearsIt() async {
+        let model = SignInViewModel(auth: FakeAuthService([.failure(SignInError.cancelled)]))
+        model.show(.ended)
+
+        #expect(await model.signIn(presenting: UIViewController()) == nil)
+
+        #expect(model.state == .idle)
     }
 
     @Test func nonSignInError_showsGenericFailure() async {

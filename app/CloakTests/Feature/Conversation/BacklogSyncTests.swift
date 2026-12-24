@@ -19,7 +19,7 @@ import Testing
         cursor: BacklogCursorStore
     ) -> BacklogSync {
         BacklogSync(client: client, crypto: crypto, repository: repository, cursor: cursor,
-                    mySub: Self.mySub, tokenProvider: { "t" })
+                    mySub: Self.mySub, tokens: FakeAccessTokens())
     }
 
     /// The locally-derived key every message from `bob` must land under, regardless of what
@@ -294,6 +294,27 @@ import Testing
         #expect(client.requestedCursors == [nil, "cur-1"])
     }
 
+    @Test func refusedPage_renewsAndContinues() async throws {
+        let harness = try makeHarness()
+        let content = try MessageContent(sentAt: Date(timeIntervalSince1970: 5), text: "hi").serialized()
+        let ciphertext = Data("ct".utf8).base64EncodedString()
+        let client = FakeMessageHistoryClient(pages: [
+            BacklogPage(messages: [backlogMessage(id: "m1", ciphertext: ciphertext, cursor: "cur-1")], hasMore: true),
+            BacklogPage(messages: [backlogMessage(id: "m2", ciphertext: ciphertext, cursor: "cur-2")], hasMore: false)
+        ], refusedRequest: 2)
+        let crypto = FakeMessageCrypto(decryptResult: content)
+        let sync = makeSync(client: client, crypto: crypto, repository: harness.repository, cursor: harness.cursor)
+
+        let outcome = await sync.sync()
+
+        #expect(outcome == .completed)
+        #expect(client.requestedCursors == [nil, "cur-1", "cur-1"])
+        #expect(client.accessTokens == ["access-old", "access-old", "access-new"])
+        #expect(crypto.decryptCallCount == 2)
+        let stored = try harness.repository.loadThread(conversationId: Self.bobConversation)
+        #expect(stored.map(\.messageId).sorted() == ["m1", "m2"])
+    }
+
     /// A fetch that never lands is a different story to tell the user than a message that cannot be
     /// opened, and neither may be swallowed.
     @Test func reportsUnreachableWhenTheBacklogCannotBeFetched() async throws {
@@ -301,7 +322,7 @@ import Testing
         let sync = BacklogSync(
             client: FailingMessageHistoryClient(), crypto: FakeMessageCrypto(decryptResult: Data()),
             repository: harness.repository, cursor: harness.cursor, mySub: Self.mySub,
-            tokenProvider: { "t" })
+            tokens: FakeAccessTokens())
 
         let outcome = await sync.sync()
 

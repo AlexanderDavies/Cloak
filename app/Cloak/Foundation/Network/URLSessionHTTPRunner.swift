@@ -23,3 +23,13 @@ struct URLSessionHTTPGetRunner: HTTPGetRunner {
         return data
     }
 }
+
+/// Real `HTTPFormRunner` over `URLSession` (platform edge; excluded from coverage).
+/// Returns every HTTP reply with its status; throws `URLError` when there is none.
+struct URLSessionHTTPFormRunner: HTTPFormRunner {
+    func post(_ request: URLRequest) async throws -> (body: Data, status: Int) {
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        return (data, http.statusCode)
+    }
+}

@@ -1,8 +1,19 @@
 import Foundation
 import UIKit
 
+/// Something the user must be told on the sign-in screen that did not come from the running attempt.
+enum SignInNotice: Equatable {
+    /// Keycloak ended the earlier sign-in.
+    case ended
+    /// The device holds another account's messages.
+    case otherAccount
+    /// The sign-in could not be used.
+    case failed
+}
+
 /// Drives the sign-in screen (keel-ios:screens-and-design-system): runs ``AuthService/login(presenting:)`` once at a
-/// time and turns its ``SignInError`` into the text the user sees. The token is returned to the caller, never stored.
+/// time and turns its ``SignInError`` into the text the user sees. The tokens are returned to the caller, never
+/// stored.
 @MainActor @Observable
 final class SignInViewModel {
     enum State: Equatable {
@@ -20,20 +31,20 @@ final class SignInViewModel {
         self.auth = auth
     }
 
-    /// Returns the access token on success, else `nil`. A call while a sign-in is running returns `nil` at once.
+    /// Returns the sign-in's tokens on success, else `nil`. A call while a sign-in is running returns `nil` at once.
     /// With no `presenter` (no window to present from) it fails with the generic text without calling `auth`.
-    func signIn(presenting presenter: UIViewController?) async -> String? {
+    func signIn(presenting presenter: UIViewController?) async -> AuthTokens? {
         guard state != .signingIn else { return nil }
         guard let presenter else {
             Self.log.error("Sign-in failed no window to present from")
-            state = .failed(Self.message(for: .failed))
+            state = .failed(Self.message(for: SignInError.failed))
             return nil
         }
         state = .signingIn
         do {
-            let token = try await auth.login(presenting: presenter)
+            let tokens = try await auth.login(presenting: presenter)
             state = .idle
-            return token
+            return tokens
         } catch {
             // `login` throws only `SignInError`; anything else is a slip and gets the generic text.
             let signInError = error as? SignInError ?? .failed
@@ -46,6 +57,24 @@ final class SignInViewModel {
                 state = .failed(Self.message(for: signInError))
             }
             return nil
+        }
+    }
+
+    /// Shows `notice` until the next attempt.
+    func show(_ notice: SignInNotice) {
+        state = .failed(Self.message(for: notice))
+    }
+
+    private static func message(for notice: SignInNotice) -> LocalizedStringResource {
+        switch notice {
+        case .ended:
+            "Your sign-in has ended. Sign in again to carry on. Your messages are still on this iPhone."
+        case .otherAccount:
+            """
+            This iPhone has another account's messages. Sign in with that account. To use a different one, delete \
+            Cloak first, which removes the messages and keys on this iPhone.
+            """
+        case .failed: message(for: SignInError.failed)
         }
     }
 

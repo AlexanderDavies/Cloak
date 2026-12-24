@@ -1,0 +1,23 @@
+{
+  "lane": "feature",
+  "reviews": {
+    "code": {
+      "verdict": "approve",
+      "sha": "c309a7540775a9cbd5c7da0a70d2423617ed69b1",
+      "tree": "1394604fb72e7edb688f934edd9ba414680cf3b5",
+      "fork_tree": "e51c57f1cec9fd934352dd1ac1b3ae8874817460"
+    },
+    "spec": {
+      "verdict": "approve",
+      "sha": "c309a7540775a9cbd5c7da0a70d2423617ed69b1",
+      "tree": "1394604fb72e7edb688f934edd9ba414680cf3b5",
+      "fork_tree": "e51c57f1cec9fd934352dd1ac1b3ae8874817460"
+    },
+    "stack": {
+      "verdict": "approve",
+      "sha": "c309a7540775a9cbd5c7da0a70d2423617ed69b1",
+      "tree": "1394604fb72e7edb688f934edd9ba414680cf3b5",
+      "fork_tree": "e51c57f1cec9fd934352dd1ac1b3ae8874817460"
+    }
+  }
+}

@@ -1,7 +1,7 @@
 package com.cloak.server;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.awaitility.Awaitility.await;
 
 import com.cloak.server.domain.message.ConversationId;
@@ -10,6 +10,9 @@ import com.cloak.server.port.output.message.MessageRepositoryPort;
 import com.cloak.server.support.IntegrationTestBase;
 import com.cloak.server.support.Tokens;
 import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.WebSocket;
+import java.net.http.WebSocketHandshakeException;
 import java.time.Duration;
 import java.util.Base64;
 import org.junit.jupiter.api.Tag;
@@ -61,16 +64,32 @@ class WebSocketIngestIntegrationTest extends IntegrationTestBase {
   @Test
   @Tag("spec:messaging/unauthenticated-client-is-rejected")
   void unauthenticatedClient_isRejected() {
-    // No bearer header: the resource-server filter chain must reject the HTTP upgrade, so the
-    // handshake future completes exceptionally.
-    assertThatThrownBy(
+    assertThat(refusedHandshakeStatus(handshake())).isEqualTo(401);
+  }
+
+  @Test
+  @Tag("spec:messaging/unauthenticated-client-is-rejected")
+  void invalidTokenClient_isRejected() {
+    WebSocket.Builder handshake = handshake().header("Authorization", "Bearer not-a-token");
+
+    assertThat(refusedHandshakeStatus(handshake)).isEqualTo(401);
+  }
+
+  // The JDK client, because a failed handshake keeps the server's response: the app renews its
+  // token and retries only on a 401.
+  private static WebSocket.Builder handshake() {
+    return HttpClient.newHttpClient().newWebSocketBuilder().connectTimeout(Duration.ofSeconds(30));
+  }
+
+  private int refusedHandshakeStatus(WebSocket.Builder handshake) {
+    Throwable failure =
+        catchThrowable(
             () ->
-                new StandardWebSocketClient()
-                    .execute(
-                        new TextWebSocketHandler() {},
-                        new WebSocketHttpHeaders(),
-                        URI.create("ws://localhost:" + port + "/ws"))
-                    .get())
-        .isInstanceOf(Exception.class);
+                handshake
+                    .buildAsync(
+                        URI.create("ws://localhost:" + port + "/ws"), new WebSocket.Listener() {})
+                    .join());
+    assertThat(failure).hasCauseInstanceOf(WebSocketHandshakeException.class);
+    return ((WebSocketHandshakeException) failure.getCause()).getResponse().statusCode();
   }
 }

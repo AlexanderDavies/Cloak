@@ -52,7 +52,7 @@ Keep this table current as servers and apps join the realm.
 
 | Client | Kind (server, app, service) | Flow | Audience it receives or requests |
 |--------|-----------------------------|------|----------------------------------|
-| `cloak-ios` | app | Authorization code + PKCE (S256), public | adds `cloak-api` via an audience mapper |
+| `cloak-ios` | app | Authorization code + PKCE (S256), public, with `offline_access` | adds `cloak-api` via an audience mapper |
 | `cloak-api` | server (resource server) | bearer-only | `cloak-api` (what the server validates) |
 | `cloak-server-admin` | service (server → Admin API, user lookup) | client credentials | Keycloak Admin API (`view-users`, scope-mapped; secret `${CLOAK_SERVER_ADMIN_SECRET}`) |
 | `dev-cli` | local only, created by `setup` (never in the realm file) | password grant | `cloak-api` via an audience mapper |
@@ -74,6 +74,10 @@ Keep this table current as servers and apps join the realm.
   scope), so `setup` gives `dev-cli` that mapper; roadmap R5 covers the rest.
   Keycloak listens on 8081 with no published management port; its health check reads port 9000 inside the
   container. Export realm changes by hand from the admin console until `export-realm.sh` lands.
+- **Saved sign-ins last 30 days since their last renewal, with no maximum** (`offlineSessionIdleTimeout`,
+  `offlineSessionMaxLifespanEnabled: false`). On purpose, though Keel's rule asks for a maximum: a messenger that signs
+  people out on a fixed date stops them reading new messages for no security gain, the app is behind Face ID or the
+  passcode, each renewal token works once, and a lost phone's sign-in can be revoked (see `README.md`).
 - **Not yet in the realm (roadmap H6):** a password policy, email verification and OTP / WebAuthn required actions.
   Turning them on changes self-registration (the onboarding spec), and email verification needs a local mail catcher.
 - The admin console login comes from `.env` (copied from `.env.example` by `../dev.sh up`); `docker-compose.yml`

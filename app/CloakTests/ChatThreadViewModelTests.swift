@@ -86,7 +86,7 @@ import LibSignalClient
             establisher: establisher,
             crypto: alice.crypto,
             transport: transport,
-            tokenProvider: { "test-token" })
+            tokens: FakeAccessTokens())
     }
 
     /// A fresh temp-file SQLCipher-backed repository, independent of the SignalKeyStore databases.

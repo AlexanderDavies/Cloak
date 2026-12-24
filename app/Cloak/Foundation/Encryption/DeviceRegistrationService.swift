@@ -9,7 +9,7 @@ protocol RegistrationState: Sendable {
 
 /// Orchestrates first-run device key registration (app/CLAUDE.md encryption boundary).
 ///
-/// On the first launch `ensureRegistered(accessToken:)` generates key material, builds the public
+/// On the first launch `ensureRegistered(tokens:)` generates key material, builds the public
 /// bundle, publishes it to the server, then marks the device registered. On failure the device
 /// stays unregistered and a retry publishes the stored identity again with new one-time prekeys.
 /// Once registered, the method is a no-op; if the flag or the stored keys cannot be read it
@@ -24,7 +24,7 @@ struct DeviceRegistrationService: Sendable {
     /// publishes the bundle. No-op if already registered. Throws, generating nothing, if the flag or
     /// the stored keys cannot be read. Throws on persist or publish failure, leaving the device
     /// unregistered so the next launch retries.
-    func ensureRegistered(accessToken: String) async throws {
+    func ensureRegistered(tokens: any AccessTokens) async throws {
         // An unreadable flag throws here, before any key is generated: guessing "unregistered" would
         // replace the identity of a device that may already be registered.
         if try state.isRegistered() { return }
@@ -43,7 +43,7 @@ struct DeviceRegistrationService: Sendable {
         // bundle the server holds (the server replaces the device's earlier bundle).
         try vault.persist(keys)
         let bundle = try PublicKeyBundle(from: keys, deviceId: 1)
-        try await publisher.publish(bundle, accessToken: accessToken)
+        try await tokens.authorized { try await publisher.publish(bundle, accessToken: $0) }
         state.markRegistered()
     }
 }

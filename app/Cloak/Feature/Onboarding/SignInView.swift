@@ -5,7 +5,7 @@ import UIKit
 /// coverage.
 struct SignInView: View {
     let model: SignInViewModel
-    let onSignedIn: (String) -> Void
+    let onSignedIn: (AuthTokens) async -> Void
 
     private var isSigningIn: Bool { model.state == .signingIn }
 
@@ -56,14 +56,15 @@ struct SignInView: View {
     }
 
     private func signIn() async {
-        if let token = await model.signIn(presenting: Self.topViewController()) {
-            onSignedIn(token)
+        if let tokens = await model.signIn(presenting: Self.presenter()) {
+            await onSignedIn(tokens)
         }
     }
 
-    private static func topViewController() -> UIViewController? {
+    /// From the app's own window, never the key window: that can be the cover's, which goes away.
+    private static func presenter() -> UIViewController? {
         let scene = UIApplication.shared.connectedScenes.first { $0.activationState == .foregroundActive }
-        return (scene as? UIWindowScene)?.keyWindow?.rootViewController
+        return (scene as? UIWindowScene)?.frontAppWindow?.rootViewController
     }
 }
 
@@ -71,9 +72,9 @@ struct SignInView: View {
 @MainActor
 private struct PreviewAuthService: AuthService {
     /// `nil` keeps the sign-in running.
-    let outcome: Result<String, SignInError>?
+    let outcome: Result<AuthTokens, SignInError>?
 
-    func login(presenting: UIViewController) async throws -> String {
+    func login(presenting: UIViewController) async throws -> AuthTokens {
         guard let outcome else {
             try await Task.sleep(for: .seconds(3600))
             throw SignInError.cancelled
@@ -84,14 +85,14 @@ private struct PreviewAuthService: AuthService {
 
 /// A model that has already run one sign-in with `outcome`.
 @MainActor
-private func previewModel(_ outcome: Result<String, SignInError>?) -> SignInViewModel {
+private func previewModel(_ outcome: Result<AuthTokens, SignInError>?) -> SignInViewModel {
     let model = SignInViewModel(auth: PreviewAuthService(outcome: outcome))
     Task { _ = await model.signIn(presenting: UIViewController()) }
     return model
 }
 
 #Preview("Idle") {
-    SignInView(model: SignInViewModel(auth: PreviewAuthService(outcome: .success("token")))) { _ in }
+    SignInView(model: SignInViewModel(auth: PreviewAuthService(outcome: nil))) { _ in }
 }
 
 #Preview("Signing in") {

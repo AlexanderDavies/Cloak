@@ -7,6 +7,8 @@ import SwiftUI
 /// excluded from coverage (keel-ios:testing).
 struct StartConversationView: View {
     @State var model: StartConversationViewModel
+    /// Changes when the user has signed in again.
+    let signedInAgain: Int
     let onReady: (ResolvedRecipient) -> Void
 
     var body: some View {
@@ -29,6 +31,7 @@ struct StartConversationView: View {
         }
         .padding()
         .navigationTitle("New Conversation")
+        .onChange(of: signedInAgain) { model.signedInAgain() }
     }
 
     @ViewBuilder

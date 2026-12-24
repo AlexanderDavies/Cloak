@@ -63,8 +63,18 @@ conversation list:
    can create an account directly from the login screen. Closing the login sheet shows no message; any other
    failure says why: offline ("You're offline. Check your connection and try again."), Keycloak unavailable
    ("Cloak's sign-in service isn't available right now. Try again in a moment.") or anything else ("Couldn't sign
-   in. Try again."). The cause is logged by case name and code, never its description; the access token stays in
-   memory only.
+   in. Try again."). The cause is logged by case name and code, never its description. Every sign-in uses a
+   private browser session, so Keycloak always asks for credentials, and asks for a long-lived sign-in
+   (`offline_access`), which is saved in the device-only Keychain and restored at the next launch, behind the
+   lock and without the network. The first account to sign in owns the device's data: any other account is
+   refused with an explanation and that one sign-in is ended in Keycloak, and a saved sign-in that does not match the owner (after a reinstall, say) is
+   deleted. While the app runs, every request and chat connection gets its access token from one `SignInSession`,
+   which renews it shortly before it expires; if the server still answers 401, the token is renewed and the request
+   or connection is tried once more. A message sent while the chat is still connecting waits for that attempt, then goes
+   out in order, or shows as Failed if the attempt fails or the chat is closed; a message already handed to an open
+   connection is never sent again. If Keycloak rejects a renewal, the sign-in has ended: the saved copy is deleted and
+   the sign-in screen covers the open screens and says so. Messages, keys and an unsent draft are kept, and signing in
+   with the same account returns to the same screen. It then fetches missed messages and connects an open chat again.
 2. **"Setting up secure keys…"** — the app generates a libsignal device-key bundle entirely on-device
    (identity key pair, signed prekey, 100 one-time prekeys). The public bundle is published to the server
    via `PUT /v1/keys`. **Private keys never leave the device**; they are stored in the
@@ -90,9 +100,16 @@ conversation list:
    A send interrupted by the app being killed shows as Failed on the next launch. All libsignal
    operations share one lock, so backlog sync, live receive and sending never race on a session.
 
+**App lock.** Cloak locks when it launches with a saved sign-in, and after 60 seconds or more in the background;
+Face ID, Touch ID or the iPhone's passcode opens it. `AppLock` decides, and `SceneCover` keeps an opaque window over
+everything, sheets and keyboard included, while the app is locked or not active, so the app switcher shows only the
+logo. On an iPhone with no passcode the app does not lock and the sign-in is not saved. `SessionModel` decides which
+screen shows, and nothing shows until the saved sign-in has been read.
+
 Local encrypted history (GRDB `message` table in the same SQLCipher database as the keys) is
 **authoritative** for what a device has seen: Double-Ratchet decryption is destructive, so a message
-can only ever be decrypted once and the server cannot re-serve it afterwards. On launch/foreground,
+can only ever be decrypted once and the server cannot re-serve it afterwards. When the conversation list
+appears, is pulled down, or the user signs in again,
 `BacklogSync` pulls `GET /v1/messages` from the device's stored high-water mark, decrypts each
 not-yet-seen message exactly once, and persists it; delivery via the live `/ws` frame and the
 backlog pull both dedupe on `messageId`, so the same message is never rendered twice regardless of
@@ -117,9 +134,10 @@ error's case, or else the error's type name, never its description, which can ho
 Filter them in Console by subsystem `com.cloak.app`, the bundle id.
 Screens follow the same rule: a failure shows fixed text for what failed (a history read, a send, the inbound
 stream, an unreadable message, a lookup), and the error behind it is logged with `Log.kind(of:)`; an error's
-description never reaches the screen. A lookup failure also says why: offline (no network), an expired session
-(401: relaunch to sign in again, as the token is not refreshed), or the server unavailable (5xx, 429, or unreachable
-or timed out while online); the client maps every failure to `UserLookupError`, so no HTTP or URL error leaves it.
+description never reaches the screen. A lookup failure also says why: offline (no network), a sign-in that
+could not be confirmed (401 again after the token was renewed), or the server or Keycloak unavailable (5xx, 429, or
+unreachable or timed out while online); the client maps every failure to `UserLookupError`, and a renewal that fails
+throws `RenewalError`, so no HTTP or URL error reaches the screen.
 
 Key generation uses [LibSignalClient](https://github.com/signalapp/libsignal) (CocoaPods, prebuilt FFI
 binary). The on-device database is encrypted via GRDB/SQLCipher; the passphrase is a 32-byte random
@@ -151,7 +169,8 @@ SIM="iPhone 17" ./scripts/coverage.sh   # Swift Testing + coverage; fails below 
 
 Tests run against a **mocked** `MessageTransport` — no backend required. SwiftLint runs as a build phase
 and fails on violations. The coverage gate counts the app's own sources, excluding pure views, the app
-entry, and platform-edge adapters (the real WebSocket/AppAuth, verified by manual E2E).
+entry, and platform-edge adapters (the real WebSocket, AppAuth and LocalAuthentication,
+verified by manual E2E).
 
 ## Architecture
 

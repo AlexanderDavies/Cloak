@@ -28,10 +28,15 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
     /// Shown for an inbound message that cannot be opened; the error's own text never reaches the screen.
     private static let unreadableMessage = "A message couldn't be opened on this device and was skipped."
 
+    private static let connectFailedMessage = "Couldn't connect for new messages. Reopen the conversation to retry."
+    private static let sendFailedMessage = "Your message couldn't be sent."
+
     /// Ordered (by `sentAt`) list of message bubbles in this thread.
     private(set) var bubbles: [ChatBubble] = []
     /// Non-nil when a transport, encrypt, or decrypt operation fails.
     private(set) var error: String?
+    /// Goes up when the ended connection is wanted again; the view then runs ``start()`` again.
+    private(set) var restartCount = 0
 
     private let recipient: ResolvedRecipient
     private let myDeviceId: UInt32
@@ -41,7 +46,7 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
     private let establisher: SessionEstablishing
     private let crypto: MessageCrypting
     private let transport: MessageTransport
-    private let tokenProvider: @Sendable () async throws -> String
+    private let tokens: any AccessTokens
 
     /// Canonical id shared with the server (`ConversationKey.of`), computed once from the two
     /// participant subs — cheap and immutable for the lifetime of this thread.
@@ -55,6 +60,18 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
     /// (rather than each fetching a bundle + re-running X3DH, consuming extra one-time prekeys).
     @ObservationIgnored private var establishTask: Task<Void, Error>?
 
+    /// The connection attempt in progress, by its number; `nil` when there is none.
+    @ObservationIgnored private var attempt: Int?
+    @ObservationIgnored private var attemptCount = 0
+    /// The user has signed in again since the attempt in progress began, so its failure may be the old sign-in's.
+    @ObservationIgnored private var connectsOnceMore = false
+    /// The open connection, by its attempt's number; `nil` once it has ended.
+    @ObservationIgnored private var connection: Int?
+    /// Messages sent while connecting, oldest first, each waiting for its turn to go out.
+    @ObservationIgnored private var waiting: [CheckedContinuation<Void, any Error>] = []
+    /// Whether a message that waited is going out now, so the next one waits for it.
+    @ObservationIgnored private var isSendingWaiting = false
+
     init(
         recipient: ResolvedRecipient,
         myDeviceId: UInt32,
@@ -64,7 +81,7 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
         establisher: SessionEstablishing,
         crypto: MessageCrypting,
         transport: MessageTransport,
-        tokenProvider: @escaping @Sendable () async throws -> String
+        tokens: any AccessTokens
     ) {
         self.recipient = recipient
         self.myDeviceId = myDeviceId
@@ -74,11 +91,12 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
         self.establisher = establisher
         self.crypto = crypto
         self.transport = transport
-        self.tokenProvider = tokenProvider
+        self.tokens = tokens
         self.conversationId = ConversationKey.of([mySub, recipient.sub])
     }
 
-    /// Restores this thread from local encrypted history (call from the view's `.task`, before `start`).
+    /// Restores this thread from local encrypted history (call from the view's `.task`, before `start`). Called again,
+    /// it adds what has been stored since and keeps what is on screen, some of which may not be stored.
     ///
     /// A read failure surfaces on `self.error` and leaves `bubbles` untouched — local history is
     /// authoritative (decrypt-once means the server cannot re-serve it), so a failed read must never
@@ -86,8 +104,14 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
     /// screen from a live message that arrived first.
     func loadHistory() {
         do {
-            bubbles = try repository.loadThread(conversationId: conversationId).map {
+            let stored = try repository.loadThread(conversationId: conversationId).map {
                 ChatBubble(id: $0.messageId, text: $0.body, isMine: $0.isMine, sentAt: $0.sentAt, status: $0.status)
+            }
+            if bubbles.isEmpty {
+                bubbles = stored
+            } else {
+                let shown = Set(bubbles.map(\.id))
+                stored.filter { !shown.contains($0.id) }.forEach(insert)
             }
         } catch {
             Self.log.error("History read failed \(Log.kind(of: error), privacy: .public)")
@@ -98,17 +122,18 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
     /// Connects the transport, then subscribes to the inbound stream and routes each envelope to
     /// `receive(_:)`.
     ///
-    /// Lifecycle (called once from the view's `.task` modifier):
-    /// 1. Acquires a token from `tokenProvider` and calls `transport.connect`.
+    /// Lifecycle (called from the view's `.task` modifier, again for each new ``restartCount``):
+    /// 1. Connects with a token from `tokens`, renewing it and connecting once more if the server refuses it.
     /// 2. Opens the inbound stream and iterates until the transport fails or the task is cancelled.
     ///
     /// Maps a terminal stream error to `self.error` (keel-ios:api-and-errors: surfaced-error discipline —
     /// never silently drop). `CancellationError` is swallowed because it indicates the view was
     /// dismissed, not a messaging failure.
     func start() async {
+        var current: Int?
+        defer { if connection == current { connection = nil } }
         do {
-            let token = try await tokenProvider()
-            try await transport.connect(accessToken: token)
+            current = try await connect()
             let stream = await transport.inbound()
             for try await envelope in stream {
                 await receive(envelope)
@@ -117,11 +142,65 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
             // View dismissed — not an error to surface.
         } catch {
             Self.log.error("Inbound stream failed \(Log.kind(of: error), privacy: .public)")
-            self.error = "Couldn't connect for new messages. Reopen the conversation to retry."
+            self.error = Self.connectFailedMessage
         }
     }
 
-    /// Lazily ensures a PQXDH session, then encrypts and sends `text`.
+    /// Opens the connection, retried once after a 401, then lets the messages that waited for it go out, or fails
+    /// them. Closing the chat fails them at once, without waiting for a renewal or handshake to notice. Returns the
+    /// attempt's number.
+    private func connect() async throws -> Int {
+        attemptCount += 1
+        let current = attemptCount
+        attempt = current
+        do {
+            try await withTaskCancellationHandler {
+                try await openConnection()
+                try Task.checkCancellation()
+            } onCancel: {
+                Task { @MainActor [weak self] in self?.finish(current, with: .failure(CancellationError())) }
+            }
+            finish(current, with: .success(()))
+            return current
+        } catch {
+            finish(current, with: .failure(error))
+            throw error
+        }
+    }
+
+    /// Ignores an attempt that is already over or was replaced by a newer one, which the messages then wait for.
+    private func finish(_ finished: Int, with result: Result<Void, any Error>) {
+        guard attempt == finished else { return }
+        attempt = nil
+        switch result {
+        case .success:
+            connection = finished
+            // The ended connection's error can arrive after the user signed in again.
+            if error == Self.connectFailedMessage { error = nil }
+            if !isSendingWaiting { sendNextWaiting() }
+        case let .failure(error):
+            let failed = waiting
+            waiting = []
+            for message in failed { message.resume(throwing: error) }
+        }
+    }
+
+    /// Runs `deliver` at once, or, while connecting, once connected and after the messages sent before it. One at a
+    /// time, so they are encrypted and sent in order. Throws without running it when the attempt fails.
+    private func whenConnected(_ deliver: () async throws -> Void) async throws {
+        guard attempt != nil || isSendingWaiting else { return try await deliver() }
+        try await withCheckedThrowingContinuation { waiting.append($0) }
+        defer { sendNextWaiting() }
+        try await deliver()
+    }
+
+    private func sendNextWaiting() {
+        isSendingWaiting = attempt == nil && !waiting.isEmpty
+        if isSendingWaiting { waiting.removeFirst().resume() }
+    }
+
+    /// Lazily ensures a PQXDH session, then encrypts and sends `text`. While the chat is connecting, all of that
+    /// waits for the connection.
     ///
     /// On the first call to a new peer:
     /// 1. Fetches the recipient's pre-key bundle via `bundleClient`.
@@ -142,17 +221,10 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
         do {
             try repository.save(stored)
             insert(ChatBubble(id: messageId, text: text, isMine: true, sentAt: content.sentAt, status: .sending))
-            try await ensureSession()
-            let payload = try crypto.encrypt(try content.serialized(), to: recipient.sub, deviceId: recipient.deviceId)
-            let envelope = MessageEnvelope(
-                messageId: messageId,
-                toSub: recipient.sub,
-                toDeviceId: recipient.deviceId,
-                fromDeviceId: myDeviceId,
-                messageType: payload.type,
-                conversationId: conversationId,
-                ciphertext: payload.ciphertext.base64EncodedString())
-            try await transport.send(envelope)
+            try await whenConnected {
+                try await ensureSession()
+                try await transport.send(try encrypt(content, messageId: messageId))
+            }
             storeStatus(messageId, .sent)
             setStatus(messageId, .sent)
         } catch {
@@ -160,8 +232,20 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
             setStatus(messageId, .failed)
             Self.log.error(
                 "Send failed messageId=\(messageId, privacy: .public) \(Log.kind(of: error), privacy: .public)")
-            self.error = "Your message couldn't be sent."
+            self.error = Self.sendFailedMessage
         }
+    }
+
+    private func encrypt(_ content: MessageContent, messageId: String) throws -> MessageEnvelope {
+        let payload = try crypto.encrypt(try content.serialized(), to: recipient.sub, deviceId: recipient.deviceId)
+        return MessageEnvelope(
+            messageId: messageId,
+            toSub: recipient.sub,
+            toDeviceId: recipient.deviceId,
+            fromDeviceId: myDeviceId,
+            messageType: payload.type,
+            conversationId: conversationId,
+            ciphertext: payload.ciphertext.base64EncodedString())
     }
 
     /// Records a send's outcome. A failed write is logged by message id and leaves the stored row as it
@@ -194,9 +278,10 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
             try await existing.value
             return
         }
-        let task = Task { [bundleClient, establisher, tokenProvider, recipient] in
-            let token = try await tokenProvider()
-            let bundle = try await bundleClient.fetchBundle(sub: recipient.sub, accessToken: token)
+        let task = Task { [bundleClient, establisher, tokens, recipient] in
+            let bundle = try await tokens.authorized {
+                try await bundleClient.fetchBundle(sub: recipient.sub, accessToken: $0)
+            }
             try establisher.establishOutbound(with: bundle, recipientSub: recipient.sub)
         }
         establishTask = task
@@ -275,5 +360,33 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
     private func setStatus(_ id: String, _ status: MessageStatus) {
         guard let bubbleIndex = bubbles.firstIndex(where: { $0.id == id }) else { return }
         bubbles[bubbleIndex].status = status
+    }
+}
+
+// MARK: - Signing in again
+
+extension ChatThreadViewModel {
+    /// Catches up after an ended sign-in: connects again unless a connection is open, and clears the errors of the old
+    /// one. Failed messages stay failed, for the user to send again.
+    func signedInAgain() {
+        if error == Self.connectFailedMessage || error == Self.sendFailedMessage { error = nil }
+        if attempt != nil {
+            connectsOnceMore = true
+        } else if connection == nil {
+            restartCount += 1
+        }
+    }
+
+    /// Tries once more, within the same attempt, for each time the user signed in again while it failed.
+    private func openConnection() async throws {
+        while true {
+            connectsOnceMore = false
+            do {
+                return try await tokens.authorized { [transport] in try await transport.connect(accessToken: $0) }
+            } catch where connectsOnceMore {
+                try Task.checkCancellation()
+                Self.log.notice("Connecting again after a new sign-in \(Log.kind(of: error), privacy: .public)")
+            }
+        }
     }
 }
