@@ -20,9 +20,9 @@ extension SignedInAgainTests {
         defer { window.close() }
         await screens.history.fetches.wait(for: 1)
 
-        try window.openFirstConversation()
+        try await window.openFirstConversation()
         await screens.transport.attempts.wait(for: 1)
-        let field = try #require(window.first(UITextField.self))
+        let field = try await window.shown(UITextField.self)
         field.insertText("an unsent draft")
         await waitUntil { app.model.needsSignIn }
         #expect(screens.transport.acceptedTokens.isEmpty)
@@ -52,7 +52,7 @@ extension SignedInAgainTests {
         signIns.count += 1
         await waitUntil { lookup.state == .idle }
 
-        #expect(window.first(UITextField.self)?.text == "bob")
+        #expect(try await window.shown(UITextField.self).text == "bob")
     }
 
     /// The list's error text promises it, so it works with no conversations too.
@@ -64,11 +64,14 @@ extension SignedInAgainTests {
         let screens = try SignedInScreens(app: app, refusing: first, accepting: nobody, hasHistory: hasHistory)
         await app.model.launch()
         await app.model.signedIn(first)
-        let window = try TestWindow(screens.list(signedInAgain: 0))
+        // The list's own follow-up sync stays out of the way, so the second one can only be the pull's.
+        let window = try TestWindow(screens.list(signedInAgain: 0, settleDelay: .seconds(3600)))
         defer { window.close() }
-        await screens.history.fetches.wait(for: 1)
+        // Read when it appears and after its first sync, which a pull would otherwise join.
+        await screens.repository.listReads.wait(for: 2)
+        #expect(screens.history.fetches.count == 1)
 
-        try window.pullDown()
+        try await window.pullDown()
         await screens.history.fetches.wait(for: 2)
     }
 }
@@ -127,12 +130,14 @@ private struct SignedInScreens {
             mySub: "alice", tokens: app.session)
     }
 
-    func list(signedInAgain: Int) -> ConversationListView {
+    func list(
+        signedInAgain: Int, settleDelay: Duration = ConversationListViewModel.settleDelay
+    ) -> ConversationListView {
         ConversationListView(
             lookup: FixedLookup(result: .failure(.notFound)), bundleClient: UnreachableBundleClient(),
             establisher: FixedSessions(exists: true), crypto: ReadableCrypto(), repository: repository,
             mySub: "alice", makeTransport: { transport }, backlogSync: sync, tokens: app.session,
-            signedInAgain: signedInAgain)
+            signedInAgain: signedInAgain, settleDelay: settleDelay)
     }
 }
 
@@ -156,18 +161,24 @@ private struct TestWindow {
     }
 
     /// Taps the list's first row.
-    func openFirstConversation() throws {
-        window.layoutIfNeeded()
-        let list = try #require(first(UICollectionView.self))
-        list.layoutIfNeeded()
-        let row = IndexPath(item: 0, section: 0)
-        try #require(list.cellForItem(at: row) != nil)
-        list.delegate?.collectionView?(list, didSelectItemAt: row)
+    func openFirstConversation() async throws {
+        let list = try await shown(UICollectionView.self)
+        let row = try await shown(UICollectionViewCell.self)
+        list.delegate?.collectionView?(list, didSelectItemAt: try #require(list.indexPath(for: row)))
     }
 
-    func pullDown() throws {
-        window.layoutIfNeeded()
-        try #require(first(UIRefreshControl.self)).sendActions(for: .valueChanged)
+    func pullDown() async throws {
+        try await shown(UIRefreshControl.self).sendActions(for: .valueChanged)
+    }
+
+    /// The first view of a kind, as soon as a frame has it: SwiftUI can start a screen's task before its views exist.
+    /// Gives up when the test's time is over.
+    func shown<V: UIView>(_ type: V.Type) async throws -> V {
+        while true {
+            if let view = first(type) { return view }
+            try Task.checkCancellation()
+            await NextFrame().wait()
+        }
     }
 
     func first<V: UIView>(_ type: V.Type) -> V? {
@@ -179,5 +190,25 @@ private struct TestWindow {
             return nil
         }
         return search(window)
+    }
+}
+
+/// Waits for the screen's next frame.
+@MainActor
+private final class NextFrame: NSObject {
+    private var waiter: CheckedContinuation<Void, Never>?
+
+    func wait() async {
+        let link = CADisplayLink(target: self, selector: #selector(drawn))
+        await withCheckedContinuation { continuation in
+            waiter = continuation
+            link.add(to: .main, forMode: .common)
+        }
+        link.invalidate()
+    }
+
+    @objc private func drawn() {
+        waiter?.resume()
+        waiter = nil
     }
 }

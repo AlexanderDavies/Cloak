@@ -32,7 +32,8 @@ struct ConversationListView: View {
         makeTransport: @escaping () -> any MessageTransport,
         backlogSync: any BacklogSyncing,
         tokens: any AccessTokens,
-        signedInAgain: Int
+        signedInAgain: Int,
+        settleDelay: Duration = ConversationListViewModel.settleDelay
     ) {
         self.lookup = lookup
         self.bundleClient = bundleClient
@@ -43,7 +44,8 @@ struct ConversationListView: View {
         self.makeTransport = makeTransport
         self.tokens = tokens
         self.signedInAgain = signedInAgain
-        _model = State(initialValue: ConversationListViewModel(repository: repository, backlogSync: backlogSync))
+        _model = State(initialValue: ConversationListViewModel(
+            repository: repository, backlogSync: backlogSync, settleDelay: settleDelay))
     }
 
     var body: some View {

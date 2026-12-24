@@ -151,13 +151,15 @@ final class MissedMessagesClient: MessageHistoryClient {
     }
 }
 
-/// Real storage that lets a test wait until a chat has read a given message from it.
+/// Real storage that lets a test wait until a chat has read a given message from it, or the list its rows.
+@MainActor
 final class WatchedRepository: MessageRepository {
     private struct Waiter {
         let messageId: String
         let continuation: CheckedContinuation<Void, Never>
     }
 
+    let listReads = EventCount()
     private let stored: GRDBMessageRepository
     private let state = OSAllocatedUnfairLock(initialState: (read: Set<String>(), waiters: [Waiter]()))
 
@@ -166,14 +168,18 @@ final class WatchedRepository: MessageRepository {
             database: EncryptedDatabase.open(path: ":memory:", passphrase: "test-pass"))
     }
 
-    func save(_ message: StoredMessage) throws { try stored.save(message) }
-    func contains(messageId: String) throws -> Bool { try stored.contains(messageId: messageId) }
-    func updateStatus(messageId: String, status: MessageStatus) throws {
+    nonisolated func save(_ message: StoredMessage) throws { try stored.save(message) }
+    nonisolated func contains(messageId: String) throws -> Bool { try stored.contains(messageId: messageId) }
+    nonisolated func updateStatus(messageId: String, status: MessageStatus) throws {
         try stored.updateStatus(messageId: messageId, status: status)
     }
-    func latestPerConversation() throws -> [StoredMessage] { try stored.latestPerConversation() }
+    /// Only the list's view model reads this, on the main actor.
+    nonisolated func latestPerConversation() throws -> [StoredMessage] {
+        MainActor.assumeIsolated { listReads.record() }
+        return try stored.latestPerConversation()
+    }
 
-    func loadThread(conversationId: String) throws -> [StoredMessage] {
+    nonisolated func loadThread(conversationId: String) throws -> [StoredMessage] {
         let thread = try stored.loadThread(conversationId: conversationId)
         let ready = state.withLock { state -> [Waiter] in
             state.read.formUnion(thread.map(\.messageId))
