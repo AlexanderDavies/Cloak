@@ -60,4 +60,12 @@ class MessageHistoryQueryAdapter implements MessageHistoryQueryPort {
             })
         .list();
   }
+
+  @Override
+  public boolean hasMessagesForEarlierKeys(String recipientSub) {
+    return jdbc.sql(MessageHistoryQueries.ANY_FOR_EARLIER_KEYS)
+        .param("me", recipientSub)
+        .query(Boolean.class)
+        .single();
+  }
 }

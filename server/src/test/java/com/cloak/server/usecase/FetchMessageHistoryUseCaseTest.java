@@ -24,6 +24,11 @@ class FetchMessageHistoryUseCaseTest {
       this.capturedLimit = limit;
       return List.of();
     }
+
+    @Override
+    public boolean hasMessagesForEarlierKeys(String recipientSub) {
+      return false;
+    }
   }
 
   private int cappedLimitFor(Integer requestedLimit) {
