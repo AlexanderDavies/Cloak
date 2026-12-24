@@ -84,6 +84,12 @@ final class FakeClock: Sendable {
     }
 }
 
+/// For tests that never compare an ending with the sign-in it names.
+extension SignInSession {
+    func begin(_ tokens: AuthTokens) async { await begin(tokens, as: UUID()) }
+    func restore(_ tokens: AuthTokens) { restore(tokens, as: UUID()) }
+}
+
 /// Runs `script` on a session, lets the session go, and returns how many times it signalled an ending. The stream
 /// finishes with the session, so silence is counted rather than waited for.
 func countEndings(
