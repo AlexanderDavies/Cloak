@@ -85,21 +85,18 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
     /// Shows the stored history, then stays connected until the connection fails or the view's task is cancelled.
     /// Called from the view's `.task` modifier, again for each new ``restartCount``.
     ///
-    /// Maps a terminal connection error to `self.error` (keel-ios:api-and-errors: surfaced-error discipline —
-    /// never silently drop). `CancellationError` is swallowed because it indicates the view was
-    /// dismissed, not a messaging failure.
+    /// Neither error is dropped here: `CancellationError` means that the user left, and any other is already on
+    /// `self.error`, set by the connection's `onFailure` before the messages that failed with it.
     func start() async {
         // Listens before it reads the history, with no suspension in between, so no message's result is missed.
         let connection = openConnection()
-        if error == Self.connectFailedMessage { error = nil }
         loadHistory()
         do {
             try await connection.run()
         } catch is CancellationError {
             // View dismissed — not an error to surface.
         } catch {
-            // An ended connection's error can arrive after the user signed in again and the chat has a new one.
-            if self.connection === connection { self.error = Self.connectFailedMessage }
+            // Already shown by `onFailure`.
         }
     }
 
@@ -108,6 +105,7 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
         let connection = connections.connection(for: recipient)
         connection.onStatus = { [weak self] messageId, status in self?.show(status, for: messageId) }
         connection.onMessage = { [weak self] envelope in await self?.receive(envelope) }
+        connection.onFailure = { [weak self] in self?.error = Self.connectFailedMessage }
         self.connection = connection
         return connection
     }

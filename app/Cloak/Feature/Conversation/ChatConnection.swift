@@ -33,7 +33,9 @@ final class ChatConnection {
     var onStatus: (@MainActor (String, MessageStatus) -> Void)?
     /// Inbound messages go to the open chat only.
     var onMessage: (@MainActor (MessageEnvelope) async -> Void)?
-    /// Called once, when the connection has ended.
+    /// Tells the open chat that the connection failed, before it hears of the messages that fail with it.
+    var onFailure: (@MainActor () -> Void)?
+    /// Called once, when the connection has ended and all its messages have their result.
     var onEnd: (() -> Void)?
     var hasEnded: Bool { phase == .ended }
 
@@ -43,6 +45,7 @@ final class ChatConnection {
     private let conversationId: String
     /// Holds messages back until the connection is open.
     private let queue = SendQueue()
+    private let session: SessionSetup
 
     private var phase = Phase.idle
     private var visit: Visit?
@@ -55,23 +58,20 @@ final class ChatConnection {
     /// The user has signed in again since the attempt in progress began, so its failure may be the old sign-in's.
     private var connectsOnceMore = false
 
-    /// How many messages have been handed over and have no result yet.
-    private var unfinishedSends = 0
+    /// The ids of the messages handed over that have no result yet, oldest first.
+    private var unfinished: [String] = []
     /// The background time held after leaving, waiting for the last of them.
     private var allSent: CheckedContinuation<Void, Never>?
     private var holdsBackgroundTime = false
-
-    /// Whether a PQXDH session is already established with `recipient`.
-    private var sessionEstablished = false
-    /// In-flight session establishment, memoized so concurrent sends share one establishment
-    /// (rather than each fetching a bundle + re-running X3DH, consuming extra one-time prekeys).
-    private var establishTask: Task<Void, Error>?
 
     init(recipient: ResolvedRecipient, services: Services, transport: any MessageTransport) {
         self.recipient = recipient
         self.services = services
         self.transport = transport
         conversationId = ConversationKey.of([services.mySub, recipient.sub])
+        session = SessionSetup(
+            recipient: recipient, bundleClient: services.bundleClient, establisher: services.establisher,
+            tokens: services.tokens)
     }
 
     // MARK: - Opening and leaving the chat
@@ -84,9 +84,6 @@ final class ChatConnection {
         guard phase != .ended else { throw WebSocketTransportError.notConnected }
         visitCount += 1
         let number = visitCount
-        // The chat hears of the end before the messages held back fail, as nothing suspends in between: the error it
-        // goes on showing is theirs.
-        defer { if hasEnded { queue.fail(with: WebSocketTransportError.notConnected) } }
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { end in
                 visit?.end.resume(throwing: CancellationError())
@@ -105,7 +102,7 @@ final class ChatConnection {
         self.visit = nil
         isLeft = true
         visit.end.resume(throwing: CancellationError())
-        if unfinishedSends == 0 {
+        if unfinished.isEmpty {
             end(with: .failure(CancellationError()))
         } else {
             holdBackgroundTime()
@@ -126,7 +123,7 @@ final class ChatConnection {
     }
 
     private func waitUntilAllSent() async {
-        while unfinishedSends > 0 {
+        while !unfinished.isEmpty {
             await withCheckedContinuation { allSent = $0 }
         }
         holdsBackgroundTime = false
@@ -190,45 +187,51 @@ final class ChatConnection {
         }
     }
 
-    /// Ends the connection, once: later calls, such as the reader's after leaving, change nothing. With a chat open,
-    /// ``run()`` then fails the messages held back.
+    /// Ends the connection, once: later calls, such as the reader's after leaving, change nothing.
+    ///
+    /// Every unfinished message fails here, whatever it is waiting for, and before the chat can get a new connection:
+    /// a chat opened from then on would not hear of the result.
     private func end(with result: Result<Void, any Error>) {
         guard phase != .ended else { return }
         phase = .ended
         reader?.cancel()
+        session.end()
+        if visit != nil, case .failure = result { onFailure?() }
+        for messageId in unfinished { settle(messageId, as: .failed) }
+        queue.fail(with: WebSocketTransportError.notConnected)
         onEnd?()
-        if let visit {
-            self.visit = nil
-            visit.end.resume(with: result)
-        } else {
-            queue.fail(with: WebSocketTransportError.notConnected)
-        }
+        visit?.end.resume(with: result)
+        visit = nil
         disconnecting = Task { [transport] in await transport.disconnect() }
     }
 
     // MARK: - Sending
 
     /// Lazily ensures a PQXDH session, then encrypts and sends `content`. While connecting, all of that waits for the
-    /// connection. Returns once the message has its result, which is stored and reported to ``onStatus``.
+    /// connection. The message's result is stored and reported to ``onStatus``, at the latest when the connection ends.
     func send(_ content: MessageContent, messageId: String) async {
-        unfinishedSends += 1
-        defer { sendFinished() }
+        unfinished.append(messageId)
         do {
             try await queue.run {
-                try await ensureSession()
+                try await session.ensure()
+                // It may have failed with its connection meanwhile; encrypting it would only use up a key.
+                guard unfinished.contains(messageId) else { throw WebSocketTransportError.notConnected }
                 try await transport.send(try encrypt(content, messageId: messageId))
             }
-            report(.sent, for: messageId)
+            settle(messageId, as: .sent)
         } catch {
             Self.log.error(
                 "Send failed messageId=\(messageId, privacy: .public) \(Log.kind(of: error), privacy: .public)")
-            report(.failed, for: messageId)
+            settle(messageId, as: .failed)
         }
     }
 
-    private func sendFinished() {
-        unfinishedSends -= 1
-        guard unfinishedSends == 0 else { return }
+    /// Gives a message its result, once: one that failed with its connection stays failed.
+    private func settle(_ messageId: String, as status: MessageStatus) {
+        guard let index = unfinished.firstIndex(of: messageId) else { return }
+        unfinished.remove(at: index)
+        report(status, for: messageId)
+        guard unfinished.isEmpty else { return }
         if isLeft { end(with: .failure(CancellationError())) }
         allSent?.resume()
         allSent = nil
@@ -261,37 +264,5 @@ final class ChatConnection {
                 """)
         }
         onStatus?(messageId, status)
-    }
-
-    /// Ensures a PQXDH session with `recipient` exists, establishing one only if needed.
-    ///
-    /// - Reuses a session already in the encrypted store (e.g. a re-entered thread), so we don't
-    ///   re-run X3DH — which would burn another one-time prekey and reset the Double-Ratchet state.
-    /// - Memoizes the in-flight establishment so concurrent sends await one shared attempt
-    ///   instead of each fetching a bundle and establishing in parallel.
-    private func ensureSession() async throws {
-        if sessionEstablished { return }
-        if services.establisher.hasSession(recipientSub: recipient.sub, deviceId: recipient.deviceId) {
-            sessionEstablished = true
-            return
-        }
-        if let existing = establishTask {
-            try await existing.value
-            return
-        }
-        let task = Task { [services, recipient] in
-            let bundle = try await services.tokens.authorized {
-                try await services.bundleClient.fetchBundle(sub: recipient.sub, accessToken: $0)
-            }
-            try services.establisher.establishOutbound(with: bundle, recipientSub: recipient.sub)
-        }
-        establishTask = task
-        do {
-            try await task.value
-            sessionEstablished = true
-        } catch {
-            establishTask = nil  // allow a later send to retry establishment
-            throw error
-        }
     }
 }
