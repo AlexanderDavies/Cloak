@@ -26,6 +26,7 @@ final class ConnectionScenario {
     let repository: WatchedRepository
     let crypto: KeyedCrypto
     let bundles: HeldBundleClient
+    let sessions: CountingSessions
     let background = WatchedBackgroundTime()
     let connections: ChatConnections
 
@@ -36,11 +37,12 @@ final class ConnectionScenario {
         self.crypto = crypto
         repository = try WatchedRepository()
         bundles = HeldBundleClient()
+        sessions = CountingSessions(exists: hasSession)
         let queue = TransportQueue(transports)
         connections = ChatConnections(
             services: ChatConnection.Services(
                 mySub: "alice", myDeviceId: 1, repository: repository, bundleClient: bundles,
-                establisher: FixedSessions(exists: hasSession), crypto: crypto, tokens: FakeAccessTokens(),
+                establisher: sessions, crypto: crypto, tokens: FakeAccessTokens(),
                 background: background),
             makeTransport: { queue.next() })
     }
@@ -115,6 +117,22 @@ final class HeldBundleClient: PreKeyBundleClient {
         held?.resume()
         held = nil
     }
+}
+
+/// Counts the sessions set up. `exists` says whether there is one from the start.
+final class CountingSessions: SessionEstablishing {
+    private let exists: Bool
+    private let count = OSAllocatedUnfairLock(initialState: 0)
+
+    init(exists: Bool) { self.exists = exists }
+
+    var established: Int { count.withLock { $0 } }
+
+    func establishOutbound(with bundle: RemotePreKeyBundle, recipientSub: String) throws {
+        count.withLock { $0 += 1 }
+    }
+    func replaceSession(with bundle: RemotePreKeyBundle, recipientSub: String) throws {}
+    func hasSession(recipientSub: String, deviceId: UInt32) -> Bool { exists || established > 0 }
 }
 
 /// Leaves the content readable, makes each message for the next of `keys`, and counts what it decrypts.
