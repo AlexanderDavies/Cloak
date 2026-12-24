@@ -12,9 +12,12 @@ struct ConversationListView: View {
     let crypto: any MessageCrypting
     let repository: any MessageRepository
     let mySub: String
-    let wsURL: URL
+    /// Makes the connection of each chat that is opened.
+    let makeTransport: () -> any MessageTransport
     /// Gives each network call a current access token (keel-ios:auth-and-security).
     let tokens: any AccessTokens
+    /// Changes when the user has signed in again, for this screen and those it opens to catch up.
+    let signedInAgain: Int
 
     @State private var model: ConversationListViewModel
     @State private var path: [ConversationRoute] = []
@@ -26,9 +29,10 @@ struct ConversationListView: View {
         crypto: any MessageCrypting,
         repository: any MessageRepository,
         mySub: String,
-        wsURL: URL,
+        makeTransport: @escaping () -> any MessageTransport,
         backlogSync: any BacklogSyncing,
-        tokens: any AccessTokens
+        tokens: any AccessTokens,
+        signedInAgain: Int
     ) {
         self.lookup = lookup
         self.bundleClient = bundleClient
@@ -36,8 +40,9 @@ struct ConversationListView: View {
         self.crypto = crypto
         self.repository = repository
         self.mySub = mySub
-        self.wsURL = wsURL
+        self.makeTransport = makeTransport
         self.tokens = tokens
+        self.signedInAgain = signedInAgain
         _model = State(initialValue: ConversationListViewModel(repository: repository, backlogSync: backlogSync))
     }
 
@@ -51,6 +56,7 @@ struct ConversationListView: View {
                             model: StartConversationViewModel(
                                 lookup: lookup,
                                 tokens: tokens),
+                            signedInAgain: signedInAgain,
                             onReady: { recipient in
                                 // Replace the start-conversation screen with the thread so the user
                                 // lands directly at the thread when pressing back.
@@ -66,11 +72,15 @@ struct ConversationListView: View {
                                 bundleClient: bundleClient,
                                 establisher: establisher,
                                 crypto: crypto,
-                                transport: WebSocketMessageTransport(url: wsURL),
-                                tokens: tokens))
+                                transport: makeTransport(),
+                                tokens: tokens),
+                            signedInAgain: signedInAgain,
+                            syncCount: model.syncCount)
                     }
                 }
         }
+        // On the stack, which stays while a chat covers the list. `onChange` ignores the value it starts with.
+        .onChange(of: signedInAgain) { Task { await model.signedInAgain() } }
     }
 
     // MARK: - List content
@@ -78,7 +88,10 @@ struct ConversationListView: View {
     private var conversationList: some View {
         VStack(spacing: 0) {
             if model.conversations.isEmpty {
-                emptyState
+                // Scrolls so that it can be pulled down too, and at accessibility sizes.
+                GeometryReader { proxy in
+                    ScrollView { emptyState.frame(maxWidth: .infinity, minHeight: proxy.size.height) }
+                }
             } else {
                 List(model.conversations) { conversation in
                     NavigationLink(
@@ -101,6 +114,7 @@ struct ConversationListView: View {
         // yet" after coming back from a thread. The content does re-appear on pop.
         .onAppear { model.load() }
         .task { await model.refreshOnAppear() }
+        .refreshable { await model.refresh() }
         .navigationTitle("Chats")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {

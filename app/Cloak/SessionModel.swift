@@ -22,6 +22,8 @@ final class SessionModel {
     /// The sign-in has ended: the sign-in screen covers the stage, which is kept for the same account's return.
     private(set) var needsSignIn = false
     private(set) var notice: SignInNotice?
+    /// Goes up each time the owner signs in again after an ended sign-in, so the screens kept underneath catch up.
+    private(set) var signedInAgainCount = 0
     private var hasLaunched = false
 
     private let session: SignInSession
@@ -136,6 +138,7 @@ final class SessionModel {
         // A kept screen can use the tokens before `begin` returns, and Keycloak can reject them: that ending stands.
         guard signIn == started else { return }
         if stage != .ready(sub: sub) { stage = .settingUp(sub: sub) }
+        if needsSignIn { signedInAgainCount += 1 }
         needsSignIn = false
     }
 

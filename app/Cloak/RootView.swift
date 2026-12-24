@@ -64,9 +64,10 @@ struct RootView: View {
             crypto: messaging.crypto,
             repository: graph.messages,
             mySub: messaging.mySub,
-            wsURL: graph.websocketURL,
+            makeTransport: { [url = graph.websocketURL] in WebSocketMessageTransport(url: url) },
             backlogSync: messaging.backlogSync,
-            tokens: graph.session)
+            tokens: graph.session,
+            signedInAgain: model.signedInAgainCount)
     }
 }
 

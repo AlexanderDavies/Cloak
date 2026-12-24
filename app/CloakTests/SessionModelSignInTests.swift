@@ -164,10 +164,13 @@ extension SessionModelTests {
         let app = try await readyApp(service: FakeTokenService([.failure(.rejected)]))
         await app.endSignIn(refusing: alice.accessToken)
         #expect(app.model.stage == .ready(sub: "alice"))
+        // The first sign-in is not a return: the screens it opens start their own sync and connection.
+        #expect(app.model.signedInAgainCount == 0)
         let again = AuthTokens.fake(sub: "alice", name: "again")
 
         await app.model.signedIn(again)
 
+        #expect(app.model.signedInAgainCount == 1)
         #expect(app.model.stage == .ready(sub: "alice"))
         #expect(!app.model.showsSignIn)
         #expect(app.model.notice == nil)
@@ -187,6 +190,7 @@ extension SessionModelTests {
         #expect(app.model.needsSignIn)
         #expect(app.model.showsSignIn)
         #expect(app.model.notice == .otherAccount)
+        #expect(app.model.signedInAgainCount == 0)
         #expect(app.model.stage == .ready(sub: "alice"))
         #expect(app.store.saved == nil)
     }
@@ -236,6 +240,7 @@ extension SessionModelTests {
         await signingIn.value
 
         expectEnded(app)
+        #expect(app.model.signedInAgainCount == 0)
         #expect(app.model.stage == .ready(sub: "alice"))
         observing.cancel()
     }
