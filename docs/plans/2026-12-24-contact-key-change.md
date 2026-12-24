@@ -21,8 +21,8 @@ GRDB/SQLCipher, Swift Testing.
 
 | Input | Version | Commit |
 |-------|---------|--------|
-| `docs/specs/changes/2026-12-24-contact-key-change/design.md` | 1.0 | `1972058e18d4` |
-| `docs/specs/changes/2026-12-24-contact-key-change/specs/messaging/spec.md` | — | `1972058e18d4` |
+| `docs/specs/changes/2026-12-24-contact-key-change/design.md` | 1.1 | `4f6fe8bb9ebf` |
+| `docs/specs/changes/2026-12-24-contact-key-change/specs/messaging/spec.md` | — | `4f6fe8bb9ebf` |
 | `docs/specs/changes/2026-12-24-contact-key-change/specs/message-history/spec.md` | — | `1972058e18d4` |
 | `docs/specs/capabilities/messaging/spec.md` | — | `4e109746a86e` |
 | `docs/specs/capabilities/message-history/spec.md` | — | `0362135c0a81` |
@@ -47,6 +47,7 @@ GRDB/SQLCipher, Swift Testing.
 | `messaging` / Second refusal fails the message | Task 8 | `KeyChangeResendTests.refusedTwice_fails_andIsNotSentAThirdTime` | `spec:messaging/second-refusal-fails-the-message` |
 | `messaging` / Unavailable new keys fail the message | Task 8 | `KeyChangeResendTests.unavailableKeys_failTheMessage` | `spec:messaging/unavailable-new-keys-fail-the-message` |
 | `messaging` / Forged new keys are not trusted | Task 5 | `KeyChangeTrustTests.forgedBundle_throws_andKeepsKeyAndSession` | `spec:messaging/forged-new-keys-are-not-trusted` |
+| `messaging` / Stored key differs from the session | Task 8 | `KeyChangeResendTests.storedKeyDiffersFromTheSession_isRecovered` | `spec:messaging/stored-key-differs-from-the-session` |
 | `messaging` / Message from a reinstalled contact opens | Task 5 | `KeyChangeTrustTests.messageFromReinstalledContact_opens` | `spec:messaging/message-from-a-reinstalled-contact-opens` |
 | `messaging` / Reply uses the new session | Task 5 | `KeyChangeTrustTests.replyAfterTheChange_opensForTheContact` | `spec:messaging/reply-uses-the-new-session` |
 | `messaging` / Change found when sending shows the notice | Task 9 | `KeyChangeNoticeTests.changeFoundWhenSending_showsTheNotice` | `spec:messaging/change-found-when-sending-shows-the-notice` |
@@ -81,7 +82,7 @@ GRDB/SQLCipher, Swift Testing.
 | `message-history` / Missing receipt fails the message | Task 7 | `MessageReceiptTests.noReceiptIn10Seconds_orLostConnection_marksFailed` | `spec:message-history/missing-receipt-fails-the-message` |
 | `message-history` / Leaving the chat does not fail a message | Task 7 | `MessageReceiptTests.leavingTheChat_keepsWaitingForTheReceipt` | `spec:message-history/leaving-the-chat-does-not-fail-a-message` |
 | `message-history` / Late refusal leaves the message failed | Task 8 | `KeyChangeResendTests.lateRefusal_staysFailed_andIsNotSentAgain` | `spec:message-history/late-refusal-leaves-the-message-failed` |
-| `message-history` / Late acceptance corrects a failed message | Task 7 | `MessageReceiptTests.lateAcceptance_turnsFailedIntoSent` | `spec:message-history/late-acceptance-corrects-a-failed-message` |
+| `message-history` / Late acceptance corrects a failed message | Task 7 | `LateReceiptTests.lateAcceptance_turnsFailedIntoSent` | `spec:message-history/late-acceptance-corrects-a-failed-message` |
 
 ## Global Constraints
 
@@ -160,6 +161,8 @@ GRDB/SQLCipher, Swift Testing.
 | 2026-12-25 | API fact | The app sends `UUID().uuidString` (capitals); live delivery repeats it, but `GET /v1/messages` returns Postgres's lower case, and the app's `contains(messageId:)` is case-sensitive. A message received live should therefore be decrypted again by the next sync and counted as "couldn't be opened". From reading the code; Task 4's first test proves it. |
 | 2026-12-25 | ruling | The key check is validated in its own V9 and Task 3's index is V10 — one Flyway file is one transaction, so validating in V8 gave no lock benefit. |
 | 2026-12-25 | ruling | `MessagePublishIntegrationTest` was fixed in Task 1, outside its file list: it failed when another test's record came first on the shared topic, and Task 1 adds such records. Test-only. |
+| 2026-12-25 | spec change | Design 1.1 and `messaging`: new scenario "Stored key differs from the session". A tampered or half-saved incoming message can leave the two apart; the app then recovers as after a refusal, within the same limits. |
+| 2026-12-25 | ruling | A refusal naming a key the app has already replaced is sent again without a fetch, because each fetch uses up a one-time prekey. |
 
 ---
 
@@ -460,7 +463,9 @@ func waitingMessage_holdsBackgroundTime_untilAnswered()
 
 **Files:**
 - Create: `app/CloakTests/Feature/Conversation/KeyChangeResendTests.swift`
-- Modify: `Feature/Conversation/ChatConnection.swift`
+- Modify: `Feature/Conversation/{ChatConnection,SessionSetup}.swift`,
+  `Foundation/Encryption/{MessageCrypto,SessionEstablisher}.swift` (an app error for a key that differs),
+  `app/CloakTests/KeyChangeTrustTests.swift`, `docs/ENCRYPTION.md` §6.5
 
 **Interfaces:**
 - Consumes: `replaceSession(with:recipientSub:)`, receipts, `PreKeyBundleClient.fetchBundle`.
@@ -477,6 +482,10 @@ func refusedTwice_fails_andIsNotSentAThirdTime()
 func unavailableKeys_failTheMessage()                         // and the next message tries again
 func lateRefusal_staysFailed_andIsNotSentAgain()
 func secondKeyChangeLater_isHandledToo()
+func storedKeyDiffersFromTheSession_isRecovered()             // on encrypt, and on first set-up; one fetch
+func refusedAfterTheContactWroteFirst_isSentAgainWithoutAFetch()
+// KeyChangeTrustTests
+func swappedKeyInARepeatedPreKeyMessage_opens_andReplaceSessionRestoresSending()
 ```
 
 - [ ] **Step 3:** Run the suite. Expected: FAIL.
