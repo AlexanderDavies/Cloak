@@ -1,7 +1,7 @@
 # Current state
 
-- **Updated:** 2026-12-24T13:48
+- **Updated:** 2026-12-24T14:44
 - **Phase:** feature
 - **Active change:** 2026-12-24-app-lock
-- **Current step:** built; definition of done: checks
-- **Next step:** definition-of-done review loop (code, spec, stack reviewers), then archive, gate, finish
+- **Current step:** definition of done: reviews approved
+- **Next step:** archive the change, keel gate, then ask the user about pushing and the PR
