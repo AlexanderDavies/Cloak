@@ -7,13 +7,10 @@ import SwiftUI
 struct ConversationListView: View {
     // Messaging dependencies injected from the composition root (keel-ios:architecture).
     let lookup: any UserLookupClient
-    let bundleClient: any PreKeyBundleClient
-    let establisher: any SessionEstablishing
+    let connections: ChatConnections
     let crypto: any MessageCrypting
     let repository: any MessageRepository
     let mySub: String
-    /// Makes the connection of each chat that is opened.
-    let makeTransport: () -> any MessageTransport
     /// Gives each network call a current access token (keel-ios:auth-and-security).
     let tokens: any AccessTokens
     /// Changes when the user has signed in again, for this screen and those it opens to catch up.
@@ -24,24 +21,20 @@ struct ConversationListView: View {
 
     init(
         lookup: any UserLookupClient,
-        bundleClient: any PreKeyBundleClient,
-        establisher: any SessionEstablishing,
+        connections: ChatConnections,
         crypto: any MessageCrypting,
         repository: any MessageRepository,
         mySub: String,
-        makeTransport: @escaping () -> any MessageTransport,
         backlogSync: any BacklogSyncing,
         tokens: any AccessTokens,
         signedInAgain: Int,
         settleDelay: Duration = ConversationListViewModel.settleDelay
     ) {
         self.lookup = lookup
-        self.bundleClient = bundleClient
-        self.establisher = establisher
+        self.connections = connections
         self.crypto = crypto
         self.repository = repository
         self.mySub = mySub
-        self.makeTransport = makeTransport
         self.tokens = tokens
         self.signedInAgain = signedInAgain
         _model = State(initialValue: ConversationListViewModel(
@@ -68,14 +61,10 @@ struct ConversationListView: View {
                         ChatThreadView(
                             model: ChatThreadViewModel(
                                 recipient: recipient,
-                                myDeviceId: 1,
                                 repository: repository,
                                 mySub: mySub,
-                                bundleClient: bundleClient,
-                                establisher: establisher,
                                 crypto: crypto,
-                                transport: makeTransport(),
-                                tokens: tokens),
+                                connections: connections),
                             signedInAgain: signedInAgain,
                             syncCount: model.syncCount)
                     }

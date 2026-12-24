@@ -158,7 +158,7 @@ import LibSignalClient
         let crypto = MessageCrypto(store: alice.store, localAddress: alice.address)
         let payload = try crypto.encrypt(plaintextData, to: "bob", deviceId: 1)
 
-        // Build the wire envelope (exactly as ChatThreadViewModel does on send).
+        // Build the wire envelope (exactly as ChatConnection does on send).
         let envelope = MessageEnvelope(
             messageId: UUID().uuidString,
             toSub: "bob",

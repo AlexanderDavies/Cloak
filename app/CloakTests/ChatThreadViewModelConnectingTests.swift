@@ -68,24 +68,25 @@ extension ChatThreadViewModelTests {
         #expect(chat.model.bubbles.map(\.status) == [.failed, .failed])
     }
 
-    /// The renewal is still held when the message fails: closing the chat does not wait for Keycloak.
+    /// The user has left before the connection opened: the message still goes out once it does.
     @Test(.timeLimit(.minutes(1)))
-    func chatClosedWhileConnecting_failsTheWaitingMessage() async throws {
+    func chatClosedWhileConnecting_stillSendsTheWaitingMessage() async throws {
         let chat = ConnectingChat(holding: .token)
         let start = Task { await chat.model.start() }
         await chat.tokens.gate.waitUntilHeld()
         let send = await chat.beginSend("hi")
 
         start.cancel()
-        await send.value
-
-        #expect(chat.model.bubbles.map(\.status) == [.failed])
-        #expect(chat.repository.statuses == [.failed])
-        #expect(chat.model.error == "Your message couldn't be sent.")
+        await start.value
+        #expect(chat.model.bubbles.map(\.status) == [.sending])
 
         await chat.tokens.gate.release()
-        await start.value
-        #expect(await chat.transport.sendCalls == 0)
+        await send.value
+
+        #expect(try await chat.transport.sentTexts() == ["hi"])
+        #expect(chat.model.bubbles.map(\.status) == [.sent])
+        #expect(chat.repository.statuses == [.sent])
+        #expect(chat.model.error == nil)
     }
 
     /// To a new contact, so each message also needs the session the first one sets up. The third is sent once

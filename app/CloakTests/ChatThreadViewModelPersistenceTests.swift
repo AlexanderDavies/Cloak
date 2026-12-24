@@ -112,6 +112,18 @@ import GRDB
         #expect(stored.status == .failed)
     }
 
+    /// A message that cannot be stored is not sent either, and the user is told.
+    @Test func sendThatCannotBeSaved_isNotSent_andShowsTheError() async throws {
+        let transport = FakeMessageTransport()
+        let viewModel = makeViewModel(
+            repository: FlakySaveRepository(wrapping: try makeRepository(), failures: 1), transport: transport)
+
+        await viewModel.send("hi")
+
+        #expect(transport.sentEnvelopes.isEmpty)
+        #expect(viewModel.error == "Your message couldn't be sent.")
+    }
+
     @Test func receivePersistsMessageAsNotMine() async throws {
         let repository = try makeRepository()
         let viewModel = makeViewModel(repository: repository)

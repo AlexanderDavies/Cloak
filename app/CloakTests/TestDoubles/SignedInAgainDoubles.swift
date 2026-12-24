@@ -7,6 +7,7 @@ import os
 @MainActor
 final class EventCount {
     private(set) var count = 0
+    var isEmpty: Bool { count < 1 }
     private var waiters: [(target: Int, continuation: CheckedContinuation<Void, Never>)] = []
 
     func record() {
@@ -71,21 +72,31 @@ final class ScriptedTransport: MessageTransport {
     /// Every attempt, whether accepted or not.
     let attempts = EventCount()
     let opened = EventCount()
+    /// Every message handed over, whether held or not.
+    let writes = EventCount()
+    /// Each time the chat asks for the next frame, so the one before it has been handled.
+    let reads = EventCount()
+    let readingEnded = EventCount()
+    let disconnects = EventCount()
     private(set) var acceptedTokens: [String] = []
     private(set) var sent: [MessageEnvelope] = []
     private let refused: Set<String>
     private var failures: Int
     private var holdsNext: Bool
+    private var holdsNextSend: Bool
     private var held: CheckedContinuation<Void, Never>?
     private var inboundContinuation: AsyncThrowingStream<InboundFrame, Error>.Continuation?
 
     /// - Parameters:
     ///   - failures: how many attempts fail for lack of a server.
     ///   - holdsFirst: the first attempt waits for ``release()``.
-    init(refusing refused: Set<String> = [], failures: Int = 0, holdsFirst: Bool = false) {
+    ///   - holdsFirstSend: the first message waits for ``release()``.
+    init(refusing refused: Set<String> = [], failures: Int = 0, holdsFirst: Bool = false,
+         holdsFirstSend: Bool = false) {
         self.refused = refused
         self.failures = failures
         holdsNext = holdsFirst
+        holdsNextSend = holdsFirstSend
     }
 
     func connect(accessToken: String) async throws {
@@ -108,6 +119,15 @@ final class ScriptedTransport: MessageTransport {
 
     func send(_ envelope: MessageEnvelope) async throws {
         guard !acceptedTokens.isEmpty else { throw WebSocketTransportError.notConnected }
+        if holdsNextSend {
+            holdsNextSend = false
+            await withCheckedContinuation { continuation in
+                held = continuation
+                writes.record()
+            }
+        } else {
+            writes.record()
+        }
         sent.append(envelope)
     }
 
@@ -115,11 +135,18 @@ final class ScriptedTransport: MessageTransport {
     func inbound() async -> AsyncThrowingStream<InboundFrame, Error> {
         let (stream, continuation) = AsyncThrowingStream<InboundFrame, Error>.makeStream()
         inboundContinuation = continuation
+        continuation.onTermination = { [readingEnded] _ in Task { @MainActor in readingEnded.record() } }
         opened.record()
-        return stream
+        return AsyncThrowingStream(unfolding: { @MainActor [reads] in
+            reads.record()
+            for try await frame in stream { return frame }
+            return nil
+        })
     }
 
-    func disconnect() async {}
+    func disconnect() async { disconnects.record() }
+
+    func deliver(_ envelope: MessageEnvelope) { inboundContinuation?.yield(.message(envelope)) }
 
     func release() {
         held?.resume()
