@@ -114,33 +114,35 @@ import Foundation
         await #expect(throws: RenewalError.failed) { try await client.renew(tokens) }
     }
 
-    @Test func revoke_postsTheRefreshToken() async throws {
-        let runner = FakeFormRunner(status: 200, body: "")
+    /// Keycloak answers 204. The revocation endpoint would end the account's sign-ins on its other devices too.
+    @Test(arguments: [200, 204])
+    func end_postsTheRefreshToken_toTheLogoutEndpoint(status: Int) async throws {
+        let runner = FakeFormRunner(status: status, body: "")
 
-        try await client(runner).revoke(tokens)
+        try await client(runner).end(tokens)
 
+        #expect(await runner.requests.count == 1)
         let request = try #require(await runner.requests.first)
         #expect(request.httpMethod == "POST")
         #expect(request.url?.absoluteString
-            == "https://id.example.com/realms/cloak/protocol/openid-connect/revoke")
+            == "https://id.example.com/realms/cloak/protocol/openid-connect/logout")
         #expect(request.timeoutInterval == 10)
         #expect(try form(request) == [
             "client_id": "cloak-ios",
-            "token": "ref+resh&token=1",
-            "token_type_hint": "refresh_token"
+            "refresh_token": "ref+resh&token=1"
         ])
     }
 
-    @Test func revoke_whenKeycloakIsDown_isUnavailable() async throws {
+    @Test func end_whenKeycloakIsDown_isUnavailable() async throws {
         let client = try client(FakeFormRunner(status: 503, body: ""))
 
-        await #expect(throws: RenewalError.unavailable) { try await client.revoke(tokens) }
+        await #expect(throws: RenewalError.unavailable) { try await client.end(tokens) }
     }
 
-    @Test func revoke_withNoNetwork_isOffline() async throws {
+    @Test func end_withNoNetwork_isOffline() async throws {
         let client = try client(FakeFormRunner(failure: URLError(.notConnectedToInternet)))
 
-        await #expect(throws: RenewalError.offline) { try await client.revoke(tokens) }
+        await #expect(throws: RenewalError.offline) { try await client.end(tokens) }
     }
 
     @Test func subject_isTheAccessTokensSub() {

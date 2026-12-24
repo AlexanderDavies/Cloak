@@ -111,14 +111,14 @@ final class SessionModel {
         guard let sub = tokens.subject else {
             Self.log.error("Sign-in refused: its token names no account")
             notice = .failed
-            return await revoke(tokens)
+            return await end(tokens)
         }
         do {
             if let owner = try owners.owner() {
                 guard owner == sub else {
-                    // Explained first: revoking can take as long as its timeout.
+                    // Explained first: ending it can take as long as its timeout.
                     notice = .otherAccount
-                    return await revoke(tokens)
+                    return await end(tokens)
                 }
             } else {
                 try owners.setOwner(sub)
@@ -127,7 +127,7 @@ final class SessionModel {
             Self.log.error("Device owner check failed \(Log.kind(of: error), privacy: .public)")
             stage = .storageUnavailable
             needsSignIn = false
-            return await revoke(tokens)
+            return await end(tokens)
         }
         lock.isSignedIn = true
         let started = UUID()
@@ -140,11 +140,11 @@ final class SessionModel {
     }
 
     /// Best effort: the tokens are dropped either way.
-    private func revoke(_ tokens: AuthTokens) async {
+    private func end(_ tokens: AuthTokens) async {
         do {
-            try await service.revoke(tokens)
+            try await service.end(tokens)
         } catch {
-            Self.log.error("Refused sign-in not revoked \(Log.kind(of: error), privacy: .public)")
+            Self.log.error("Refused sign-in not ended \(Log.kind(of: error), privacy: .public)")
         }
     }
 
