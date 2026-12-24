@@ -65,13 +65,16 @@ conversation list:
    ("Cloak's sign-in service isn't available right now. Try again in a moment.") or anything else ("Couldn't sign
    in. Try again."). The cause is logged by case name and code, never its description. Every sign-in uses a
    private browser session, so Keycloak always asks for credentials, and asks for a long-lived sign-in
-   (`offline_access`). Its tokens stay in memory only, so opening the app again means signing in
-   again. While the app runs, every request and chat connection gets its access token from one `SignInSession`,
+   (`offline_access`), which is saved in the device-only Keychain and restored at the next launch, behind the
+   lock and without the network. The first account to sign in owns the device's data: any other account's sign-in is
+   revoked and refused with an explanation, and a saved sign-in that does not match the owner (after a reinstall, say) is
+   deleted. While the app runs, every request and chat connection gets its access token from one `SignInSession`,
    which renews it shortly before it expires; if the server still answers 401, the token is renewed and the request
    or connection is tried once more. A message sent while the chat is still connecting waits for that attempt, then goes
    out in order, or shows as Failed if the attempt fails or the chat is closed; a message already handed to an open
-   connection is never sent again. If Keycloak rejects a renewal, requests fail until the app is reopened and the
-   user signs in again.
+   connection is never sent again. If Keycloak rejects a renewal, the sign-in has ended: the saved copy is deleted and
+   the sign-in screen covers the open screens and says so. Messages, keys and an unsent draft are kept, and signing in
+   with the same account returns to the same screen. A chat that could not connect meanwhile has to be reopened.
 2. **"Setting up secure keys…"** — the app generates a libsignal device-key bundle entirely on-device
    (identity key pair, signed prekey, 100 one-time prekeys). The public bundle is published to the server
    via `PUT /v1/keys`. **Private keys never leave the device**; they are stored in the
@@ -96,6 +99,12 @@ conversation list:
    only on the latest outgoing message, and a Failed mark + label on every failed message.
    A send interrupted by the app being killed shows as Failed on the next launch. All libsignal
    operations share one lock, so backlog sync, live receive and sending never race on a session.
+
+**App lock.** Cloak locks when it launches with a saved sign-in, and after 60 seconds or more in the background;
+Face ID, Touch ID or the iPhone's passcode opens it. `AppLock` decides, and `SceneCover` keeps an opaque window over
+everything, sheets and keyboard included, while the app is locked or not active, so the app switcher shows only the
+logo. On an iPhone with no passcode the app does not lock and the sign-in is not saved. `SessionModel` decides which
+screen shows, and nothing shows until the saved sign-in has been read.
 
 Local encrypted history (GRDB `message` table in the same SQLCipher database as the keys) is
 **authoritative** for what a device has seen: Double-Ratchet decryption is destructive, so a message

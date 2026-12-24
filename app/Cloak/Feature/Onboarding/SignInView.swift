@@ -56,14 +56,15 @@ struct SignInView: View {
     }
 
     private func signIn() async {
-        if let tokens = await model.signIn(presenting: Self.topViewController()) {
+        if let tokens = await model.signIn(presenting: Self.presenter()) {
             await onSignedIn(tokens)
         }
     }
 
-    private static func topViewController() -> UIViewController? {
+    /// From the app's own window, never the key window: that can be the cover's, which goes away.
+    private static func presenter() -> UIViewController? {
         let scene = UIApplication.shared.connectedScenes.first { $0.activationState == .foregroundActive }
-        return (scene as? UIWindowScene)?.keyWindow?.rootViewController
+        return (scene as? UIWindowScene)?.frontAppWindow?.rootViewController
     }
 }
 

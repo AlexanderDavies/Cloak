@@ -139,6 +139,39 @@ import UIKit
         #expect(try await session.token() == "access-old")
     }
 
+    @Test func deleteSaved_whileANewSignInWaitsToSave_staysDeleted() async throws {
+        let store = FakeSignInStore(saved: tokens("old"))
+        let session = session(FakeTokenService(), store)
+        await permission.holdNext()
+        async let beginning: Void = session.begin(tokens("new"))
+        await permission.waitUntilHeld()
+
+        await session.deleteSaved()
+        await permission.release()
+        await beginning
+
+        #expect(store.saved == nil)
+        #expect(try await session.token() == "access-new")
+    }
+
+    @Test func deleteSaved_whileARenewalWaitsToSave_staysDeleted_untilTheNextRenewal() async throws {
+        let store = FakeSignInStore(saved: tokens("old", expiresIn: 0))
+        let session = session(
+            FakeTokenService([.success(tokens("new", expiresIn: 0)), .success(tokens("newer"))]), store)
+        await session.restore(tokens("old", expiresIn: 0))
+        await permission.holdNext()
+        async let waiting = session.token()
+        await permission.waitUntilHeld()
+
+        await session.deleteSaved()
+        await permission.release()
+
+        #expect(try await waiting == "access-new")
+        #expect(store.saved == nil)
+        #expect(try await session.token() == "access-newer")
+        #expect(store.saved == tokens("newer"))
+    }
+
     @Test("spec:sign-in-session/failed-save-keeps-the-running-session")
     func failedSave_keepsRunning_andDeletesOutdatedCopy() async throws {
         let old = tokens("old", expiresIn: 0)
