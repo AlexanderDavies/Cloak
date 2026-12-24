@@ -46,7 +46,8 @@ Flyway SQL lives in `migrations/`, named `V{n}__{description}.sql`. It is the si
 | `V5` | `CHECK`s added `NOT VALID`: `owner_sub`, `sender_sub`, `recipient_sub` at most 255 characters; `algorithm` is `CURVE25519`; `registration_id` 1..16383 and not null; `device_number` ≥ 1; `conversation_id` is 64 lowercase hex; `message_type` 2 or 3 |
 | `V6` | Validates V5's checks against existing rows (reads and writes go on during the scan) |
 | `V7` | `device.registration_id` `SET NOT NULL` (no scan: V6 validated the check), then drops the now-redundant check |
-| `V8` | `encrypted_message` gains `recipient_identity_key` (nullable): the recipient's public identity key the sender says the ciphertext was made for, 33 bytes when present (`CHECK` added `NOT VALID`, then validated) |
+| `V8` | `encrypted_message` gains `recipient_identity_key` (nullable): the recipient's public identity key the sender says the ciphertext was made for, 33 bytes when present (`CHECK` added `NOT VALID`) |
+| `V9` | Validates V8's check against existing rows (reads and writes go on during the scan) |
 
 **V6 fails on a developer database holding a row outside these bounds** (for example a `device` without a
 `registration_id`). No code path writes one, so it should not happen; if it does, remove the row and re-run.
