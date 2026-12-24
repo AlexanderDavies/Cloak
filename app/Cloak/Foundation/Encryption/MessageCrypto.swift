@@ -37,16 +37,20 @@ struct MessageCrypto: MessageCrypting {
     ///
     /// The first call to a new peer returns an ``EncryptedPayload`` with `type == .preKey`
     /// (a `PreKeySignalMessage`). Later calls return `type == .normal` (a `SignalMessage`).
+    ///
+    /// Throws ``IdentityKeyMismatchError`` when the peer's stored identity key is not the one the session uses.
     func encrypt(_ plaintext: Data, to recipientSub: String, deviceId: UInt32) throws -> EncryptedPayload {
         let peerAddress = try ProtocolAddress(name: recipientSub, deviceId: deviceId)
         let (encrypted, recipientKey) = try store.exclusively {
-            let message = try signalEncrypt(
-                message: plaintext,
-                for: peerAddress,
-                localAddress: localAddress,
-                sessionStore: store,
-                identityStore: store,
-                context: NullContext())
+            let message = try IdentityKeyMismatchError.mapping {
+                try signalEncrypt(
+                    message: plaintext,
+                    for: peerAddress,
+                    localAddress: localAddress,
+                    sessionStore: store,
+                    identityStore: store,
+                    context: NullContext())
+            }
             // libsignal encrypts only when the session's key is the stored one, or saves it when none is stored, so
             // until another operation runs the stored key is the one this message was made for.
             return (message, try store.identity(for: peerAddress, context: NullContext()))

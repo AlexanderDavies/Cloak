@@ -86,7 +86,10 @@ final class ScriptedTransport: MessageTransport {
     private var holdsNext: Bool
     private var holdsNextSend: Bool
     private let receipt: MessageReceipt.Outcome?
-    private let failsSends: Bool
+    /// No message can be written, not even one held now.
+    var failsSends: Bool
+    /// Answers each written message instead of `receipt`, unless it returns `nil`.
+    var answerTo: ((MessageEnvelope) -> MessageReceipt.Outcome?)?
     private var held: CheckedContinuation<Void, Never>?
     private var inboundContinuation: AsyncThrowingStream<InboundFrame, Error>.Continuation?
     /// Frames that arrived before the chat subscribed.
@@ -139,7 +142,7 @@ final class ScriptedTransport: MessageTransport {
         }
         guard !failsSends else { throw URLError(.networkConnectionLost) }
         sent.append(envelope)
-        if let receipt { answer(envelope.messageId, receipt) }
+        if let receipt = answerTo?(envelope) ?? receipt { answer(envelope.messageId, receipt) }
     }
 
     /// The chat subscribes once its connection is open.

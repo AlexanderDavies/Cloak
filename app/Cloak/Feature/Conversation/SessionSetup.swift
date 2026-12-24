@@ -1,6 +1,11 @@
+import Foundation
+import OSLog
+
 /// Sets up the encrypted session with one contact, for one connection's messages.
 @MainActor
 final class SessionSetup {
+    private static let log = Log.logger(category: "conversation")
+
     private let recipient: ResolvedRecipient
     private let bundleClient: any PreKeyBundleClient
     private let establisher: any SessionEstablishing
@@ -9,7 +14,7 @@ final class SessionSetup {
     private var isEstablished = false
     /// In-flight establishment, memoized so concurrent sends share one
     /// (rather than each fetching a bundle + re-running X3DH, consuming extra one-time prekeys).
-    private var establishing: Task<Void, any Error>?
+    private var establishing: Task<Bool, any Error>?
     private var hasEnded = false
 
     init(
@@ -28,19 +33,21 @@ final class SessionSetup {
     ///   re-run X3DH — which would burn another one-time prekey and reset the Double-Ratchet state.
     /// - Memoizes the in-flight establishment so concurrent sends await one shared attempt
     ///   instead of each fetching a bundle and establishing in parallel.
-    func ensure() async throws {
-        if isEstablished { return }
+    /// - Returns: whether it had to replace the contact's stored key, so the callers have used their key fetch.
+    func ensure() async throws -> Bool {
+        if isEstablished { return false }
         if establisher.hasSession(recipientSub: recipient.sub, deviceId: recipient.deviceId) {
             isEstablished = true
-            return
+            return false
         }
-        guard !hasEnded else { throw WebSocketTransportError.notConnected }
+        try checkNotEnded()
         if let establishing { return try await establishing.value }
         let task = Task { try await establish() }
         establishing = task
         do {
-            try await task.value
+            let replacedKey = try await task.value
             isEstablished = true
+            return replacedKey
         } catch {
             establishing = nil  // allow a later send to retry establishment
             throw error
@@ -53,13 +60,48 @@ final class SessionSetup {
         establishing?.cancel()
     }
 
-    private func establish() async throws {
-        let bundle = try await tokens.authorized { [bundleClient, recipient] in
+    /// Fetches the contact's new keys and starts a new session with them.
+    func replace() async throws {
+        try checkNotEnded()
+        let bundle = try await fetchBundle()
+        try checkNotEnded()
+        try establisher.replaceSession(with: bundle, recipientSub: recipient.sub)
+        isEstablished = true
+    }
+
+    /// Whether `key` is the contact's stored key. Also when that cannot be read: then new keys are fetched, which the
+    /// callers limit.
+    func usesKey(_ key: Data) -> Bool {
+        do {
+            return try establisher.storedKey(recipientSub: recipient.sub, deviceId: recipient.deviceId) == key
+        } catch {
+            Self.log.error("Stored key read failed \(Log.kind(of: error), privacy: .public)")
+            return true
+        }
+    }
+
+    private func establish() async throws -> Bool {
+        let bundle = try await fetchBundle()
+        try checkNotEnded()
+        do {
+            try establisher.establishOutbound(with: bundle, recipientSub: recipient.sub)
+            return false
+        } catch is IdentityKeyMismatchError {
+            // Not fetched again: that would use up another one-time prekey.
+            try establisher.replaceSession(with: bundle, recipientSub: recipient.sub)
+            return true
+        }
+    }
+
+    private func fetchBundle() async throws -> RemotePreKeyBundle {
+        try await tokens.authorized { [bundleClient, recipient] in
             try await bundleClient.fetchBundle(sub: recipient.sub, accessToken: $0)
         }
-        // The fetch can succeed although it was cancelled. Nothing may suspend between this check and the call: the
-        // chat's next connection may have set up a session, which this one would replace.
+    }
+
+    /// Call after every fetch, which can succeed although it was cancelled, with no suspension before the establisher
+    /// is called: the chat's next connection may have set up a session, which this one would replace.
+    private func checkNotEnded() throws {
         guard !hasEnded else { throw WebSocketTransportError.notConnected }
-        try establisher.establishOutbound(with: bundle, recipientSub: recipient.sub)
     }
 }

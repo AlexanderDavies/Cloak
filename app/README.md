@@ -72,7 +72,7 @@ conversation list:
    which renews it shortly before it expires; if the server still answers 401, the token is renewed and the request
    or connection is tried once more. A message sent while the chat is still connecting waits for that attempt, then goes
    out in order, or shows as Failed if the attempt fails or the chat is closed; a message already handed to an open
-   connection is never sent again. If Keycloak rejects a renewal, the sign-in has ended: the saved copy is deleted and
+   connection is sent again only when the contact's keys changed (see **Chat thread**). If Keycloak rejects a renewal, the sign-in has ended: the saved copy is deleted and
    the sign-in screen covers the open screens and says so. Messages, keys and an unsent draft are kept, and signing in
    with the same account returns to the same screen. It then fetches missed messages and connects an open chat again.
 2. **"Setting up secure keys…"** — the app generates a libsignal device-key bundle entirely on-device
@@ -97,6 +97,10 @@ conversation list:
    `failed` when it can't be written, is refused, or has no receipt within 10 seconds or before the connection ends;
    a late "accepted" on the same connection still turns it to `sent`. Leaving the chat or the app doesn't stop the wait:
    background time is held until every message has its result.
+   When the server refuses a message because the contact has new keys, or the stored key is not the session's, the app
+   fetches the new keys, starts a new session and sends the message again with the same id, still showing `sending`
+   (`KeyChangeRecovery`). Each message gets one key fetch and one second try, then fails; refused messages keep their
+   order, and newer ones wait for them.
    Messages are grouped under centred day separators ("Today", "Yesterday", weekday, then date). Each
    bubble shows its time inside, on its own line beneath the text, right-aligned; the Sending/Sent mark + label joins it
    only on the latest outgoing message, and a Failed mark + label on every failed message.

@@ -9,7 +9,8 @@ import OSLog
 /// signatures internally and writes the resulting `SessionRecord` into the store.
 protocol SessionEstablishing: Sendable {
     /// Builds a libsignal PreKeyBundle from the remote bundle and runs PQXDH, establishing an
-    /// initiator session for `recipientSub` in the store. Throws if a prekey signature is invalid.
+    /// initiator session for `recipientSub` in the store. Throws if a prekey signature is invalid, and
+    /// ``IdentityKeyMismatchError`` if another identity key is stored for the contact.
     func establishOutbound(with bundle: RemotePreKeyBundle, recipientSub: String) throws
 
     /// Starts a new session with a contact whose keys changed, accepting the bundle's identity key. The new key, the
@@ -20,6 +21,9 @@ protocol SessionEstablishing: Sendable {
     /// Callers use this to avoid re-running X3DH for a peer they already have a session with
     /// (which would consume another one-time prekey and reset the Double-Ratchet state).
     func hasSession(recipientSub: String, deviceId: UInt32) -> Bool
+
+    /// The contact's stored public identity key (33 bytes), the only one messages are made for.
+    func storedKey(recipientSub: String, deviceId: UInt32) throws -> Data?
 }
 
 struct SessionEstablisher: SessionEstablishing {
@@ -45,15 +49,22 @@ struct SessionEstablisher: SessionEstablishing {
     func establishOutbound(with bundle: RemotePreKeyBundle, recipientSub: String) throws {
         let remoteAddress = try ProtocolAddress(name: recipientSub, deviceId: bundle.deviceId)
         let libBundle = try buildPreKeyBundle(from: bundle)
-        try store.exclusively {
-            try processPreKeyBundle(
-                libBundle,
-                for: remoteAddress,
-                ourAddress: localAddress,
-                sessionStore: store,
-                identityStore: store,
-                context: NullContext())
+        try IdentityKeyMismatchError.mapping {
+            try store.exclusively {
+                try processPreKeyBundle(
+                    libBundle,
+                    for: remoteAddress,
+                    ourAddress: localAddress,
+                    sessionStore: store,
+                    identityStore: store,
+                    context: NullContext())
+            }
         }
+    }
+
+    func storedKey(recipientSub: String, deviceId: UInt32) throws -> Data? {
+        let address = try ProtocolAddress(name: recipientSub, deviceId: deviceId)
+        return try store.exclusively { try store.identity(for: address, context: NullContext())?.serialize() }
     }
 
     func replaceSession(with bundle: RemotePreKeyBundle, recipientSub: String) throws {
