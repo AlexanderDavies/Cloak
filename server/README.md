@@ -251,7 +251,7 @@ regardless of what the caller requests.
 → 200 { "data": { "messages": [ { "messageId": "uuid", "fromSub": "<sub>", "fromDeviceId": 1,
                   "toDeviceId": 1, "messageType": 3, "conversationId": "<sha256 hex>",
                   "ciphertext": "<base64>", "cursor": "<opaque>" } ],
-                  "hasMore": false },
+                  "hasMore": false, "hasMessagesForEarlierKeys": false },
         "errors": null, "traceId": "<id>" }
 ```
 
@@ -262,6 +262,11 @@ volume). The server keeps no per-client "last delivered" pointer — every call 
 page driven by the caller-supplied `cursor`; the client alone tracks its high-water mark. Rows
 younger than `cloak.messages.backlog-settle-lag` (default `3s`) are withheld so a late-committing
 row can never land behind a cursor already handed out.
+
+A message made for an identity key the caller's device has since replaced (the sender's `toIdentityKey` differs from the
+key of the caller's device with that number, or there is no such device) is never returned: nobody can open it.
+`hasMessagesForEarlierKeys` is `true` on every page while any such message is stored, whatever the cursor and the settle
+window. A message stored without a key is returned as before (`EarlierKeysBacklogIntegrationTest`).
 
 ## Local smoke test
 

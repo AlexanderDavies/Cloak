@@ -3,7 +3,11 @@ package com.cloak.server.adapter.output.database.message;
 /**
  * SQL for {@link MessageHistoryQueryAdapter}, grouped here so the adapter stays mapping logic.
  *
- * <p>Both queries serve only <em>settled</em> rows: {@code created_at <= now() - settle lag}.
+ * <p>Both page queries leave out messages made for an identity key the recipient's device no longer
+ * has: nobody can open them. The filter is in the SQL, ahead of the {@code LIMIT}, so a short page
+ * still means there is nothing more.
+ *
+ * <p>Both page queries serve only <em>settled</em> rows: {@code created_at <= now() - settle lag}.
  * {@code created_at} defaults to {@code now()}, the inserting transaction's start time rather than
  * its commit time, so a row can commit stamped behind a cursor the client already holds; a keyset
  * pull would then skip it forever. Waiting out the settle window means no earlier-stamped row can
@@ -13,15 +17,36 @@ final class MessageHistoryQueries {
 
   private MessageHistoryQueries() {}
 
-  static final String FROM_START =
+  /**
+   * Whether the device {@code m} was addressed to still has the key {@code m} was made for. The
+   * devices are picked by {@code :me}, not by {@code m.recipient_sub}: the planner may run this
+   * once and hash it, which without a constant reads every device there is.
+   */
+  private static final String DEVICE_HAS_KEY =
       """
-      SELECT id, sender_sub, recipient_sub, conversation_id, sender_device_id, recipient_device_id,
-             message_type, ciphertext, created_at
-      FROM encrypted_message
-      WHERE recipient_sub = :me
-        AND created_at <= now() - make_interval(secs => :settleLagSeconds)
-      ORDER BY created_at, id LIMIT :limit
+      EXISTS (SELECT 1 FROM device d
+              WHERE d.owner_sub = :me AND d.device_number = m.recipient_device_id
+                AND d.public_key = m.recipient_identity_key)
       """;
+
+  /** A message that names no key is served as before: there is nothing to compare. */
+  private static final String SELECT_READABLE =
+      """
+      SELECT m.id, m.sender_sub, m.recipient_sub, m.conversation_id, m.sender_device_id,
+             m.recipient_device_id, m.message_type, m.ciphertext, m.created_at
+      FROM encrypted_message m
+      WHERE m.recipient_sub = :me
+        AND (m.recipient_identity_key IS NULL OR %s)
+      """
+          .formatted(DEVICE_HAS_KEY);
+
+  private static final String SETTLED_IN_ORDER =
+      """
+        AND m.created_at <= now() - make_interval(secs => :settleLagSeconds)
+      ORDER BY m.created_at, m.id LIMIT :limit
+      """;
+
+  static final String FROM_START = SELECT_READABLE + SETTLED_IN_ORDER;
 
   /**
    * {@code (created_at, id) > (:ts, :id)} is a true row comparison, not two separate predicates —
@@ -29,12 +54,16 @@ final class MessageHistoryQueries {
    * collisions, unlike a naive {@code created_at > :ts}).
    */
   static final String AFTER_CURSOR =
+      SELECT_READABLE + "  AND (m.created_at, m.id) > (:ts, :id)\n" + SETTLED_IN_ORDER;
+
+  /** Settled or not, and wherever the caller's cursor is: the answer is about the whole backlog. */
+  static final String ANY_FOR_EARLIER_KEYS =
       """
-      SELECT id, sender_sub, recipient_sub, conversation_id, sender_device_id, recipient_device_id,
-             message_type, ciphertext, created_at
-      FROM encrypted_message
-      WHERE recipient_sub = :me AND (created_at, id) > (:ts, :id)
-        AND created_at <= now() - make_interval(secs => :settleLagSeconds)
-      ORDER BY created_at, id LIMIT :limit
-      """;
+      SELECT EXISTS (
+        SELECT 1 FROM encrypted_message m
+        WHERE m.recipient_sub = :me
+          AND m.recipient_identity_key IS NOT NULL
+          AND NOT %s)
+      """
+          .formatted(DEVICE_HAS_KEY);
 }

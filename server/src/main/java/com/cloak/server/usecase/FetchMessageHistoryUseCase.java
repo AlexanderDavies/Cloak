@@ -32,16 +32,23 @@ public class FetchMessageHistoryUseCase {
    *     beginning
    * @param limit the requested page size; non-positive or absent falls back to {@link
    *     #DEFAULT_LIMIT}, and every value is capped at {@link #MAX_LIMIT}
-   * @return the page of rows plus whether another page is available
+   * @return the page of rows, whether another page is available, and whether any messages for
+   *     earlier keys were left out
    * @throws IllegalArgumentException if {@code cursorToken} is non-blank but malformed
    */
   @Observed(name = "cloak.messages.history")
   public Page fetch(String recipientSub, String cursorToken, Integer limit) {
     int capped = Math.min(limit == null || limit <= 0 ? DEFAULT_LIMIT : limit, MAX_LIMIT);
     var rows = query.page(recipientSub, MessageCursor.decode(cursorToken), capped);
-    return new Page(rows, rows.size() == capped);
+    return new Page(rows, rows.size() == capped, query.hasMessagesForEarlierKeys(recipientSub));
   }
 
-  /** One page of backlog rows plus whether another page is available. */
-  public record Page(List<MessageHistoryQueryPort.HistoryRow> rows, boolean hasMore) {}
+  /**
+   * One page of backlog rows, whether another page is available, and whether the caller has
+   * messages that no page will return because they were made for keys since replaced.
+   */
+  public record Page(
+      List<MessageHistoryQueryPort.HistoryRow> rows,
+      boolean hasMore,
+      boolean hasMessagesForEarlierKeys) {}
 }

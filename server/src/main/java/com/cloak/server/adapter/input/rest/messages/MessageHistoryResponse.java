@@ -12,7 +12,8 @@ import java.util.List;
  * docs/contracts/slice3-message-history.md}). There is no {@code toSub} field — the recipient is
  * always the authenticated caller.
  */
-public record MessageHistoryResponse(List<Item> messages, boolean hasMore) {
+public record MessageHistoryResponse(
+    List<Item> messages, boolean hasMore, boolean hasMessagesForEarlierKeys) {
 
   /**
    * One routed message: routing metadata, base64-encoded ciphertext, and its resumable cursor.
@@ -41,7 +42,7 @@ public record MessageHistoryResponse(List<Item> messages, boolean hasMore) {
   public static MessageHistoryResponse from(Page page) {
     var encoder = Base64.getEncoder();
     List<Item> items = page.rows().stream().map(row -> toItem(row, encoder)).toList();
-    return new MessageHistoryResponse(items, page.hasMore());
+    return new MessageHistoryResponse(items, page.hasMore(), page.hasMessagesForEarlierKeys());
   }
 
   private static Item toItem(HistoryRow row, Base64.Encoder encoder) {

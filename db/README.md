@@ -48,6 +48,9 @@ Flyway SQL lives in `migrations/`, named `V{n}__{description}.sql`. It is the si
 | `V7` | `device.registration_id` `SET NOT NULL` (no scan: V6 validated the check), then drops the now-redundant check |
 | `V8` | `encrypted_message` gains `recipient_identity_key` (nullable): the recipient's public identity key the sender says the ciphertext was made for, 33 bytes when present (`CHECK` added `NOT VALID`) |
 | `V9` | Validates V8's check against existing rows (reads and writes go on during the scan) |
+| `V10` | Partial index on `encrypted_message (recipient_sub, recipient_identity_key)` where a key is named, for the backlog's `hasMessagesForEarlierKeys`. Built `CONCURRENTLY`, so it runs outside a transaction and reads and writes go on |
+
+**A failed V10** (a transaction older than the build held it past the 5s `lock_timeout`) can leave an `INVALID` index, which a re-run's `IF NOT EXISTS` skips. `SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid;` should be empty; if it lists the index, drop it (`DROP INDEX CONCURRENTLY idx_message_recipient_key;`) and re-run.
 
 **V6 fails on a developer database holding a row outside these bounds** (for example a `device` without a
 `registration_id`). No code path writes one, so it should not happen; if it does, remove the row and re-run.
