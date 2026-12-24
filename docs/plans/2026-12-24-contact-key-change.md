@@ -21,7 +21,7 @@ GRDB/SQLCipher, Swift Testing.
 
 | Input | Version | Commit |
 |-------|---------|--------|
-| `docs/specs/changes/2026-12-24-contact-key-change/design.md` | 1.1 | `4f6fe8bb9ebf` |
+| `docs/specs/changes/2026-12-24-contact-key-change/design.md` | 1.1 | `ba5e062c4891` |
 | `docs/specs/changes/2026-12-24-contact-key-change/specs/messaging/spec.md` | — | `4f6fe8bb9ebf` |
 | `docs/specs/changes/2026-12-24-contact-key-change/specs/message-history/spec.md` | — | `1972058e18d4` |
 | `docs/specs/capabilities/messaging/spec.md` | — | `4e109746a86e` |
@@ -529,7 +529,7 @@ func updatedInstall_withACursor_isNotToldAboutEarlierMessages()
 - [ ] **Step 3:** Run the suites. Expected: FAIL.
 - [ ] **Step 4: Implement.** "Told" is stored beside the backlog cursor; an install that already has a cursor counts as told.
   The notice is centred like the day separator, wraps at every text size, is read by VoiceOver as one text, and meets the
-  contrast rule in `docs/DESIGN_SYSTEM.md`.
+  contrast rule in `app/docs/DESIGN_SYSTEM.md`.
 - [ ] **Step 5:** Run the whole `CloakTests` target and SwiftLint. Expected: PASS, clean.
 - [ ] **Step 6: Commit** `feat(app): tell the user about changed keys and earlier messages`.
 
