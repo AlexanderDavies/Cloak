@@ -90,7 +90,7 @@ func countEndings(
     of makeSession: @autoclosure () -> SignInSession,
     during script: (SignInSession) async throws -> Void
 ) async throws -> Int {
-    func endings() async throws -> AsyncStream<Void> {
+    func endings() async throws -> AsyncStream<UUID> {
         let session = makeSession()
         try await script(session)
         return session.endings

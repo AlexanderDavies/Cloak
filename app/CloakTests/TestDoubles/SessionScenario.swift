@@ -7,6 +7,8 @@ import Observation
 final class SessionScenario: AppLockScenario {
     let clock = HandClock()
     let authenticator = FakeDeviceAuthenticator()
+    /// Holds a sign-in at its save check. Whether saving is allowed is still the passcode's to say.
+    let saveCheck = FakeSavePermission()
     let service: FakeTokenService
     let store: FakeSignInStore
     let owners: any DeviceOwnerStore
@@ -19,12 +21,16 @@ final class SessionScenario: AppLockScenario {
          service: FakeTokenService = FakeTokenService()) {
         let authenticator = authenticator
         let clock = clock
+        let saveCheck = saveCheck
         let date = date
         self.service = service
         self.owners = owners
         store = FakeSignInStore(saved: saved)
         session = SignInSession(service: service, store: store, background: FakeBackgroundTime(),
-                                canSave: { await authenticator.hasPasscode }, now: { date })
+                                canSave: {
+                                    _ = await saveCheck.answer()
+                                    return await authenticator.hasPasscode
+                                }, now: { date })
         lock = AppLock(authenticator: authenticator, now: { clock.instant })
         model = SessionModel(session: session, service: service, store: store, owners: owners,
                              lock: lock, authenticator: authenticator)
@@ -48,6 +54,14 @@ final class SessionScenario: AppLockScenario {
         _ = try? await session.token(replacing: accessToken)
         await waitUntil { self.model.needsSignIn }
         observing.cancel()
+    }
+
+    /// Has the model hear every ending so far, and returns once it has. A cancelled stream still gives out what it
+    /// holds before it finishes, so an ending that is ignored needs no waiting for.
+    func deliverEndings() async {
+        let observing = Task { await model.observeEndings() }
+        observing.cancel()
+        await observing.value
     }
 }
 

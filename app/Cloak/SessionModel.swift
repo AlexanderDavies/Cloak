@@ -31,6 +31,8 @@ final class SessionModel {
     private let lock: AppLock
     private let authenticator: DeviceAuthenticator
     @ObservationIgnored private var isLaunching = false
+    /// The sign-in in use, which only its own ending ends; `nil` once it has.
+    @ObservationIgnored private var signIn: UUID?
 
     init(session: SignInSession, service: TokenService, store: SignInStore, owners: DeviceOwnerStore,
          lock: AppLock, authenticator: DeviceAuthenticator) {
@@ -90,7 +92,9 @@ final class SessionModel {
         // Before the first `await`, so the app cannot become active unlocked in between.
         lock.isSignedIn = true
         lock.lockAtLaunch()
-        await session.restore(saved)
+        let started = UUID()
+        signIn = started
+        await session.restore(saved, as: started)
         stage = .settingUp(sub: sub)
     }
 
@@ -107,7 +111,7 @@ final class SessionModel {
         guard let sub = tokens.subject else {
             Self.log.error("Sign-in refused: its token names no account")
             notice = .failed
-            return
+            return await revoke(tokens)
         }
         do {
             if let owner = try owners.owner() {
@@ -126,7 +130,11 @@ final class SessionModel {
             return await revoke(tokens)
         }
         lock.isSignedIn = true
-        await session.begin(tokens)
+        let started = UUID()
+        signIn = started
+        await session.begin(tokens, as: started)
+        // A kept screen can use the tokens before `begin` returns, and Keycloak can reject them: that ending stands.
+        guard signIn == started else { return }
         if stage != .ready(sub: sub) { stage = .settingUp(sub: sub) }
         needsSignIn = false
     }
@@ -150,10 +158,11 @@ final class SessionModel {
 
     // MARK: - Endings
 
-    /// Shows the sign-in screen each time Keycloak ends the sign-in. Run it once, for the life of the app: cancelling
-    /// it finishes the session's stream for good.
+    /// Shows the sign-in screen each time Keycloak ends the sign-in in use; an older one's ending can arrive late and
+    /// is ignored. Run it once, for the life of the app: cancelling it finishes the session's stream for good.
     func observeEndings() async {
-        for await _ in session.endings {
+        for await ended in session.endings where ended == signIn {
+            signIn = nil
             lock.isSignedIn = false
             needsSignIn = true
             notice = .ended
