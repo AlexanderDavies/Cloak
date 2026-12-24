@@ -13,9 +13,12 @@ import com.cloak.server.support.IntegrationTestBase;
 import io.confluent.kafka.serializers.KafkaAvroDeserializer;
 import io.confluent.kafka.serializers.KafkaAvroDeserializerConfig;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.junit.jupiter.api.Tag;
@@ -30,9 +33,10 @@ class MessagePublishIntegrationTest extends IntegrationTestBase {
   @Tag("spec:messaging/published-record-is-keyed-by-recipient")
   void publishedMessage_isAvroEnvelope_keyedByRecipient() {
     byte[] cipher = {1, 2, 3};
+    var messageId = UUID.randomUUID().toString();
     publisher.publish(
         Message.create(
-            new MessageId("44444444-4444-4444-4444-444444444444"),
+            new MessageId(messageId),
             "alice-sub",
             "bob-sub",
             ConversationId.canonical("alice-sub", "bob-sub"),
@@ -59,23 +63,33 @@ class MessagePublishIntegrationTest extends IntegrationTestBase {
     try (var consumer =
         new KafkaConsumer<String, Object>(props, new StringDeserializer(), valueDeserializer)) {
       consumer.subscribe(List.of("cloak.messages.outbound"));
+      // Other tests publish to this topic too: keep this message's record, whichever poll has it.
+      var mine = new ArrayList<ConsumerRecord<String, Object>>();
       await()
           .atMost(Duration.ofSeconds(15))
           .untilAsserted(
               () -> {
-                var records = consumer.poll(Duration.ofMillis(500));
-                assertThat(records.count()).isGreaterThan(0);
-                records.forEach(
-                    r -> {
-                      assertThat(r.key()).isEqualTo("bob-sub");
-                      var env = (OutboundEnvelope) r.value();
-                      assertThat(env.getCiphertext().array()).containsExactly(cipher);
-                      assertThat(env.getFromSub().toString()).isEqualTo("alice-sub");
-                      assertThat(env.getToDeviceId()).isEqualTo(1);
-                      assertThat(env.getFromDeviceId()).isEqualTo(1);
-                      assertThat(env.getMessageType()).isEqualTo(3);
-                    });
+                consumer
+                    .poll(Duration.ofMillis(500))
+                    .forEach(
+                        r -> {
+                          var env = (OutboundEnvelope) r.value();
+                          if (messageId.equals(env.getMessageId().toString())) {
+                            mine.add(r);
+                          }
+                        });
+                assertThat(mine).isNotEmpty();
               });
+      mine.forEach(
+          r -> {
+            assertThat(r.key()).isEqualTo("bob-sub");
+            var env = (OutboundEnvelope) r.value();
+            assertThat(env.getCiphertext().array()).containsExactly(cipher);
+            assertThat(env.getFromSub().toString()).isEqualTo("alice-sub");
+            assertThat(env.getToDeviceId()).isEqualTo(1);
+            assertThat(env.getFromDeviceId()).isEqualTo(1);
+            assertThat(env.getMessageType()).isEqualTo(3);
+          });
     }
   }
 }
