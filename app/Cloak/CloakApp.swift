@@ -21,6 +21,7 @@ struct CloakApp: App {
         case let .ready(config, websocketURL, (registration, database)):
             RootView(
                 auth: KeycloakAuthService(issuer: config.oidcIssuer, clientId: config.oidcClientID),
+                makeSession: { Self.makeSession(config: config) },
                 registration: registration,
                 database: database,
                 baseURL: config.apiBaseURL,
@@ -30,6 +31,19 @@ struct CloakApp: App {
             // missing or invalid; either way show a fixed error screen rather than crashing the app at launch.
             ErrorStateView(title: failure.title, message: failure.message)
         }
+    }
+
+    /// A session that renews with Keycloak and, until the app can lock, is never saved.
+    @MainActor
+    private static func makeSession(config: AppConfig) -> SignInSession {
+        SignInSession(
+            service: KeycloakTokenClient(
+                issuer: config.oidcIssuer, clientId: config.oidcClientID,
+                runner: URLSessionHTTPFormRunner(), now: { Date() }),
+            store: KeychainSignInStore(),
+            background: UIKitBackgroundTime(application: .shared),
+            canSave: { false },
+            now: { Date() })
     }
 
     /// The build configuration, or `nil` (logged by key) when a value is missing or invalid.

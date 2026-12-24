@@ -33,7 +33,7 @@ import GRDB
             establisher: establisher,
             crypto: FakePersistenceCrypto(),
             transport: transport,
-            tokenProvider: { "test-token" })
+            tokens: FakeAccessTokens())
     }
 
     /// Builds an inbound envelope whose ciphertext (under the identity-passthrough fake crypto)

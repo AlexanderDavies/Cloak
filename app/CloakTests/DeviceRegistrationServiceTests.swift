@@ -47,7 +47,7 @@ import Foundation
         let pub = MockPublisher(); let vault = MockVault(); let state = MemoryState()
         let svc = DeviceRegistrationService(
             publisher: pub, vault: vault, state: state, oneTimeCount: 5)
-        try await svc.ensureRegistered(accessToken: "t")
+        try await svc.ensureRegistered(tokens: FakeAccessTokens())
         #expect(state.registered)
         #expect(vault.persistCount == 1)
         #expect(await pub.publishCount == 1)
@@ -59,9 +59,46 @@ import Foundation
         state.registered = true
         let svc = DeviceRegistrationService(
             publisher: pub, vault: vault, state: state, oneTimeCount: 5)
-        try await svc.ensureRegistered(accessToken: "t")
+        try await svc.ensureRegistered(tokens: FakeAccessTokens())
         #expect(vault.persistCount == 0)
         #expect(await pub.publishCount == 0)
+    }
+
+    @Test func registeredDevice_asksForNoToken() async throws {
+        let state = MemoryState()
+        state.registered = true
+        let tokens = FakeAccessTokens()
+        let svc = DeviceRegistrationService(
+            publisher: MockPublisher(), vault: MockVault(), state: state, oneTimeCount: 5)
+
+        try await svc.ensureRegistered(tokens: tokens)
+
+        #expect(await tokens.calls == 0)
+    }
+
+    /// Refuses the first publish with 401 and records what each one carried.
+    private actor RefusingPublisher: DeviceKeyPublisher {
+        private(set) var bundles: [PublicKeyBundle] = []
+        private(set) var tokens: [String] = []
+        func publish(_ bundle: PublicKeyBundle, accessToken: String) async throws {
+            bundles.append(bundle)
+            tokens.append(accessToken)
+            if bundles.count == 1 { throw HTTPStatusError(status: 401) }
+        }
+    }
+
+    @Test func refusedPublish_retriesTheSameBundle() async throws {
+        let publisher = RefusingPublisher(); let vault = MockVault(); let state = MemoryState()
+        let svc = DeviceRegistrationService(publisher: publisher, vault: vault, state: state, oneTimeCount: 5)
+
+        try await svc.ensureRegistered(tokens: FakeAccessTokens())
+
+        let bundles = await publisher.bundles
+        try #require(bundles.count == 2)
+        #expect(bundles[1] == bundles[0])
+        #expect(await publisher.tokens == ["access-old", "access-new"])
+        #expect(vault.persistCount == 1)
+        #expect(state.registered)
     }
 
     @Test("spec:device-keys/failed-publish-keeps-the-keys-for-a-retry")
@@ -70,7 +107,7 @@ import Foundation
         let vault = MockVault(); let state = MemoryState()
         let svc = DeviceRegistrationService(
             publisher: pub, vault: vault, state: state, oneTimeCount: 5)
-        await #expect(throws: (any Error).self) { try await svc.ensureRegistered(accessToken: "t") }
+        await #expect(throws: (any Error).self) { try await svc.ensureRegistered(tokens: FakeAccessTokens()) }
         #expect(vault.persistCount == 1)
         #expect(state.registered == false)
     }
@@ -81,7 +118,7 @@ import Foundation
         state.readError = NSError(domain: "store", code: 26)
         let svc = DeviceRegistrationService(
             publisher: pub, vault: vault, state: state, oneTimeCount: 5)
-        await #expect(throws: (any Error).self) { try await svc.ensureRegistered(accessToken: "t") }
+        await #expect(throws: (any Error).self) { try await svc.ensureRegistered(tokens: FakeAccessTokens()) }
         #expect(vault.persistCount == 0)
         #expect(await pub.publishCount == 0)
         #expect(state.registered == false)

@@ -63,8 +63,13 @@ conversation list:
    can create an account directly from the login screen. Closing the login sheet shows no message; any other
    failure says why: offline ("You're offline. Check your connection and try again."), Keycloak unavailable
    ("Cloak's sign-in service isn't available right now. Try again in a moment.") or anything else ("Couldn't sign
-   in. Try again."). The cause is logged by case name and code, never its description; the access token stays in
-   memory only.
+   in. Try again."). The cause is logged by case name and code, never its description. Every sign-in uses a
+   private browser session, so Keycloak always asks for credentials, and asks for a long-lived sign-in
+   (`offline_access`). Its tokens stay in memory only, so opening the app again means signing in
+   again. While the app runs, every request and chat connection gets its access token from one `SignInSession`,
+   which renews it shortly before it expires; if the server still answers 401, the token is renewed and the request
+   or connection is tried once more. A message already handed to an open connection is never sent again. If Keycloak
+   rejects a renewal, requests fail until the app is reopened and the user signs in again.
 2. **"Setting up secure keys…"** — the app generates a libsignal device-key bundle entirely on-device
    (identity key pair, signed prekey, 100 one-time prekeys). The public bundle is published to the server
    via `PUT /v1/keys`. **Private keys never leave the device**; they are stored in the
@@ -117,9 +122,10 @@ error's case, or else the error's type name, never its description, which can ho
 Filter them in Console by subsystem `com.cloak.app`, the bundle id.
 Screens follow the same rule: a failure shows fixed text for what failed (a history read, a send, the inbound
 stream, an unreadable message, a lookup), and the error behind it is logged with `Log.kind(of:)`; an error's
-description never reaches the screen. A lookup failure also says why: offline (no network), an expired session
-(401: relaunch to sign in again, as the token is not refreshed), or the server unavailable (5xx, 429, or unreachable
-or timed out while online); the client maps every failure to `UserLookupError`, so no HTTP or URL error leaves it.
+description never reaches the screen. A lookup failure also says why: offline (no network), a sign-in that
+could not be confirmed (401 again after the token was renewed), or the server or Keycloak unavailable (5xx, 429, or
+unreachable or timed out while online); the client maps every failure to `UserLookupError`, and a renewal that fails
+throws `RenewalError`, so no HTTP or URL error reaches the screen.
 
 Key generation uses [LibSignalClient](https://github.com/signalapp/libsignal) (CocoaPods, prebuilt FFI
 binary). The on-device database is encrypted via GRDB/SQLCipher; the passphrase is a 32-byte random

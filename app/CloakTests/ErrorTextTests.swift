@@ -27,7 +27,7 @@ import Testing
             establisher: ReadySessions(),
             crypto: crypto,
             transport: transport,
-            tokenProvider: { "token" })
+            tokens: FakeAccessTokens())
     }
 
     @Test func historyReadFailure_loadHistory_showsFixedText() {
@@ -85,7 +85,7 @@ import Testing
     }
 
     @Test func lookupFailure_resolve_showsFixedText() async {
-        let model = StartConversationViewModel(lookup: LeakyLookup(), tokenProvider: { "token" })
+        let model = StartConversationViewModel(lookup: LeakyLookup(), tokens: FakeAccessTokens())
         model.handle = LeakyError.handle
 
         await model.resolve()

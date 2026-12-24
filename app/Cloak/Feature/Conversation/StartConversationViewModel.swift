@@ -8,11 +8,11 @@ import OSLog
 /// - `.lookingUp` → resolution in progress
 /// - `.ready(ResolvedRecipient)` → resolved; view navigates to the chat thread
 /// - `.notFound` → no user with that handle exists
-/// - `.failed(String)` → the lookup failed; fixed text per `UserLookupError` case (offline, expired session,
-///   unavailable server, anything else), never the error's own (keel-ios:api-and-errors)
+/// - `.failed(String)` → the lookup failed; fixed text for why (offline, sign-in not confirmed,
+///   server or sign-in service unavailable, anything else), never the error's own (keel-ios:api-and-errors)
 ///
 /// keel-ios:screens-and-design-system: `@Observable` view model — all behaviour here; the view is a dumb pass-through.
-/// keel-ios:concurrency: `@MainActor` for Swift 6 strict concurrency; `tokenProvider` is `@Sendable`.
+/// keel-ios:concurrency: `@MainActor` for Swift 6 strict concurrency; `tokens` is `Sendable`.
 @MainActor @Observable
 final class StartConversationViewModel {
     private static let log = Log.logger(category: "lookup")
@@ -29,11 +29,11 @@ final class StartConversationViewModel {
     var handle: String = ""
 
     private let lookup: UserLookupClient
-    private let tokenProvider: @Sendable () async throws -> String
+    private let tokens: any AccessTokens
 
-    init(lookup: UserLookupClient, tokenProvider: @escaping @Sendable () async throws -> String) {
+    init(lookup: UserLookupClient, tokens: any AccessTokens) {
         self.lookup = lookup
-        self.tokenProvider = tokenProvider
+        self.tokens = tokens
     }
 
     /// Resolves `handle` to a `ResolvedRecipient`.
@@ -43,8 +43,9 @@ final class StartConversationViewModel {
     func resolve() async {
         state = .lookingUp
         do {
-            let token = try await tokenProvider()
-            let recipient = try await lookup.lookup(handle: handle, accessToken: token)
+            let recipient = try await tokens.authorized { [lookup, handle] in
+                try await lookup.lookup(handle: handle, accessToken: $0)
+            }
             state = .ready(recipient)
         } catch UserLookupError.notFound {
             state = .notFound
@@ -54,13 +55,15 @@ final class StartConversationViewModel {
         }
     }
 
-    /// Fixed text for each lookup failure; never the error's own description (keel-ios:api-and-errors §14.2).
+    /// Fixed text for each lookup or renewal failure; never the error's own description
+    /// (keel-ios:api-and-errors §14.2).
     private static func failureText(for error: any Error) -> String {
-        switch error as? UserLookupError {
-        case .offline: "You're offline. Check your connection and try again."
-        // The token is held in memory only and never refreshed, so relaunching is how to sign in again.
-        case .unauthorized: "Your session has expired. Close and reopen Cloak to sign in again."
-        case .unavailable: "Cloak's server isn't available right now. Try again in a moment."
+        switch error {
+        case UserLookupError.offline, RenewalError.offline: "You're offline. Check your connection and try again."
+        // Refused even with a renewed token, which can be the server's own trouble reaching Keycloak.
+        case UserLookupError.unauthorized: "Cloak couldn't confirm your sign-in. Try again in a moment."
+        case UserLookupError.unavailable, RenewalError.unavailable:
+            "Cloak's server isn't available right now. Try again in a moment."
         default: "Couldn't look up that person. Try again."
         }
     }

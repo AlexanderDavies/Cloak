@@ -11,7 +11,7 @@ import Foundation
     func reachesReadyOnSuccess() async {
         let svc = DeviceRegistrationService(
             publisher: MockPublisher(), vault: MockVault(), state: MemoryState(), oneTimeCount: 3)
-        let model = SetupKeysViewModel(registration: svc, accessToken: "t")
+        let model = SetupKeysViewModel(registration: svc, tokens: FakeAccessTokens())
         await model.run()
         #expect(model.phase == .ready)
     }
@@ -22,7 +22,7 @@ import Foundation
         await pub.setFail(true)
         let svc = DeviceRegistrationService(
             publisher: pub, vault: MockVault(), state: MemoryState(), oneTimeCount: 3)
-        let model = SetupKeysViewModel(registration: svc, accessToken: "t")
+        let model = SetupKeysViewModel(registration: svc, tokens: FakeAccessTokens())
         await model.run()
         #expect(model.phase == .failed)
     }
@@ -35,7 +35,7 @@ import Foundation
         let state = MemoryState()
         let svc = DeviceRegistrationService(
             publisher: pub, vault: MockVault(), state: state, oneTimeCount: 3)
-        let model = SetupKeysViewModel(registration: svc, accessToken: "t")
+        let model = SetupKeysViewModel(registration: svc, tokens: FakeAccessTokens())
         await model.run()
         #expect(model.phase == .failed)
 
@@ -50,7 +50,7 @@ import Foundation
         state.readError = NSError(domain: "store", code: 26)
         let svc = DeviceRegistrationService(
             publisher: pub, vault: vault, state: state, oneTimeCount: 3)
-        let model = SetupKeysViewModel(registration: svc, accessToken: "t")
+        let model = SetupKeysViewModel(registration: svc, tokens: FakeAccessTokens())
 
         await model.run()
 

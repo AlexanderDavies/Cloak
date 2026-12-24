@@ -13,9 +13,8 @@ struct ConversationListView: View {
     let repository: any MessageRepository
     let mySub: String
     let wsURL: URL
-    /// Supplies a fresh access token for each network call. `@Sendable` so it can be forwarded
-    /// into async view-model token-provider closures (keel-ios:concurrency, keel-ios:auth-and-security).
-    let tokenProvider: @Sendable () async throws -> String
+    /// Gives each network call a current access token (keel-ios:auth-and-security).
+    let tokens: any AccessTokens
 
     @State private var model: ConversationListViewModel
     @State private var path: [ConversationRoute] = []
@@ -29,7 +28,7 @@ struct ConversationListView: View {
         mySub: String,
         wsURL: URL,
         backlogSync: any BacklogSyncing,
-        tokenProvider: @escaping @Sendable () async throws -> String
+        tokens: any AccessTokens
     ) {
         self.lookup = lookup
         self.bundleClient = bundleClient
@@ -38,7 +37,7 @@ struct ConversationListView: View {
         self.repository = repository
         self.mySub = mySub
         self.wsURL = wsURL
-        self.tokenProvider = tokenProvider
+        self.tokens = tokens
         _model = State(initialValue: ConversationListViewModel(repository: repository, backlogSync: backlogSync))
     }
 
@@ -51,7 +50,7 @@ struct ConversationListView: View {
                         StartConversationView(
                             model: StartConversationViewModel(
                                 lookup: lookup,
-                                tokenProvider: tokenProvider),
+                                tokens: tokens),
                             onReady: { recipient in
                                 // Replace the start-conversation screen with the thread so the user
                                 // lands directly at the thread when pressing back.
@@ -68,7 +67,7 @@ struct ConversationListView: View {
                                 establisher: establisher,
                                 crypto: crypto,
                                 transport: WebSocketMessageTransport(url: wsURL),
-                                tokenProvider: tokenProvider))
+                                tokens: tokens))
                     }
                 }
         }

@@ -11,17 +11,17 @@ final class SetupKeysViewModel {
 
     private(set) var phase: Phase = .working
     private let registration: DeviceRegistrationService
-    private let accessToken: String
+    private let tokens: any AccessTokens
 
-    init(registration: DeviceRegistrationService, accessToken: String) {
+    init(registration: DeviceRegistrationService, tokens: any AccessTokens) {
         self.registration = registration
-        self.accessToken = accessToken
+        self.tokens = tokens
     }
 
     func run() async {
         phase = .working
         do {
-            try await registration.ensureRegistered(accessToken: accessToken)
+            try await registration.ensureRegistered(tokens: tokens)
             phase = .ready
         } catch {
             phase = .failed

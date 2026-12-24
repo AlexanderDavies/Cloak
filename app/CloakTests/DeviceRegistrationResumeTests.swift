@@ -41,8 +41,8 @@ import Testing
         let state = MemoryState()
         let registration = service(publisher, GRDBDeviceKeyVault(database: try DatabaseQueue()), state)
 
-        await #expect(throws: (any Error).self) { try await registration.ensureRegistered(accessToken: "t") }
-        try await registration.ensureRegistered(accessToken: "t")
+        await #expect(throws: (any Error).self) { try await registration.ensureRegistered(tokens: FakeAccessTokens()) }
+        try await registration.ensureRegistered(tokens: FakeAccessTokens())
 
         let bundles = await publisher.bundles
         try #require(bundles.count == 2)
@@ -58,8 +58,8 @@ import Testing
         let publisher = RecordingPublisher()
         let registration = service(publisher, GRDBDeviceKeyVault(database: try DatabaseQueue()), LostWriteState())
 
-        try await registration.ensureRegistered(accessToken: "t")
-        try await registration.ensureRegistered(accessToken: "t")
+        try await registration.ensureRegistered(tokens: FakeAccessTokens())
+        try await registration.ensureRegistered(tokens: FakeAccessTokens())
 
         let bundles = await publisher.bundles
         try #require(bundles.count == 2)
@@ -74,8 +74,8 @@ import Testing
         let publisher = RecordingPublisher()
         let registration = service(publisher, GRDBDeviceKeyVault(database: queue), LostWriteState())
 
-        try await registration.ensureRegistered(accessToken: "t")
-        try await registration.ensureRegistered(accessToken: "t")
+        try await registration.ensureRegistered(tokens: FakeAccessTokens())
+        try await registration.ensureRegistered(tokens: FakeAccessTokens())
 
         let bundles = await publisher.bundles
         try #require(bundles.count == 2)
@@ -105,7 +105,7 @@ import Testing
         let publisher = RecordingPublisher()
 
         await #expect(throws: (any Error).self) {
-            try await service(publisher, vault, MemoryState()).ensureRegistered(accessToken: "t")
+            try await service(publisher, vault, MemoryState()).ensureRegistered(tokens: FakeAccessTokens())
         }
 
         #expect(await publisher.bundles.isEmpty)
