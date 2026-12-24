@@ -14,11 +14,11 @@ import Testing
         let lock = await makeOpenLock()
         authenticator.answer = nil
         leave(lock, for: .seconds(60))
-        let prompting = Task { await lock.didActivate() }
+        let prompting = Task { await activate(lock) }
         await authenticator.waitForPrompts(1)
 
         lock.willDeactivate()
-        await lock.didActivate()
+        await activate(lock)
         #expect(lock.isLocked)
         #expect(lock.isCovered)
         authenticator.finish(prompt: 1, confirmed: confirmed)
@@ -35,7 +35,7 @@ import Testing
         let lock = await makeOpenLock()
         authenticator.answer = nil
         leave(lock, for: .seconds(60))
-        let prompting = Task { await lock.didActivate() }
+        let prompting = Task { await activate(lock) }
         await authenticator.waitForPrompts(1)
 
         lock.willDeactivate()
@@ -43,7 +43,7 @@ import Testing
         await prompting.value
         #expect(lock.isLocked == !confirmed)
         #expect(lock.isCovered)
-        await lock.didActivate()
+        await activate(lock)
 
         #expect(lock.isCovered == !confirmed)
         #expect(authenticator.prompts == 1)
@@ -54,13 +54,13 @@ import Testing
         let lock = await makeOpenLock()
         authenticator.answer = nil
         leave(lock, for: .seconds(60))
-        let prompting = Task { await lock.didActivate() }
+        let prompting = Task { await activate(lock) }
         await authenticator.waitForPrompts(1)
 
         leave(lock, for: .seconds(10))
         authenticator.finish(prompt: 1, confirmed: false)
         await prompting.value
-        await lock.didActivate()
+        await activate(lock)
 
         #expect(lock.isLocked)
         #expect(authenticator.prompts == 1)
@@ -70,7 +70,7 @@ import Testing
         let lock = await makeOpenLock()
         authenticator.answer = nil
         leave(lock, for: .seconds(60))
-        let prompting = Task { await lock.didActivate() }
+        let prompting = Task { await activate(lock) }
         await authenticator.waitForPrompts(1)
 
         lock.willDeactivate()
@@ -79,7 +79,7 @@ import Testing
         await prompting.value
         clock.advance(by: .seconds(60))
         authenticator.answer = false
-        await lock.didActivate()
+        await activate(lock)
 
         #expect(lock.isLocked)
         #expect(authenticator.prompts == 2)
@@ -89,10 +89,10 @@ import Testing
         let lock = await makeOpenLock()
         authenticator.answer = nil
         leave(lock, for: .seconds(60))
-        let first = Task { await lock.didActivate() }
+        let first = Task { await activate(lock) }
         await authenticator.waitForPrompts(1)
         leave(lock, for: .seconds(60))
-        let second = Task { await lock.didActivate() }
+        let second = Task { await activate(lock) }
         await authenticator.waitForPrompts(2)
 
         authenticator.finish(prompt: 1, confirmed: true)
@@ -112,7 +112,7 @@ import Testing
         let lock = await makeOpenLock()
         authenticator.answer = false
         leave(lock, for: .seconds(60))
-        await lock.didActivate()
+        await activate(lock)
         authenticator.answer = nil
 
         let tap = Task { await lock.unlock() }
@@ -122,6 +122,43 @@ import Testing
         #expect(authenticator.prompts == 2)
         authenticator.finish(prompt: 2, confirmed: true)
         await tap.value
+        #expect(!lock.isLocked)
+    }
+
+    // MARK: - A prompt request that runs late
+
+    /// The request runs in a task, so the app can have left again before it starts.
+    @Test func latePromptRequest_afterLeavingAgain_neitherPromptsNorUncovers_andTheNextLongReturnLocks() async {
+        let lock = await makeOpenLock()
+        authenticator.answer = false
+        leave(lock, for: .seconds(10))
+        lock.didActivate()
+        lock.willDeactivate()
+        lock.didEnterBackground()
+
+        await lock.promptIfNeeded()
+
+        #expect(lock.isCovered)
+        #expect(authenticator.prompts == 0)
+        clock.advance(by: .seconds(60))
+        await activate(lock)
+        #expect(lock.isLocked)
+        #expect(authenticator.prompts == 1)
+    }
+
+    @Test func latePromptRequest_whileLocked_keepsThePromptForTheNextActivation() async {
+        let lock = await makeOpenLock()
+        leave(lock, for: .seconds(60))
+        lock.didActivate()
+        leave(lock, for: .seconds(10))
+
+        await lock.promptIfNeeded()
+
+        #expect(lock.isLocked)
+        #expect(lock.isCovered)
+        #expect(authenticator.prompts == 0)
+        await activate(lock)
+        #expect(authenticator.prompts == 1)
         #expect(!lock.isLocked)
     }
 }

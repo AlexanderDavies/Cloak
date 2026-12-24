@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Hides the app while it is locked or not active: the logo and title, and the Unlock button while locked. Pure view:
-/// all behaviour lives in ``AppLock`` (verified by units); excluded from coverage.
+/// Hides the app while it is locked or not active: the logo, with the title and the Unlock button while locked. Pure
+/// view: all behaviour lives in ``AppLock`` (verified by units); excluded from coverage.
 struct LockScreenView: View {
     let lock: AppLock
 
@@ -23,12 +23,12 @@ struct LockScreenView: View {
                 .frame(width: 96, height: 96)
                 .clipShape(RoundedRectangle(cornerRadius: 22))
                 .accessibilityHidden(true)
-            Text("Cloak is locked")
-                .font(.headline)
-                .multilineTextAlignment(.center)
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier("lockScreen")
             if lock.isLocked {
+                Text("Cloak is locked")
+                    .font(.headline)
+                    .multilineTextAlignment(.center)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("lockScreen")
                 Button("Unlock") { Task { await lock.unlock() } }
                     .font(.headline)
                     // White on system purple is below WCAG AA's 4.5:1.
@@ -70,6 +70,6 @@ private func previewLock(locked: Bool) -> AppLock {
         .dynamicTypeSize(.accessibility5)
 }
 
-#Preview("Covered, not locked") {
+#Preview("Covered, not locked: logo only") {
     LockScreenView(lock: previewLock(locked: false))
 }

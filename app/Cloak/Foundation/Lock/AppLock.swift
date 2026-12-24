@@ -36,7 +36,7 @@ final class AppLock {
     /// True whenever the app is locked or not active.
     var isCovered: Bool { isLocked || !isActive }
 
-    /// For a launch with a saved sign-in, before the app is first active; that activation then prompts.
+    /// For a launch with a saved sign-in, before the app is first active; the prompt follows that activation.
     func lockAtLaunch() {
         guard isSignedIn else { return }
         lock()
@@ -47,18 +47,26 @@ final class AppLock {
     }
 
     func didEnterBackground() {
+        isActive = false
         // iOS can background the app twice with no activation between; the absence began the first time.
         leftAt = leftAt ?? now()
     }
 
-    func didActivate() async {
+    /// Synchronous, so it cannot take effect after the app has left again.
+    func didActivate() {
         // Lock before becoming active, so the content is never uncovered in between.
         if isSignedIn, let leftAt, leftAt.duration(to: now()) >= Self.allowedAbsence {
             lock()
         }
         leftAt = nil
         isActive = true
-        if owesPrompt { await unlock() }
+    }
+
+    /// Shows this lock's one automatic prompt, if it is still owed. Call it after ``didActivate()``. The call can run
+    /// after the app has left again; the prompt then stays owed until the next activation.
+    func promptIfNeeded() async {
+        guard isActive, owesPrompt else { return }
+        await unlock()
     }
 
     /// Prompts for the owner. Ignored while this lock's prompt is already up.
