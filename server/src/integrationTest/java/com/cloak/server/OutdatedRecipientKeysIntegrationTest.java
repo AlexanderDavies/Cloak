@@ -24,6 +24,7 @@ import com.cloak.server.usecase.RouteMessageUseCase;
 import com.cloak.server.usecase.RouteOutcome;
 import io.confluent.kafka.serializers.KafkaAvroDeserializer;
 import io.confluent.kafka.serializers.KafkaAvroDeserializerConfig;
+import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.security.SecureRandom;
 import java.time.Duration;
@@ -41,12 +42,16 @@ import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** A message that names a key the recipient has replaced is refused: nobody could open it. */
+@ExtendWith(OutputCaptureExtension.class)
 class OutdatedRecipientKeysIntegrationTest extends IntegrationTestBase {
 
   private static final SecureRandom RANDOM = new SecureRandom();
@@ -58,6 +63,7 @@ class OutdatedRecipientKeysIntegrationTest extends IntegrationTestBase {
   @Autowired DeviceIdentityQueryPort identities;
   @Autowired TransactionTemplate tx;
   @Autowired JdbcTemplate jdbc;
+  @Autowired MeterRegistry meters;
 
   private final String sender = "sender-" + UUID.randomUUID();
   private final String recipient = "recipient-" + UUID.randomUUID();
@@ -68,10 +74,14 @@ class OutdatedRecipientKeysIntegrationTest extends IntegrationTestBase {
     byte[] earlier = register(recipient);
     register(recipient);
     var id = UUID.randomUUID().toString();
+    double refusedBefore = count("cloak.messages.refused");
+    double routedBefore = count("cloak.messages.routed");
 
     var outcomes = route(id, earlier);
 
     assertThat(outcomes).containsExactly(RouteOutcome.RECIPIENT_KEYS_CHANGED);
+    assertThat(count("cloak.messages.refused")).isEqualTo(refusedBefore + 1);
+    assertThat(count("cloak.messages.routed")).isEqualTo(routedBefore);
     assertThat(repository.find(new MessageId(id))).isEmpty();
     // Records of one recipient share a partition: once a later one is read, an earlier one would
     // be.
@@ -149,18 +159,7 @@ class OutdatedRecipientKeysIntegrationTest extends IntegrationTestBase {
     try {
       int holder = holderPid.get(10, TimeUnit.SECONDS);
       registering = CompletableFuture.supplyAsync(() -> register(recipient));
-      // Postgres itself says the registration is waiting for the routing transaction.
-      await()
-          .atMost(Duration.ofSeconds(10))
-          .pollInterval(Duration.ofMillis(20))
-          .until(
-              () ->
-                  jdbc.queryForObject(
-                          "select count(*) from pg_stat_activity"
-                              + " where ? = any(pg_blocking_pids(pid))",
-                          Integer.class,
-                          holder)
-                      == 1);
+      awaitBlockedBy(holder);
       assertThat(registering).isNotDone();
     } finally {
       release.countDown();
@@ -174,7 +173,58 @@ class OutdatedRecipientKeysIntegrationTest extends IntegrationTestBase {
   }
 
   @Test
-  void receipt_isSentBeforePublishing_andItsFailureDoesNotStopIt() {
+  @Tag("spec:messaging/registration-racing-a-message")
+  void routingDuringRegistration_waits_andTheOldKeyIsRefused() throws Exception {
+    byte[] old = register(recipient);
+    var id = UUID.randomUUID().toString();
+    var holderPid = new CompletableFuture<Integer>();
+    var release = new CountDownLatch(1);
+    var outcomes = new ArrayList<RouteOutcome>();
+
+    // The upsert joins this transaction, so the device row stays locked until the release.
+    var registering =
+        CompletableFuture.runAsync(
+            () ->
+                tx.executeWithoutResult(
+                    status -> {
+                      register(recipient);
+                      holderPid.complete(
+                          jdbc.queryForObject("select pg_backend_pid()", Integer.class));
+                      awaitUninterrupted(release);
+                    }));
+    CompletableFuture<Void> routing;
+    try {
+      int holder = holderPid.get(10, TimeUnit.SECONDS);
+      routing = CompletableFuture.runAsync(() -> useCase.route(command(id, old), outcomes::add));
+      awaitBlockedBy(holder);
+      assertThat(routing).isNotDone();
+    } finally {
+      release.countDown();
+    }
+    registering.get(10, TimeUnit.SECONDS);
+    routing.get(10, TimeUnit.SECONDS);
+
+    assertThat(outcomes).containsExactly(RouteOutcome.RECIPIENT_KEYS_CHANGED);
+    assertThat(repository.find(new MessageId(id))).isEmpty();
+  }
+
+  @Test
+  void idThatIsNotUuid_withReplacedKey_failsAsAnyBadIdDoes() {
+    byte[] earlier = register(recipient);
+    register(recipient);
+    var outcomes = new ArrayList<RouteOutcome>();
+    double refusedBefore = count("cloak.messages.refused");
+
+    // Not an InvalidFrameException: the handler lets this one close the connection.
+    assertThatThrownBy(() -> useCase.route(command("not-a-uuid", earlier), outcomes::add))
+        .isExactlyInstanceOf(IllegalArgumentException.class);
+
+    assertThat(outcomes).isEmpty();
+    assertThat(count("cloak.messages.refused")).isEqualTo(refusedBefore);
+  }
+
+  @Test
+  void receipt_isSentBeforePublishing_andItsFailureDoesNotStopIt(CapturedOutput output) {
     var steps = new ArrayList<String>();
     MessageRepositoryPort orderedStore =
         new MessageRepositoryPort() {
@@ -190,11 +240,12 @@ class OutdatedRecipientKeysIntegrationTest extends IntegrationTestBase {
         };
     var fake = useCaseWith(orderedStore, message -> steps.add("publish"));
     var receipts = new AtomicInteger();
+    var id = UUID.randomUUID().toString();
 
     assertThatCode(
             () ->
                 fake.route(
-                    command(UUID.randomUUID().toString(), null),
+                    command(id, null),
                     outcome -> {
                       receipts.incrementAndGet();
                       steps.add(
@@ -207,6 +258,11 @@ class OutdatedRecipientKeysIntegrationTest extends IntegrationTestBase {
 
     assertThat(steps).containsExactly("store", "receipt ACCEPTED", "publish");
     assertThat(receipts).hasValue(1);
+    assertThat(output.getAll().lines().filter(line -> line.contains("Receipt not sent")))
+        .singleElement()
+        .asString()
+        .contains(id, "ACCEPTED", IllegalStateException.class.getName())
+        .doesNotContain("socket closed", sender, recipient);
   }
 
   @Test
@@ -221,6 +277,25 @@ class OutdatedRecipientKeysIntegrationTest extends IntegrationTestBase {
       assertThat(outcomes).isEmpty();
       assertThat(repository.find(new MessageId(id))).isEmpty();
     }
+  }
+
+  /** Waits until Postgres itself says a backend is waiting on a lock {@code holder} has. */
+  private void awaitBlockedBy(int holder) {
+    await()
+        .atMost(Duration.ofSeconds(10))
+        .pollInterval(Duration.ofMillis(20))
+        .until(
+            () ->
+                jdbc.queryForObject(
+                        "select count(*) from pg_stat_activity"
+                            + " where ? = any(pg_blocking_pids(pid))",
+                        Integer.class,
+                        holder)
+                    == 1);
+  }
+
+  private double count(String counter) {
+    return meters.get(counter).counter().count();
   }
 
   private RouteMessageUseCase useCaseWith(

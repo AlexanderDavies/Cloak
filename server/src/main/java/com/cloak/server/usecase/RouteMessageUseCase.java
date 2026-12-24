@@ -11,6 +11,7 @@ import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.observation.annotation.Observed;
 import java.util.Arrays;
+import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -80,7 +81,8 @@ public class RouteMessageUseCase {
    * neither stored nor published.
    *
    * @param cmd the routing command (sender already resolved from the authenticated principal)
-   * @param receipt told the outcome exactly once, unless the frame is invalid
+   * @param receipt told the outcome exactly once; not at all if the frame is invalid, the message
+   *     id is not a UUID, or checking or storing fails, in which case the exception propagates
    * @throws InvalidFrameException if {@code cmd.conversationId()} does not match {@link
    *     ConversationId#canonical(String, String)} for the sender/recipient pair, or if {@code
    *     cmd.messageType()} is not a supported libsignal type, or if {@code cmd.recipientSub()} is
@@ -122,12 +124,15 @@ public class RouteMessageUseCase {
             cmd.messageType(),
             new Ciphertext(cmd.ciphertext()),
             namedKey);
+    // A bad id fails here whatever the recipient's keys are: a refusal would skip the save that
+    // parses it, and answer a frame that must close the connection instead.
+    UUID.fromString(message.id().value());
     if (!storeUnlessKeyReplaced(message)) {
       refused.increment();
-      send(receipt, RouteOutcome.RECIPIENT_KEYS_CHANGED);
+      send(receipt, message.id(), RouteOutcome.RECIPIENT_KEYS_CHANGED);
       return;
     }
-    send(receipt, RouteOutcome.ACCEPTED); // stored: true whatever Kafka then does
+    send(receipt, message.id(), RouteOutcome.ACCEPTED); // stored: true whatever Kafka then does
     publisher.publish(message); // publish after commit (§5.2 persist-then-publish)
     routed.increment();
   }
@@ -154,12 +159,12 @@ public class RouteMessageUseCase {
             .isPresent();
   }
 
-  private void send(RouteReceipt receipt, RouteOutcome outcome) {
+  private void send(RouteReceipt receipt, MessageId id, RouteOutcome outcome) {
     try {
       receipt.send(outcome);
     } catch (RuntimeException e) {
-      // The class only: a send failure's message can name the session or its user.
-      log.warn("Receipt not sent: {}", e.getClass().getName());
+      // The exception's class only: a send failure's message can name the session or its user.
+      log.warn("Receipt not sent for {} ({}): {}", id.value(), outcome, e.getClass().getName());
     }
   }
 }
