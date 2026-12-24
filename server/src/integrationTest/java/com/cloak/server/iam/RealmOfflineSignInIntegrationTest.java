@@ -1,6 +1,7 @@
 package com.cloak.server.iam;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import com.cloak.server.support.IntegrationTestBase;
 import com.cloak.server.support.Tokens;
@@ -21,6 +22,7 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -91,14 +93,65 @@ class RealmOfflineSignInIntegrationTest extends IntegrationTestBase {
   }
 
   @Test
-  void iosRevoke_offlineToken_endsTheSignIn() throws Exception {
-    String token = signIn("alice", Tokens.PASSWORD).path("refresh_token").asText();
+  void iosLogout_oneOfTwoSignIns_endsOnlyThatOne() throws Exception {
+    String ended = signIn("alice", Tokens.PASSWORD).path("refresh_token").asText();
+    String other = signIn("alice", Tokens.PASSWORD).path("refresh_token").asText();
 
-    HttpResponse<String> revocation =
-        post("/protocol/openid-connect/revoke", Map.of("client_id", CLIENT_ID, "token", token));
+    HttpResponse<String> logout =
+        post(
+            "/protocol/openid-connect/logout",
+            Map.of("client_id", CLIENT_ID, "refresh_token", ended));
 
-    assertThat(revocation.statusCode()).isEqualTo(200);
-    assertInvalidGrant(refresh(token));
+    assertThat(logout.statusCode()).isEqualTo(204);
+    assertInvalidGrant(refresh(ended));
+    assertThat(refresh(other).statusCode()).isEqualTo(200);
+  }
+
+  @Test
+  void adminLogoutAllSessions_twoSavedSignIns_endsBoth() throws Exception {
+    String username = "lost-phone-" + UUID.randomUUID();
+    String password = "offline-local-only";
+    String id = createUser(username, password);
+    try {
+      var first = new AtomicReference<>(signIn(username, password).path("refresh_token").asText());
+      var second = new AtomicReference<>(signIn(username, password).path("refresh_token").asText());
+
+      // Logout misses a token issued in its own second, so repeat it, a second apart, until both
+      // are
+      // refused; each renewal replaces the token, so the next attempt presents the newest one.
+      await()
+          .pollInterval(Duration.ofSeconds(1))
+          .atMost(Duration.ofSeconds(30))
+          .untilAsserted(
+              () -> {
+                assertThat(admin("POST", "/users/" + id + "/logout").statusCode()).isEqualTo(204);
+                HttpResponse<String> firstRenewal = renew(first);
+                HttpResponse<String> secondRenewal = renew(second);
+                assertInvalidGrant(firstRenewal);
+                assertInvalidGrant(secondRenewal);
+              });
+    } finally {
+      deleteUser(id);
+    }
+  }
+
+  @Test
+  void adminConsentRemoval_twoSavedSignIns_endsBoth() throws Exception {
+    String username = "lost-phone-" + UUID.randomUUID();
+    String password = "offline-local-only";
+    String id = createUser(username, password);
+    try {
+      String first = signIn(username, password).path("refresh_token").asText();
+      String second = signIn(username, password).path("refresh_token").asText();
+
+      HttpResponse<String> removal = admin("DELETE", "/users/" + id + "/consents/" + CLIENT_ID);
+
+      assertThat(removal.statusCode()).isEqualTo(204);
+      assertInvalidGrant(refresh(first));
+      assertInvalidGrant(refresh(second));
+    } finally {
+      deleteUser(id);
+    }
   }
 
   private static void assertThirtyDayIdleLimit(JsonNode realm) {
@@ -199,6 +252,27 @@ class RealmOfflineSignInIntegrationTest extends IntegrationTestBase {
             "refresh_token", refreshToken));
   }
 
+  /** Renews with the token held, keeping its replacement when Keycloak issues one. */
+  private static HttpResponse<String> renew(AtomicReference<String> token) throws Exception {
+    HttpResponse<String> response = refresh(token.get());
+    if (response.statusCode() == 200) {
+      token.set(MAPPER.readTree(response.body()).path("refresh_token").asText());
+    }
+    return response;
+  }
+
+  /** An Admin API call on the {@code cloak} realm, as an operator's console makes it. */
+  private static HttpResponse<String> admin(String method, String path) throws Exception {
+    return HTTP.send(
+        HttpRequest.newBuilder(URI.create(keycloakUrl() + "/admin/realms/cloak" + path))
+            .header(
+                "Authorization", "Bearer " + keycloakAdmin().tokenManager().getAccessTokenString())
+            .timeout(Duration.ofSeconds(30))
+            .method(method, HttpRequest.BodyPublishers.noBody())
+            .build(),
+        HttpResponse.BodyHandlers.ofString());
+  }
+
   private static HttpResponse<String> post(String path, Map<String, String> fields)
       throws Exception {
     return HTTP.send(
@@ -229,16 +303,7 @@ class RealmOfflineSignInIntegrationTest extends IntegrationTestBase {
   // Read as a tree, as RealmEventsIntegrationTest does: the admin client's RealmRepresentation
   // rejects fields that this Keycloak returns.
   private static JsonNode runningRealm() throws Exception {
-    HttpResponse<String> response =
-        HTTP.send(
-            HttpRequest.newBuilder(URI.create(keycloakUrl() + "/admin/realms/cloak"))
-                .header(
-                    "Authorization",
-                    "Bearer " + keycloakAdmin().tokenManager().getAccessTokenString())
-                .timeout(Duration.ofSeconds(30))
-                .GET()
-                .build(),
-            HttpResponse.BodyHandlers.ofString());
+    HttpResponse<String> response = admin("GET", "");
     assertThat(response.statusCode()).isEqualTo(200);
     return MAPPER.readTree(response.body());
   }
