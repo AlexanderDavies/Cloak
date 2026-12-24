@@ -123,11 +123,14 @@ import GRDB
         let transport = ScriptedTransport()
         let viewModel = makeViewModel(
             repository: FlakySaveRepository(wrapping: try makeRepository(), failures: 1), transport: transport)
+        let visit = await viewModel.open(over: transport)
 
         await viewModel.send("hi")
 
+        #expect(transport.writes.isEmpty)
         #expect(transport.sent.isEmpty)
         #expect(viewModel.error == "Your message couldn't be sent.")
+        visit.cancel()
     }
 
     @Test func receivePersistsMessageAsNotMine() async throws {
@@ -197,13 +200,18 @@ import GRDB
     @Test func sendMarksFailedWhenSessionEstablishmentFailsBeforeEncrypt() async throws {
         enum BundleFetchError: Error { case offline }
         let repository = try makeRepository()
+        let transport = ScriptedTransport()
         let viewModel = makeViewModel(
             repository: repository,
+            transport: transport,
             establisher: FakeNeverEstablishedSessionEstablisher(),
             bundleClient: FakeFailingBundleClient(error: BundleFetchError.offline))
+        let visit = await viewModel.open(over: transport)
 
         await viewModel.send("hi")
+        visit.cancel()
 
+        #expect(transport.writes.isEmpty)
         #expect(viewModel.bubbles.last?.status == .failed)
         #expect(viewModel.error != nil)
         let thread = try repository.loadThread(conversationId: convoId)
