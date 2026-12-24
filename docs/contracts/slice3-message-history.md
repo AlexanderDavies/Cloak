@@ -1,5 +1,7 @@
 # Slice 3 — Message history backlog (REST)
 
+**Version:** 1.1
+
 Stateless keyset-paginated pull of a caller's routed messages, used to backfill local
 (SQLCipher) history after install, relaunch, or a gap in WebSocket connectivity. The server
 holds **no per-client delivery state** for this endpoint — every call is a self-contained
@@ -40,7 +42,8 @@ Standard `WrappedResponse` envelope (`data` / `errors` / `traceId` — see
         "cursor":         "string (opaque; pass back as ?cursor= to resume after this message)"
       }
     ],
-    "hasMore": false
+    "hasMore": false,
+    "hasMessagesForEarlierKeys": false
   },
   "errors": null,
   "traceId": null
@@ -49,6 +52,13 @@ Standard `WrappedResponse` envelope (`data` / `errors` / `traceId` — see
 
 There is no `toSub` field on each message — the recipient is always the authenticated
 caller, so it would be redundant.
+
+### Messages for earlier keys (1.1)
+
+Messages made for an identity key the caller's device has since replaced are never returned: nobody can open them.
+`hasMessagesForEarlierKeys` is `true` on every page while any are stored for the caller, whatever the cursor. Messages
+stored without a key (from before 1.1, or a frame without `toIdentityKey`) are returned as before. A client that finds the
+field missing reads it as `false`.
 
 ### Ordering and pagination
 
@@ -83,6 +93,7 @@ caller, so it would be redundant.
 | `ciphertext` | Opaque; the only content field; encrypted on-device. |
 | `cursor` | Opaque pagination token; required for the client to resume a keyset-paginated pull without exposing the underlying `(created_at, id)` as a raw, guessable primary key. |
 | `hasMore` | Lets the client know whether to keep pulling; carries no information about message content. |
+| `hasMessagesForEarlierKeys` | Lets the app explain missing history after a reinstall. Only the recipient sees it. |
 
 No plaintext, no delivery/read receipts (deferred to Slice 8), no per-client server-side
 pull-state.
@@ -93,3 +104,10 @@ pull-state.
   tracks which `cursor` it has consumed (Task C5, backlog cursor store).
 - A message routed but never fetched over `/ws` (recipient offline) is retrievable here —
   this endpoint is the backstop for the Kafka fan-out path, not a duplicate of it.
+
+## Changelog
+
+| Version | Change |
+|---|---|
+| 1.0 | Slice 3. |
+| 1.1 | `hasMessagesForEarlierKeys` added; messages for replaced identity keys are left out. |

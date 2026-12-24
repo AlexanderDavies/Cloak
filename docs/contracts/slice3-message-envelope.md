@@ -1,6 +1,6 @@
 # Slice 3 — Message envelope (WebSocket)
 
-**Version:** 1.1
+**Version:** 1.2
 
 Supersedes `slice2-message-envelope.md`. The Slice 3 envelope adds a deterministic
 `conversationId` so the server can group messages into a conversation without ever
@@ -42,7 +42,8 @@ for the shared source-of-truth statement of this algorithm.
   "fromDeviceId":   1,
   "messageType":    3,
   "conversationId": "string (lowercase sha256 hex, 64 chars)",
-  "ciphertext":     "base64 (opaque Signal ciphertext, never decrypted by the server)"
+  "ciphertext":     "base64 (opaque Signal ciphertext, never decrypted by the server)",
+  "toIdentityKey":  "base64 (33 bytes; optional) the recipient's public identity key the ciphertext was made for"
 }
 ```
 
@@ -54,6 +55,11 @@ The server **validates** `conversationId` server-side: it recomputes the canonic
 the authenticated sender `sub` and the frame's `toSub`, and **drops the frame** (no delivery,
 no persisted row) if the client-supplied value does not match. The client cannot use this
 field to misroute or misgroup a message; it is checked, not trusted.
+
+`toIdentityKey` (1.2) is optional. When present and different from the recipient device's current `identityKey`, or when
+the recipient has no device, the server neither stores nor delivers the message and answers `recipientKeysChanged`. When
+absent, the message is accepted unchecked. A value that is not base64 of 33 bytes makes the frame invalid. The delivery
+frame does not carry it.
 
 ### `messageType` values
 
@@ -88,6 +94,26 @@ as cleartext metadata. The server never decrypts `ciphertext` and has no visibil
 `conversationId` is forwarded unchanged from the (now-validated) inbound frame. `fromSub`
 is set server-side from the authenticated sender `sub`, unchanged from Slice 2.
 
+## Receipt frame (server → sender, over `/ws`, 1.2)
+
+Sent for every inbound frame that can be parsed, only on the connection that sent it.
+
+```json
+{
+  "type":      "receipt",
+  "messageId": "uuid (from the inbound frame)",
+  "outcome":   "accepted"
+}
+```
+
+| `outcome` | Meaning | Client |
+|---|---|---|
+| `accepted` | The message is stored; it may not be delivered yet. | Mark it sent. |
+| `recipientKeysChanged` | Not stored: `toIdentityKey` is out of date. | Fetch the bundle, start a new session, send again once with the same `messageId`. |
+| `rejected` | Not stored: the frame failed validation. | Mark it failed. |
+
+A client treats an unknown `outcome` as `rejected`. Delivery frames have no `type`.
+
 ## Cleartext-field justification (principle 6)
 
 ### Inbound frame
@@ -101,6 +127,15 @@ is set server-side from the authenticated sender `sub`, unchanged from Slice 2.
 | `messageType` | Select the correct decrypt path (`SignalMessage` vs `PreKeySignalMessage`). Without this the recipient cannot begin decryption. |
 | `conversationId` | Group messages into a conversation for local history and the `GET /v1/messages` backlog cursor, without the server needing to see plaintext. It is a pure (deterministic, order-independent) function of `sender_sub` and `recipient_sub`, **both of which the server already observes on every routed message** — so it reveals no relationship or grouping information beyond what `toSub` + the authenticated sender already disclose. The server does not trust the client's value: it recomputes and validates it, dropping the frame on mismatch, so this field cannot be used to inject a false grouping. |
 | `ciphertext` | Opaque; the only content field; encrypted on-device. |
+| `toIdentityKey` | Lets the server refuse a message nobody can open any more. It is a public key the server already hands out in the prekey bundle, so it learns nothing new. |
+
+### Receipt frame
+
+| Field | Justification |
+|-------|--------------|
+| `type` | Tells a receipt from a delivery frame. |
+| `messageId` | Says which message; the sender chose it. |
+| `outcome` | Lets the sender show the truth and recover from changed keys. It goes only to the sender. |
 
 ### Delivery frame (additional field)
 
@@ -137,3 +172,4 @@ Unchanged from Slice 2 — contact discovery remains outside this slice's scope 
 |---|---|
 | 1.0 | Slice 3: `conversationId` added, validated by the server. |
 | 1.1 | A missing `toSub`, or one longer than 255 characters, is dropped (adoption fix now 10). |
+| 1.2 | `toIdentityKey` added (optional); receipt frame added. |
