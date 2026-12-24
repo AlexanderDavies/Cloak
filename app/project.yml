@@ -16,7 +16,7 @@ configFiles:
 packages:
   AppAuth:
     url: https://github.com/openid/AppAuth-iOS
-    from: "1.7.6"
+    exactVersion: "1.7.6"   # the private browser session relies on this version
   # libsignal is intentionally NOT here: it is not consumable via SwiftPM (no root Package.swift;
   # CocoaPods / prebuilt XCFramework only — see swift/README "Use as a Swift Package … is not
   # supported"). Deferred to the crypto slice, which will add it via CocoaPods or the XCFramework.

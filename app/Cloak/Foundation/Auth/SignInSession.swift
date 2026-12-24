@@ -45,7 +45,7 @@ actor SignInSession: AccessTokens {
 
     /// Starts a new sign-in, and saves it if saving is allowed. It can end before this returns; `endings` then names
     /// `started`.
-    func begin(_ tokens: AuthTokens, as started: UUID = UUID()) async {
+    func begin(_ tokens: AuthTokens, as started: UUID) async {
         restore(tokens, as: started)
         let deleted = deletions
         let allowed = await canSave()
@@ -55,7 +55,7 @@ actor SignInSession: AccessTokens {
     }
 
     /// Starts a sign-in that came from the store, so it is not saved again.
-    func restore(_ tokens: AuthTokens, as started: UUID = UUID()) {
+    func restore(_ tokens: AuthTokens, as started: UUID) {
         signIn = started
         self.tokens = tokens
         // An older sign-in's renewal still runs to its end, but nobody new waits for it.
