@@ -22,6 +22,8 @@ import tools.jackson.databind.json.JsonMapper;
  * JwtAuthenticationToken}. The sender is always derived from that validated token's {@code sub} —
  * never from the client frame (sender-spoofing trust rule; see slice2-message-envelope.md).
  *
+ * <p>Each frame that parses and names a message is answered with a {@link ReceiptFrame}.
+ *
  * <p>The {@code ciphertext} is opaque base64; it is decoded only to pass the raw bytes to the use
  * case and is never logged or inspected (§0.6.4 privacy).
  */
@@ -87,6 +89,20 @@ public class MessageWebSocketHandler extends TextWebSocketHandler {
     }
   }
 
+  /** Answers on the connection the frame came from, and on no other of the sender's. */
+  private void sendReceipt(WebSocketSession session, ReceiptFrame receipt) {
+    registry
+        .find(sub(session), session.getId())
+        .ifPresentOrElse(
+            registered ->
+                WebSocketSessionRegistry.send(
+                    registered,
+                    new TextMessage(jsonMapper.writeValueAsString(receipt)),
+                    "Receipt",
+                    receipt.messageId()),
+            () -> log.warn("Receipt not sent for {}: session gone", receipt.messageId()));
+  }
+
   @Override
   protected void handleTextMessage(WebSocketSession session, TextMessage message) {
     // Open the message trace at the WS hop so the whole path (route → JDBC → Kafka → delivery)
@@ -111,7 +127,9 @@ public class MessageWebSocketHandler extends TextWebSocketHandler {
                         env.messageType(),
                         ciphertext,
                         identityKey(env.toIdentityKey()));
-                useCase.route(cmd, outcome -> {}); // the sender is not told yet
+                useCase.route(
+                    cmd,
+                    outcome -> sendReceipt(session, ReceiptFrame.of(env.messageId(), outcome)));
               } catch (InvalidFrameException e) {
                 // Validation rejection only — the frame was never persisted or published, so this
                 // log line is true. Anything else (e.g. a malformed message id reaching JDBC, or a
@@ -119,6 +137,9 @@ public class MessageWebSocketHandler extends TextWebSocketHandler {
                 // failure, not a drop. Log routing context only, never the sub, ciphertext, or any
                 // message content (§0.6.4 privacy).
                 log.warn("Dropped inbound frame {}: {}", env.messageId(), e.getMessage());
+                if (env.messageId() != null) { // without one there is nothing to answer
+                  sendReceipt(session, ReceiptFrame.rejected(env.messageId()));
+                }
               }
             });
   }

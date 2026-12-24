@@ -1,0 +1,200 @@
+package com.cloak.server;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+
+import com.cloak.server.domain.device.DeviceKeyBundle;
+import com.cloak.server.domain.device.KyberPreKey;
+import com.cloak.server.domain.device.OneTimePreKey;
+import com.cloak.server.domain.device.SignedPreKey;
+import com.cloak.server.domain.message.ConversationId;
+import com.cloak.server.domain.message.MessageId;
+import com.cloak.server.port.output.device.DeviceKeyRepositoryPort;
+import com.cloak.server.port.output.message.MessageRepositoryPort;
+import com.cloak.server.support.IntegrationTestBase;
+import com.cloak.server.support.Tokens;
+import java.io.IOException;
+import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.SecureRandom;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.web.socket.TextMessage;
+import org.springframework.web.socket.WebSocketHttpHeaders;
+import org.springframework.web.socket.WebSocketSession;
+import org.springframework.web.socket.client.standard.StandardWebSocketClient;
+import org.springframework.web.socket.handler.TextWebSocketHandler;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
+
+/** The receipt frame of {@code docs/contracts/slice3-message-envelope.md}, over real sockets. */
+class MessageReceiptIntegrationTest extends IntegrationTestBase {
+
+  private static final Path RECEIPT_FIXTURE =
+      Path.of("../docs/contracts/fixtures/slice3-message-receipt.json");
+  private static final SecureRandom RANDOM = new SecureRandom();
+
+  @LocalServerPort int port;
+  @Autowired MessageRepositoryPort repository;
+  @Autowired DeviceKeyRepositoryPort devices;
+  @Autowired JsonMapper json;
+
+  private final List<WebSocketSession> sockets = new ArrayList<>();
+  private Client alice;
+  private Client bob;
+
+  @BeforeEach
+  void connectBoth() throws Exception {
+    alice = connect("alice");
+    bob = connect("bob");
+  }
+
+  @AfterEach
+  void disconnect() throws IOException {
+    for (WebSocketSession socket : sockets) {
+      socket.close();
+    }
+  }
+
+  @Test
+  @Tag("spec:messaging/stored-message-is-accepted")
+  void storedMessage_isAccepted() throws Exception {
+    var id = UUID.randomUUID().toString();
+
+    alice.send(id, bob.sub(), conversation(bob.sub()), null);
+
+    JsonNode receipt = alice.awaitFrame(id);
+    assertThat(repository.find(new MessageId(id))).isPresent();
+    assertThat(receipt).isEqualTo(expectedReceipt(id, "accepted"));
+  }
+
+  @Test
+  @Tag("spec:messaging/invalid-frame-is-rejected")
+  void invalidFrame_isRejected() throws Exception {
+    var id = UUID.randomUUID().toString();
+
+    alice.send(id, bob.sub(), "0".repeat(64), null);
+
+    assertThat(alice.awaitFrame(id)).isEqualTo(expectedReceipt(id, "rejected"));
+    assertThat(repository.find(new MessageId(id))).isEmpty();
+  }
+
+  @Test
+  @Tag("spec:messaging/message-for-replaced-keys-is-refused")
+  void replacedKey_isAnsweredRecipientKeysChanged() throws Exception {
+    var recipient = UUID.randomUUID().toString();
+    byte[] earlier = register(recipient);
+    register(recipient);
+    var id = UUID.randomUUID().toString();
+
+    alice.send(id, recipient, conversation(recipient), earlier);
+
+    assertThat(alice.awaitFrame(id)).isEqualTo(expectedReceipt(id, "recipientKeysChanged"));
+    assertThat(repository.find(new MessageId(id))).isEmpty();
+  }
+
+  @Test
+  @Tag("spec:messaging/receipt-goes-only-to-the-sender")
+  void acceptedMessage_recipientGetsNoReceipt() throws Exception {
+    var id = UUID.randomUUID().toString();
+
+    alice.send(id, bob.sub(), conversation(bob.sub()), null);
+
+    assertThat(alice.awaitFrame(id)).isEqualTo(expectedReceipt(id, "accepted"));
+    bob.awaitFrame(id);
+    await()
+        .during(Duration.ofSeconds(2))
+        .atMost(Duration.ofSeconds(5))
+        .untilAsserted(
+            () -> {
+              assertThat(bob.framesFor(id)).singleElement().matches(frame -> !frame.has("type"));
+              assertThat(bob.frames).noneMatch(frame -> frame.has("type"));
+            });
+  }
+
+  private JsonNode expectedReceipt(String id, String outcome) throws IOException {
+    ObjectNode expected = (ObjectNode) json.readTree(Files.readString(RECEIPT_FIXTURE));
+    return expected.put("messageId", id).put("outcome", outcome);
+  }
+
+  private String conversation(String recipient) {
+    return ConversationId.canonical(alice.sub(), recipient);
+  }
+
+  /** Registers device 1 of {@code sub} with new keys and returns its identity key. */
+  private byte[] register(String sub) {
+    byte[] identityKey = new byte[33];
+    RANDOM.nextBytes(identityKey);
+    identityKey[0] = 0x05;
+    devices.upsert(
+        sub,
+        DeviceKeyBundle.of(
+            1,
+            1,
+            identityKey,
+            new SignedPreKey(1, identityKey, new byte[64]),
+            new KyberPreKey(1, new byte[1569], new byte[64]),
+            List.of(new OneTimePreKey(1, identityKey))));
+    return identityKey;
+  }
+
+  private Client connect(String username) throws Exception {
+    String token = Tokens.accessToken(issuerUri(), username);
+    var headers = new WebSocketHttpHeaders();
+    headers.setBearerAuth(token);
+    var frames = new CopyOnWriteArrayList<JsonNode>();
+    WebSocketSession socket =
+        new StandardWebSocketClient()
+            .execute(
+                new TextWebSocketHandler() {
+                  @Override
+                  protected void handleTextMessage(WebSocketSession s, TextMessage m) {
+                    frames.add(json.readTree(m.getPayload()));
+                  }
+                },
+                headers,
+                URI.create("ws://localhost:" + port + "/ws"))
+            .get();
+    sockets.add(socket);
+    return new Client(Tokens.subject(token), socket, frames);
+  }
+
+  private record Client(String sub, WebSocketSession socket, List<JsonNode> frames) {
+
+    void send(String id, String toSub, String conversationId, byte[] toIdentityKey)
+        throws IOException {
+      String key =
+          toIdentityKey == null
+              ? ""
+              : ",\"toIdentityKey\":\"%s\""
+                  .formatted(Base64.getEncoder().encodeToString(toIdentityKey));
+      socket.sendMessage(
+          new TextMessage(
+              ("{\"messageId\":\"%s\",\"toSub\":\"%s\",\"toDeviceId\":1,\"fromDeviceId\":1,"
+                      + "\"messageType\":3,\"conversationId\":\"%s\",\"ciphertext\":\"AQID\"%s}")
+                  .formatted(id, toSub, conversationId, key)));
+    }
+
+    /** Frames about {@code id}: earlier tests' deliveries may still be arriving. */
+    List<JsonNode> framesFor(String id) {
+      return frames.stream().filter(f -> f.path("messageId").asString("").equals(id)).toList();
+    }
+
+    JsonNode awaitFrame(String id) {
+      await().atMost(Duration.ofSeconds(15)).until(() -> !framesFor(id).isEmpty());
+      return framesFor(id).getFirst();
+    }
+  }
+}
