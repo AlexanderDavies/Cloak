@@ -64,8 +64,9 @@ SSO session limits (30 minutes idle, 10 hours at most) do not end it. Each token
 
 To end a lost phone's sign-in, open the admin console, pick the `cloak` realm, then **Users**, the user, the
 **Consents** tab, and revoke the offline token listed for `cloak-ios`. This ends that user's saved sign-ins on every
-device. The phone's access token keeps working until it expires (about 5 minutes). **Logout all sessions** on the
-**Sessions** tab does not end a saved sign-in.
+device, and so does **Logout all sessions** on the **Sessions** tab. Changing the user's password does not end a saved
+sign-in, so do one of these as well. The phone's access token keeps working until it expires (about 5 minutes), and a
+chat that is already open stays connected until its connection drops (roadmap H7).
 
 ### Seeded users (local dev only)
 

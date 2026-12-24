@@ -74,7 +74,7 @@ conversation list:
    out in order, or shows as Failed if the attempt fails or the chat is closed; a message already handed to an open
    connection is never sent again. If Keycloak rejects a renewal, the sign-in has ended: the saved copy is deleted and
    the sign-in screen covers the open screens and says so. Messages, keys and an unsent draft are kept, and signing in
-   with the same account returns to the same screen. A chat that could not connect meanwhile has to be reopened.
+   with the same account returns to the same screen. It then fetches missed messages and connects an open chat again.
 2. **"Setting up secure keys…"** — the app generates a libsignal device-key bundle entirely on-device
    (identity key pair, signed prekey, 100 one-time prekeys). The public bundle is published to the server
    via `PUT /v1/keys`. **Private keys never leave the device**; they are stored in the
@@ -108,7 +108,8 @@ screen shows, and nothing shows until the saved sign-in has been read.
 
 Local encrypted history (GRDB `message` table in the same SQLCipher database as the keys) is
 **authoritative** for what a device has seen: Double-Ratchet decryption is destructive, so a message
-can only ever be decrypted once and the server cannot re-serve it afterwards. On launch/foreground,
+can only ever be decrypted once and the server cannot re-serve it afterwards. When the conversation list
+appears, is pulled down, or the user signs in again,
 `BacklogSync` pulls `GET /v1/messages` from the device's stored high-water mark, decrypts each
 not-yet-seen message exactly once, and persists it; delivery via the live `/ws` frame and the
 backlog pull both dedupe on `messageId`, so the same message is never rendered twice regardless of
