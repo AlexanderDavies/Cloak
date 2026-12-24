@@ -62,4 +62,10 @@ import Testing
         #expect(attributes[kSecAttrAccessible as String] as? String
             == kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String)
     }
+
+    @Test func keychainError_isLoggedByItsStatusCode() {
+        #expect(Log.kind(of: KeychainSecret.KeychainError.status(errSecInteractionNotAllowed))
+            == "keychain status=-25308")
+        #expect(Log.kind(of: KeychainSecret.KeychainError.random) == "keychain case=random")
+    }
 }
