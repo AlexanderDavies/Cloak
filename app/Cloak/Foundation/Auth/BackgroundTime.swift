@@ -1,6 +1,6 @@
 import UIKit
 
-/// Asks iOS for time to finish a renewal when the app is left part-way.
+/// Asks iOS for time to finish work, such as a renewal or a message being sent, when the app is left part-way.
 protocol BackgroundTime: Sendable {
     /// Runs `work` to its end, returning its value or throwing its error and no other.
     func run<T: Sendable>(_ work: @Sendable () async throws -> T) async throws -> T

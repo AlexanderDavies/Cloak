@@ -106,6 +106,7 @@ private struct SignedInScreens {
     let transport: ScriptedTransport
     let history: MissedMessagesClient
     private let sync: BacklogSync
+    private let connections: ChatConnections
 
     /// - Parameters:
     ///   - first: the token the chat's server refuses.
@@ -128,15 +129,20 @@ private struct SignedInScreens {
             client: history, crypto: ReadableCrypto(), repository: repository,
             cursor: try GRDBBacklogCursor(database: EncryptedDatabase.open(path: ":memory:", passphrase: "test-pass")),
             mySub: "alice", tokens: app.session)
+        connections = ChatConnections(
+            services: ChatConnection.Services(
+                mySub: "alice", myDeviceId: 1, repository: repository, bundleClient: UnreachableBundleClient(),
+                establisher: FixedSessions(exists: true), crypto: ReadableCrypto(), tokens: app.session,
+                background: FakeBackgroundTime()),
+            makeTransport: { [transport] in transport })
     }
 
     func list(
         signedInAgain: Int, settleDelay: Duration = ConversationListViewModel.settleDelay
     ) -> ConversationListView {
         ConversationListView(
-            lookup: FixedLookup(result: .failure(.notFound)), bundleClient: UnreachableBundleClient(),
-            establisher: FixedSessions(exists: true), crypto: ReadableCrypto(), repository: repository,
-            mySub: "alice", makeTransport: { transport }, backlogSync: sync, tokens: app.session,
+            lookup: FixedLookup(result: .failure(.notFound)), connections: connections, crypto: ReadableCrypto(),
+            repository: repository, mySub: "alice", backlogSync: sync, tokens: app.session,
             signedInAgain: signedInAgain, settleDelay: settleDelay)
     }
 }

@@ -26,10 +26,7 @@ struct ChatThreadView: View {
         }
         .navigationTitle("Chat")
         .navigationBarTitleDisplayMode(.inline)
-        .task(id: model.restartCount) {
-            model.loadHistory()
-            await model.start()
-        }
+        .task(id: model.restartCount) { await model.start() }
         .onChange(of: signedInAgain) { model.signedInAgain() }
         .onChange(of: syncCount) { model.loadHistory() }
     }

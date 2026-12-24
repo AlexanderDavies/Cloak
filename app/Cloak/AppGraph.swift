@@ -24,8 +24,8 @@ struct LocalStore {
 /// What the conversation screens need for one signed-in user.
 struct MessagingGraph {
     let lookup: any UserLookupClient
-    let bundleClient: any PreKeyBundleClient
-    let establisher: any SessionEstablishing
+    /// They finish sending after their chat is left, so they are kept here rather than by a screen.
+    let connections: ChatConnections
     let crypto: any MessageCrypting
     let backlogSync: any BacklogSyncing
     let mySub: String
@@ -42,13 +42,14 @@ final class AppGraph {
     let model: SessionModel
     let sceneCover: SceneCover
     let registration: DeviceRegistrationService
-    let websocketURL: URL
     var messages: any MessageRepository { store.messages }
     /// Built when key setup finishes, and kept with the model's `ready` stage.
     private(set) var messaging: MessagingGraph?
 
     private let store: LocalStore
     private let baseURL: URL
+    private let websocketURL: URL
+    private let background = UIKitBackgroundTime(application: .shared)
 
     init(config: AppConfig, websocketURL: URL, store: LocalStore) {
         self.store = store
@@ -61,7 +62,7 @@ final class AppGraph {
             runner: URLSessionHTTPFormRunner(), now: { Date() })
         let saved = KeychainSignInStore()
         session = SignInSession(
-            service: service, store: saved, background: UIKitBackgroundTime(application: .shared),
+            service: service, store: saved, background: background,
             canSave: { await authenticator.hasPasscode }, now: { Date() })
         let lock = AppLock(authenticator: authenticator)
         model = SessionModel(
@@ -100,8 +101,13 @@ final class AppGraph {
         let crypto = MessageCrypto(store: keys, localAddress: address)
         return MessagingGraph(
             lookup: HTTPUserLookupClient(baseURL: baseURL, runner: URLSessionHTTPGetRunner()),
-            bundleClient: HTTPPreKeyBundleClient(baseURL: baseURL, runner: URLSessionHTTPGetRunner()),
-            establisher: SessionEstablisher(store: keys, localAddress: address),
+            connections: ChatConnections(
+                services: ChatConnection.Services(
+                    mySub: sub, myDeviceId: 1, repository: store.messages,
+                    bundleClient: HTTPPreKeyBundleClient(baseURL: baseURL, runner: URLSessionHTTPGetRunner()),
+                    establisher: SessionEstablisher(store: keys, localAddress: address),
+                    crypto: crypto, tokens: session, background: background),
+                makeTransport: { [websocketURL] in WebSocketMessageTransport(url: websocketURL) }),
             crypto: crypto,
             backlogSync: BacklogSync(
                 client: HTTPMessageHistoryClient(baseURL: baseURL, runner: URLSessionHTTPGetRunner()),

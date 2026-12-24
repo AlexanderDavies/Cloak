@@ -59,12 +59,10 @@ struct RootView: View {
     private func conversations(_ messaging: MessagingGraph) -> some View {
         ConversationListView(
             lookup: messaging.lookup,
-            bundleClient: messaging.bundleClient,
-            establisher: messaging.establisher,
+            connections: messaging.connections,
             crypto: messaging.crypto,
             repository: graph.messages,
             mySub: messaging.mySub,
-            makeTransport: { [url = graph.websocketURL] in WebSocketMessageTransport(url: url) },
             backlogSync: messaging.backlogSync,
             tokens: graph.session,
             signedInAgain: model.signedInAgainCount)

@@ -1,0 +1,138 @@
+import Foundation
+import os
+@testable import Cloak
+
+extension ChatThreadViewModel {
+    /// A chat over a ``ChatConnections`` of its own, whose connections all use `transport`.
+    convenience init(
+        recipient: ResolvedRecipient, myDeviceId: UInt32, repository: MessageRepository, mySub: String,
+        bundleClient: PreKeyBundleClient, establisher: SessionEstablishing, crypto: MessageCrypting,
+        transport: MessageTransport, tokens: any AccessTokens
+    ) {
+        self.init(
+            recipient: recipient, repository: repository, mySub: mySub, crypto: crypto,
+            connections: ChatConnections(
+                services: ChatConnection.Services(
+                    mySub: mySub, myDeviceId: myDeviceId, repository: repository, bundleClient: bundleClient,
+                    establisher: establisher, crypto: crypto, tokens: tokens, background: FakeBackgroundTime()),
+                makeTransport: { transport }))
+    }
+}
+
+/// One contact's chat connections on fakes, over real storage. Each connection gets a transport of its own.
+@MainActor
+final class ConnectionScenario {
+    let bob = ResolvedRecipient(sub: "bob", deviceId: 1)
+    let repository: WatchedRepository
+    let crypto: KeyedCrypto
+    let bundles: HeldBundleClient
+    let background = WatchedBackgroundTime()
+    let connections: ChatConnections
+
+    /// - Parameters:
+    ///   - transports: what the first connections use, in order.
+    ///   - hasSession: whether messages can be encrypted without fetching keys, which waits for a release.
+    init(_ transports: [ScriptedTransport], hasSession: Bool = true, crypto: KeyedCrypto = KeyedCrypto()) throws {
+        self.crypto = crypto
+        repository = try WatchedRepository()
+        bundles = HeldBundleClient()
+        let queue = TransportQueue(transports)
+        connections = ChatConnections(
+            services: ChatConnection.Services(
+                mySub: "alice", myDeviceId: 1, repository: repository, bundleClient: bundles,
+                establisher: FixedSessions(exists: hasSession), crypto: crypto, tokens: FakeAccessTokens(),
+                background: background),
+            makeTransport: { queue.next() })
+    }
+
+    func connection() -> ChatConnection { connections.connection(for: bob) }
+
+    func makeModel() -> ChatThreadViewModel {
+        ChatThreadViewModel(
+            recipient: bob, repository: repository, mySub: "alice", crypto: crypto, connections: connections)
+    }
+
+    /// Stores a message as the chat does and hands it to the connection.
+    func send(_ messageId: String, over connection: ChatConnection) throws -> Task<Void, Never> {
+        let content = MessageContent(sentAt: Date(timeIntervalSince1970: 10), text: messageId)
+        try repository.save(StoredMessage(
+            messageId: messageId, conversationId: ConversationKey.of(["alice", "bob"]), peerSub: "bob", isMine: true,
+            sentAt: content.sentAt, body: content.text, status: .sending))
+        return Task { await connection.send(content, messageId: messageId) }
+    }
+
+    func storedStatuses() throws -> [MessageStatus] {
+        try repository.loadThread(conversationId: ConversationKey.of(["alice", "bob"])).map(\.status)
+    }
+}
+
+/// Lets everything already queued on the main actor run.
+@MainActor
+func settle() async { await Task {}.value }
+
+@MainActor
+private final class TransportQueue {
+    private var transports: [ScriptedTransport]
+
+    init(_ transports: [ScriptedTransport]) { self.transports = transports }
+
+    func next() -> ScriptedTransport { transports.isEmpty ? ScriptedTransport() : transports.removeFirst() }
+}
+
+/// Counts the runs that started and ended.
+@MainActor
+final class WatchedBackgroundTime: BackgroundTime {
+    let started = EventCount()
+    let ended = EventCount()
+
+    nonisolated func run<T: Sendable>(_ work: @Sendable () async throws -> T) async throws -> T {
+        await started.record()
+        let value = try await work()
+        await ended.record()
+        return value
+    }
+}
+
+/// Holds the key fetch until ``release()``.
+@MainActor
+final class HeldBundleClient: PreKeyBundleClient {
+    let fetches = EventCount()
+    private var held: CheckedContinuation<Void, Never>?
+
+    func fetchBundle(sub: String, accessToken: String) async throws -> RemotePreKeyBundle {
+        await withCheckedContinuation { continuation in
+            held = continuation
+            fetches.record()
+        }
+        return RemotePreKeyBundle(
+            registrationId: 1, deviceId: 1, identityKey: "",
+            signedPreKey: .init(keyId: 1, publicKey: "", signature: ""),
+            oneTimePreKey: nil,
+            kyberPreKey: .init(keyId: 1, publicKey: "", signature: ""))
+    }
+
+    func release() {
+        held?.resume()
+        held = nil
+    }
+}
+
+/// Leaves the content readable, makes each message for the next of `keys`, and counts what it decrypts.
+final class KeyedCrypto: MessageCrypting {
+    private let state: OSAllocatedUnfairLock<(keys: [Data], decrypts: Int)>
+
+    init(_ keys: [Data] = []) { state = OSAllocatedUnfairLock(initialState: (keys, 0)) }
+
+    var decrypts: Int { state.withLock { $0.decrypts } }
+
+    func encrypt(_ plaintext: Data, to recipientSub: String, deviceId: UInt32) throws -> EncryptedPayload {
+        let key = state.withLock { $0.keys.isEmpty ? Data(count: 33) : $0.keys.removeFirst() }
+        return EncryptedPayload(ciphertext: plaintext, type: .normal, recipientIdentityKey: key)
+    }
+
+    func decrypt(_ ciphertext: Data, type: SignalMessageType, from senderSub: String, deviceId: UInt32) throws
+        -> Data {
+        state.withLock { $0.decrypts += 1 }
+        return ciphertext
+    }
+}
