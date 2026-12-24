@@ -135,7 +135,7 @@ private struct EmptyRepository: MessageRepository {
     func latestPerConversation() throws -> [StoredMessage] { [] }
 }
 
-private struct FixedSessions: SessionEstablishing {
+struct FixedSessions: SessionEstablishing {
     let exists: Bool
     func establishOutbound(with bundle: RemotePreKeyBundle, recipientSub: String) throws {}
     func hasSession(recipientSub: String, deviceId: UInt32) -> Bool { exists }

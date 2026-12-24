@@ -68,8 +68,10 @@ conversation list:
    (`offline_access`). Its tokens stay in memory only, so opening the app again means signing in
    again. While the app runs, every request and chat connection gets its access token from one `SignInSession`,
    which renews it shortly before it expires; if the server still answers 401, the token is renewed and the request
-   or connection is tried once more. A message already handed to an open connection is never sent again. If Keycloak
-   rejects a renewal, requests fail until the app is reopened and the user signs in again.
+   or connection is tried once more. A message sent while the chat is still connecting waits for that attempt, then goes
+   out in order, or shows as Failed if the attempt fails or the chat is closed; a message already handed to an open
+   connection is never sent again. If Keycloak rejects a renewal, requests fail until the app is reopened and the
+   user signs in again.
 2. **"Setting up secure keys…"** — the app generates a libsignal device-key bundle entirely on-device
    (identity key pair, signed prekey, 100 one-time prekeys). The public bundle is published to the server
    via `PUT /v1/keys`. **Private keys never leave the device**; they are stored in the
