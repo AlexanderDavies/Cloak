@@ -19,7 +19,9 @@ The authoritative list is root `CLAUDE.md` §1.
   with content and sees ciphertext plus routing fields (sender and recipient `sub` and device ids, conversation id,
   message type). Send time and content type travel inside the encrypted payload.
 - **Identity:** the app signs in with Keycloak (OIDC authorization code + PKCE, branded theme, self-registration); the
-  server validates JWTs locally through JWKS (`aud: cloak-api`). The user key everywhere is the token `sub`.
+  server validates JWTs locally through JWKS (`aud: cloak-api`). The user key everywhere is the token `sub`. The sign-in
+  is saved in the device-only Keychain (an offline token, 30 days since its last renewal), renewed by the app as needed
+  and restored at launch behind the app lock (Face ID, Touch ID or passcode). One account owns a device's data.
 - **Keys:** on first sign-in the app generates an identity key, a signed prekey, 100 one-time prekeys and a last-resort
   Kyber prekey, stores the private parts in SQLCipher, and publishes the public bundle (`PUT /v1/keys`). A sender
   looks up a user (`GET /v1/users/lookup`) and fetches a bundle (`GET /v1/keys/{sub}`, atomically consuming one
@@ -58,6 +60,8 @@ The authoritative list is root `CLAUDE.md` §1.
 | `messaging` | Sending, routing, delivering and decrypting messages between two users |
 | `message-history` | The server backlog and the app's local encrypted history |
 | `onboarding` | The branded sign-in and registration, the app's sign-in screen and its failure messages, the key setup screen that registers the device, and the error screens shown when the app cannot start or its keys cannot be loaded |
+| `sign-in-session` | Keeping the user signed in: saving, renewing and ending the sign-in, and one account per device |
+| `app-lock` | Locking the app with Face ID, Touch ID or the passcode, and covering its content when it is not active |
 
 ## Adoption audit (2026-12-15)
 
@@ -99,7 +103,7 @@ after the adoption (ADR 0006).
 | H2 | server | With no keys cached and Keycloak unreachable, every authenticated request gets 401 (which tells clients to sign in again) and an ERROR stack trace in the log, not 503 with `Retry-After`. Keys are cached about 5 minutes (Nimbus default) with no outage tolerance, and an unknown `kid` is refetched at once with no rate limit. (Startup no longer needs Keycloak: the issuer and the key URL are configured apart, so there is no discovery call; `KeycloakDownStartupIntegrationTest`.) | `keel-keycloak:tokens-and-clients` |
 | H3 | db, server | `device.id` is a random v4 UUID (rule: `bigint` identity or `uuidv7()`); the `device` aggregate has no `version` column or `@Version`; `encrypted_message` has no retention (decide with Feature 4). | `keel-postgres:schema-and-data` |
 | H4 | iam, app | The iOS redirect URI `com.cloak.app://oauth-callback` (exact since fix now 1) differs from Keel's `com.cloak.app:/oauth2redirect`: a contract change for both sides. | `keel-keycloak:realm` |
-| H5 | app | Logout does not wipe local state; no `X-App-Version` header or 426 handling for a minimum supported version. | `keel-ios:auth-and-security`, `keel-ios:api-and-errors`, `keel-ios:tooling-and-release` |
+| H5 | app | No sign-out: nothing in the app ends the saved sign-in or wipes local state (messages, keys, device owner); only deleting the app does. No `X-App-Version` header or 426 handling for a minimum supported version. | `keel-ios:auth-and-security`, `keel-ios:api-and-errors`, `keel-ios:tooling-and-release` |
 | H6 | iam, app | No password policy, `verifyEmail`, or OTP / WebAuthn required actions. Turning them on changes self-registration (onboarding spec), and `verifyEmail` needs SMTP or a local mail catcher. | `keel-keycloak:realm` |
 
 **Carried into the first PR that touches each file** (reviewers' minor notes on files that are closed after review):
