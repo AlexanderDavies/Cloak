@@ -8,6 +8,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.cloak.server.adapter.input.websocket.SessionFrameSender;
 import com.cloak.server.adapter.input.websocket.WebSocketSessionRegistry;
 import com.cloak.server.adapter.output.kafka.message.OutboundEnvelope;
 import java.io.IOException;
@@ -32,7 +33,7 @@ class OutboundMessageConsumerTest {
 
   private final WebSocketSessionRegistry registry = mock(WebSocketSessionRegistry.class);
   private final OutboundMessageConsumer consumer =
-      new OutboundMessageConsumer(registry, JsonMapper.builder().build());
+      new OutboundMessageConsumer(registry, new SessionFrameSender(), JsonMapper.builder().build());
 
   private OutboundEnvelope envelope() {
     return OutboundEnvelope.newBuilder()
@@ -127,8 +128,8 @@ class OutboundMessageConsumerTest {
   }
 
   @Test
-  void sessionClosingAsItIsSentTo_doesNotStopTheOthers_andIsLoggedByKind(CapturedOutput output)
-      throws Exception {
+  void sessionClosingAsItIsSentTo_isClosed_doesNotStopTheOthers_andIsLoggedByKind(
+      CapturedOutput output) throws Exception {
     WebSocketSession closing = openSession();
     WebSocketSession good = openSession();
     doThrow(new IllegalStateException("bob-sub has gone")).when(closing).sendMessage(any());
@@ -137,12 +138,67 @@ class OutboundMessageConsumerTest {
     consumer.onOutbound(envelope());
 
     verify(good).sendMessage(any(TextMessage.class));
-    verify(closing, never()).close(any(CloseStatus.class));
-    assertThat(output.getAll().lines().filter(line -> line.contains("not sent")))
+    verify(closing).close(CloseStatus.SESSION_NOT_RELIABLE);
+    assertThat(output.getAll().lines().filter(line -> line.contains("Session failed")))
         .singleElement()
         .asString()
-        .contains("11111111-1111-1111-1111-111111111111", IllegalStateException.class.getName())
+        .contains(
+            "while sending Delivery for 11111111-1111-1111-1111-111111111111",
+            IllegalStateException.class.getName())
         .doesNotContain("bob-sub", "has gone");
+  }
+
+  // The failure may be of another thread's buffered frame, which is then lost: only a close makes
+  // the app fetch it.
+  @Test
+  void sessionWhoseWriteFails_isClosed() throws Exception {
+    WebSocketSession broken = openSession();
+    doThrow(new IOException("broken pipe")).when(broken).sendMessage(any());
+    recipientHas(broken);
+
+    consumer.onOutbound(envelope());
+
+    verify(broken).close(CloseStatus.SESSION_NOT_RELIABLE);
+  }
+
+  @Test
+  void failureWithStatus_closesWithIt() throws Exception {
+    WebSocketSession session = openSession();
+    doThrow(new SessionLimitExceededException("limit", CloseStatus.SERVICE_OVERLOAD))
+        .when(session)
+        .sendMessage(any());
+    recipientHas(session);
+
+    consumer.onOutbound(envelope());
+
+    verify(session).close(CloseStatus.SERVICE_OVERLOAD);
+  }
+
+  // NO_STATUS_CODE is what such an exception holds, and it may not be sent in a close frame.
+  @Test
+  void limitFailureWithoutStatus_closesAsNotReliable() throws Exception {
+    WebSocketSession session = openSession();
+    doThrow(new SessionLimitExceededException("limit", null)).when(session).sendMessage(any());
+    recipientHas(session);
+
+    consumer.onOutbound(envelope());
+
+    verify(session).close(CloseStatus.SESSION_NOT_RELIABLE);
+  }
+
+  @Test
+  void closeThatThrowsAtRuntime_doesNotEscape_andIsLoggedByClass(CapturedOutput output)
+      throws Exception {
+    WebSocketSession stuck = openSession();
+    doThrow(new IOException("broken pipe")).when(stuck).sendMessage(any());
+    doThrow(new IllegalStateException("bob-sub stuck")).when(stuck).close(any(CloseStatus.class));
+    recipientHas(stuck);
+
+    consumer.onOutbound(envelope());
+
+    assertThat(output.getAll())
+        .contains("not closed", IllegalStateException.class.getName())
+        .doesNotContain("bob-sub stuck");
   }
 
   private static WebSocketSession openSession() {

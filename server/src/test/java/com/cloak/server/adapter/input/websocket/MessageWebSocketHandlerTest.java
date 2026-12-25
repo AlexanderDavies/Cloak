@@ -37,13 +37,20 @@ import tools.jackson.databind.json.JsonMapper;
 @ExtendWith(OutputCaptureExtension.class)
 class MessageWebSocketHandlerTest {
 
+  /** As written in JSON: the parsed id holds a line break. */
+  private static final String FORGED_ID_JSON = "x\\nERROR forged line";
+
   private final RouteMessageUseCase useCase = mock(RouteMessageUseCase.class);
 
   private final WebSocketSessionRegistry registry = new WebSocketSessionRegistry();
 
   private final MessageWebSocketHandler handler =
       new MessageWebSocketHandler(
-          useCase, registry, JsonMapper.builder().build(), ObservationRegistry.NOOP);
+          useCase,
+          registry,
+          new SessionFrameSender(),
+          JsonMapper.builder().build(),
+          ObservationRegistry.NOOP);
 
   @Test
   void connection_withoutJwtPrincipal_isRejected() {
@@ -137,7 +144,7 @@ class MessageWebSocketHandlerTest {
 
     assertThatCode(() -> handler.handleTextMessage(session, frame())).doesNotThrowAnyException();
 
-    assertThat(output.getAll().lines().filter(line -> line.contains("not sent")))
+    assertThat(output.getAll().lines().filter(line -> line.contains("Session failed")))
         .singleElement()
         .asString()
         .contains("11111111-1111-1111-1111-111111111111", IOException.class.getName())
@@ -170,6 +177,54 @@ class MessageWebSocketHandlerTest {
                 + "\"conversationId\":\"c\",\"ciphertext\":\"AQID\"}"));
 
     verify(session, never()).sendMessage(any());
+  }
+
+  @Test
+  void rejectedNonUuidMessageId_isNotLogged_butRepeatedInTheReceipt(CapturedOutput output)
+      throws Exception {
+    WebSocketSession session = connected("s1");
+    doThrow(new InvalidFrameException("bad frame")).when(useCase).route(any(), any());
+
+    handler.handleTextMessage(session, frameWithMessageId(FORGED_ID_JSON));
+
+    var sent = ArgumentCaptor.forClass(TextMessage.class);
+    verify(session).sendMessage(sent.capture());
+    assertThat(sent.getValue().getPayload()).contains("\"messageId\":\"" + FORGED_ID_JSON + "\"");
+    assertThat(output.getAll())
+        .contains("Dropped inbound frame (not a UUID): bad frame")
+        .doesNotContain("forged");
+  }
+
+  @Test
+  void failingReceiptForNonUuidMessageId_doesNotLogIt(CapturedOutput output) throws Exception {
+    WebSocketSession session = connected("s1");
+    doThrow(new IOException("unreachable")).when(session).sendMessage(any());
+    doThrow(new InvalidFrameException("bad frame")).when(useCase).route(any(), any());
+
+    handler.handleTextMessage(session, frameWithMessageId(FORGED_ID_JSON));
+
+    assertThat(output.getAll())
+        .contains("while sending Receipt for (not a UUID)")
+        .doesNotContain("forged");
+  }
+
+  @Test
+  void sessionGoneBeforeReceiptForNonUuidMessageId_doesNotLogIt(CapturedOutput output)
+      throws Exception {
+    WebSocketSession session = connected("s1");
+    handler.afterConnectionClosed(session, CloseStatus.NORMAL);
+    doThrow(new InvalidFrameException("bad frame")).when(useCase).route(any(), any());
+
+    handler.handleTextMessage(session, frameWithMessageId(FORGED_ID_JSON));
+
+    assertThat(output.getAll())
+        .contains("Receipt not sent for (not a UUID): session gone")
+        .doesNotContain("forged");
+  }
+
+  private TextMessage frameWithMessageId(String jsonMessageId) {
+    return new TextMessage(
+        frame().getPayload().replace("11111111-1111-1111-1111-111111111111", jsonMessageId));
   }
 
   private WebSocketSession connected(String id) {

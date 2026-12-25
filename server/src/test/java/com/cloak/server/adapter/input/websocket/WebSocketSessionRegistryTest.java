@@ -6,8 +6,6 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -18,10 +16,12 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
+import org.springframework.web.socket.handler.ConcurrentWebSocketSessionDecorator;
 
 class WebSocketSessionRegistryTest {
 
   private final WebSocketSessionRegistry registry = new WebSocketSessionRegistry();
+  private final SessionFrameSender sender = new SessionFrameSender();
 
   @Test
   void addedSession_isReturnedForItsSubAndId() {
@@ -32,6 +32,20 @@ class WebSocketSessionRegistryTest {
     assertThat(registry.find("bob-sub", "s1")).containsSame(added);
     assertThat(registry.find("alice-sub", "s1")).isEmpty();
     assertThat(registry.find("bob-sub", "s2")).isEmpty();
+  }
+
+  // Without them one slow client would hold its senders, and their buffered frames, without bound.
+  @Test
+  void addedSession_isLimitedInSendTimeAndBuffer() {
+    WebSocketSession added = registry.add("bob-sub", session("s1"));
+
+    assertThat(added)
+        .isInstanceOfSatisfying(
+            ConcurrentWebSocketSessionDecorator.class,
+            limited -> {
+              assertThat(limited.getSendTimeLimit()).isEqualTo(10_000);
+              assertThat(limited.getBufferSizeLimit()).isEqualTo(512 * 1024);
+            });
   }
 
   @Test
@@ -99,12 +113,8 @@ class WebSocketSessionRegistryTest {
     assertThat(arrived).isEqualTo(List.of("delivery", "receipt"));
   }
 
-  private static void send(WebSocketSession session, String payload) {
-    try {
-      session.sendMessage(new TextMessage(payload));
-    } catch (IOException e) {
-      throw new UncheckedIOException(e);
-    }
+  private void send(WebSocketSession session, String payload) {
+    sender.send(session, new TextMessage(payload), "Delivery", "no-id");
   }
 
   private static WebSocketSession session(String id) {
