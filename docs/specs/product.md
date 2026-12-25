@@ -17,7 +17,8 @@ The authoritative list is root `CLAUDE.md` §1.
 
 - **Trust boundary:** the device. Everything server-side (server, Postgres, Kafka, Keycloak, telemetry) is untrusted
   with content and sees ciphertext plus routing fields (sender and recipient `sub` and device ids, conversation id,
-  message type). Send time and content type travel inside the encrypted payload.
+  message type, and the recipient's public identity key a message was made for). Send time and content type travel
+  inside the encrypted payload.
 - **Identity:** the app signs in with Keycloak (OIDC authorization code + PKCE, branded theme, self-registration); the
   server validates JWTs locally through JWKS (`aud: cloak-api`). The user key everywhere is the token `sub`. The sign-in
   is saved in the device-only Keychain (an offline token, 30 days since its last renewal), renewed by the app as needed
@@ -27,8 +28,11 @@ The authoritative list is root `CLAUDE.md` §1.
   looks up a user (`GET /v1/users/lookup`) and fetches a bundle (`GET /v1/keys/{sub}`, atomically consuming one
   one-time prekey) to start a session.
 - **Messages (synchronous path):** the app sends an envelope over an authenticated WebSocket (`/ws`); the server
-  persists it, then publishes it to Kafka (`cloak.messages.outbound`, keyed by recipient `sub`); a consumer delivers it
-  to the recipient's open sessions.
+  persists it and answers with a receipt, then publishes it to Kafka (`cloak.messages.outbound`, keyed by recipient
+  `sub`); a consumer delivers it to the recipient's open sessions. The app shows a message as sent only once the receipt
+  says it was accepted.
+- **Changed keys:** the server refuses a message made for an identity key the recipient has replaced (a reinstall, a new
+  iPhone). The app fetches the new keys, sends the message again once, and shows a notice in the chat.
 - **Backlog (catch-up):** a device fetches messages addressed to it that it missed with `GET /v1/messages`
   (keyset-paginated, rows withheld until they settle), decrypts each once, persists it locally and advances a cursor.
 - **Local history:** the app restores threads and the conversation list from SQLCipher without the network; order
@@ -57,7 +61,7 @@ The authoritative list is root `CLAUDE.md` §1.
 | `observability` | Telemetry exported over OTLP, correlated end to end, with no content in any signal |
 | `device-keys` | Generating, storing and publishing a device's key bundle; fetching another user's bundle |
 | `user-lookup` | Finding a user by exact email or username |
-| `messaging` | Sending, routing, delivering and decrypting messages between two users |
+| `messaging` | Sending, routing, delivering and decrypting messages between two users, the server's receipts, and carrying on after a contact's keys change |
 | `message-history` | The server backlog and the app's local encrypted history |
 | `onboarding` | The branded sign-in and registration, the app's sign-in screen and its failure messages, the key setup screen that registers the device, and the error screens shown when the app cannot start or its keys cannot be loaded |
 | `sign-in-session` | Keeping the user signed in: saving, renewing and ending the sign-in, and one account per device |
