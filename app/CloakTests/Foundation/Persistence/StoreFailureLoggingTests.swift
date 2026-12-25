@@ -50,6 +50,61 @@ import OSLog
         #expect(!messages.contains { $0.contains("backlog_cursor") })
     }
 
+    /// Without knowing whether the user was told, nothing is said; without being able to note it, it is still said.
+    @Test(arguments: ["read", "write"])
+    func earlierMessagesTold_readOrWriteFails_isLogged(failing: String) async throws {
+        let queue = try freshQueue()
+        let cursor = try GRDBBacklogCursor(database: queue)
+        if failing == "read" {
+            try drop("earlier_messages_told", in: queue)
+        } else {
+            try await queue.write {
+                try $0.execute(sql: """
+                    CREATE TRIGGER refuse BEFORE INSERT ON earlier_messages_told
+                    BEGIN SELECT RAISE(ABORT, 'refused'); END
+                    """)
+            }
+        }
+        let page = BacklogPage(messages: [], hasMore: false, hasMessagesForEarlierKeys: true)
+        let start = Date()
+
+        let result = await BacklogSync(
+            client: FakeMessageHistoryClient(pages: [page]), crypto: ReadableCrypto(),
+            repository: try GRDBMessageRepository(database: queue), cursor: cursor, mySub: "alice",
+            tokens: FakeAccessTokens()
+        ).sync()
+
+        #expect(result == BacklogSyncResult(outcome: .completed, explainsEarlierMessages: failing == "write"))
+        let messages = try logged(category: "persistence", since: start)
+        #expect(messages.contains { $0.hasPrefix("Earlier messages flag \(failing) failed sqlite code=") })
+        #expect(!messages.contains { $0.contains("earlier_messages_told") })
+    }
+
+    @Test @MainActor func keyChanges_readFails_keepsTheMessagesAndIsLogged() throws {
+        let queue = try freshQueue()
+        let messages = try GRDBMessageRepository(database: queue)
+        try messages.save(StoredMessage(
+            messageId: "m1", conversationId: ConversationKey.of(["alice", "bob"]), peerSub: "bob", isMine: false,
+            sentAt: Date(timeIntervalSince1970: 5), body: "hello", status: .sent))
+        let keys = try SignalKeyStore(database: queue, identity: .generate(), registrationId: 1)
+        try drop("key_change", in: queue)
+        let chat = ChatThreadViewModel(
+            recipient: ResolvedRecipient(sub: "bob", deviceId: 1), myDeviceId: 1, repository: messages,
+            mySub: "alice", bundleClient: UnreachableBundleClient(), establisher: FixedSessions(exists: true),
+            crypto: ReadableCrypto(), keyChangeLog: keys, transport: ScriptedTransport(), tokens: FakeAccessTokens())
+        let start = Date()
+
+        chat.loadHistory()
+
+        #expect(chat.bubbles.map(\.text) == ["hello"])
+        #expect(chat.keyChanges.isEmpty)
+        #expect(chat.error == nil)
+        // Other suites log to this category at the same time.
+        let logs = try logged(category: "conversation", since: start).filter { $0.hasPrefix("Key change read failed") }
+        #expect(logs.contains { $0.hasPrefix("Key change read failed sqlite code=") })
+        #expect(!logs.contains { $0.contains("key_change") || $0.contains("bob") })
+    }
+
     @Test func registrationState_readAndWriteFail_readThrowsAndBothAreLogged() throws {
         let queue = try freshQueue()
         let state = try GRDBRegistrationState(database: queue)

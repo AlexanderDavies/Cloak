@@ -27,6 +27,7 @@ struct MessagingGraph {
     /// They finish sending after their chat is left, so they are kept here rather than by a screen.
     let connections: ChatConnections
     let crypto: any MessageCrypting
+    let keyChangeLog: any KeyChangeReading
     let backlogSync: any BacklogSyncing
     let mySub: String
 }
@@ -110,6 +111,7 @@ final class AppGraph {
                 clock: ContinuousClock(),  // goes on while the app is suspended
                 makeTransport: { [websocketURL] in WebSocketMessageTransport(url: websocketURL) }),
             crypto: crypto,
+            keyChangeLog: keys,
             backlogSync: BacklogSync(
                 client: HTTPMessageHistoryClient(baseURL: baseURL, runner: URLSessionHTTPGetRunner()),
                 crypto: crypto, repository: store.messages, cursor: store.backlogCursor, mySub: sub, tokens: session),

@@ -35,6 +35,8 @@ final class ChatConnection {
     var onStatus: (@MainActor (String, MessageStatus) -> Void)?
     /// Inbound messages go to the open chat only.
     var onMessage: (@MainActor (MessageEnvelope) async -> Void)?
+    /// Tells the open chat that sending replaced the contact's stored key, before the message is sent with the new one.
+    var onKeysReplaced: (@MainActor () -> Void)?
     /// Tells the open chat that the connection failed, before it hears of the messages that fail with it.
     var onFailure: (@MainActor () -> Void)?
     /// Called once, when the connection has ended and all its messages have their result.
@@ -80,6 +82,7 @@ final class ChatConnection {
             tokens: services.tokens)
         receipts = ReceiptTracker(timeout: receiptTimeout, clock: clock)
         recovery = KeyChangeRecovery(messages: unfinished, queue: queue, session: session)
+        session.onReplaced = { [weak self] in self?.onKeysReplaced?() }
         receipts.onTimeout = { [weak self] in self?.receiptTimedOut($0) }
         recovery.sendAgain = { [weak self] in try await self?.write($0) }
         recovery.fail = { [weak self] in self?.settle($0, as: .failed) }

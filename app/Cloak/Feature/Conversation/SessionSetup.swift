@@ -6,6 +6,9 @@ import OSLog
 final class SessionSetup {
     private static let log = Log.logger(category: "conversation")
 
+    /// Called when the contact's keys were fetched and accepted in place of the stored one.
+    var onReplaced: (() -> Void)?
+
     private let recipient: ResolvedRecipient
     private let bundleClient: any PreKeyBundleClient
     private let establisher: any SessionEstablishing
@@ -65,7 +68,7 @@ final class SessionSetup {
         try checkNotEnded()
         let bundle = try await fetchBundle()
         try checkNotEnded()
-        try establisher.replaceSession(with: bundle, recipientSub: recipient.sub)
+        try acceptKeys(of: bundle)
         isEstablished = true
     }
 
@@ -88,9 +91,14 @@ final class SessionSetup {
             return false
         } catch is IdentityKeyMismatchError {
             // Not fetched again: that would use up another one-time prekey.
-            try establisher.replaceSession(with: bundle, recipientSub: recipient.sub)
+            try acceptKeys(of: bundle)
             return true
         }
+    }
+
+    private func acceptKeys(of bundle: RemotePreKeyBundle) throws {
+        try establisher.replaceSession(with: bundle, recipientSub: recipient.sub)
+        onReplaced?()
     }
 
     private func fetchBundle() async throws -> RemotePreKeyBundle {

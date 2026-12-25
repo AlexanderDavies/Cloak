@@ -44,7 +44,7 @@ import Testing
             crypto: FakeMessageCrypto(decryptResult: content),
             repository: harness.repository, cursor: harness.cursor)
 
-        let outcome = await sync.sync()
+        let outcome = await sync.sync().outcome
 
         #expect(outcome == .completed)
         #expect(try harness.repository.loadThread(conversationId: Self.bobConversation).first?.body == "hello")
@@ -71,7 +71,7 @@ import Testing
             client: FakeMessageHistoryClient(pages: [BacklogPage(messages: [alreadyDelivered], hasMore: false)]),
             crypto: crypto, repository: harness.repository, cursor: harness.cursor)
 
-        let outcome = await sync.sync()
+        let outcome = await sync.sync().outcome
 
         #expect(crypto.decryptCallCount == 0)
         #expect(harness.cursor.highWaterMark() == "cur-1")
@@ -91,7 +91,7 @@ import Testing
             client: FakeMessageHistoryClient(pages: [BacklogPage(messages: [message], hasMore: false)]),
             crypto: crypto, repository: ContainsThrowingRepository(), cursor: harness.cursor)
 
-        let outcome = await sync.sync()
+        let outcome = await sync.sync().outcome
 
         #expect(crypto.decryptCallCount == 0)
         #expect(harness.cursor.highWaterMark() == nil)
@@ -137,7 +137,7 @@ import Testing
             crypto: FakeMessageCrypto(decryptResult: content, failingCiphertexts: [badCiphertext]),
             repository: harness.repository, cursor: harness.cursor)
 
-        let outcome = await sync.sync()
+        let outcome = await sync.sync().outcome
 
         #expect(harness.cursor.highWaterMark() == "cur-3")
         let stored = try harness.repository.loadThread(conversationId: Self.bobConversation).map(\.messageId)
@@ -156,7 +156,7 @@ import Testing
             client: FakeMessageHistoryClient(pages: [BacklogPage(messages: [message], hasMore: false)]),
             crypto: crypto, repository: harness.repository, cursor: harness.cursor)
 
-        let outcome = await sync.sync()
+        let outcome = await sync.sync().outcome
 
         #expect(outcome == .completed)
         #expect(harness.cursor.highWaterMark() == "cur-1")
@@ -174,7 +174,7 @@ import Testing
             crypto: FakeMessageCrypto(decryptResult: content),
             repository: harness.repository, cursor: harness.cursor)
 
-        let outcome = await sync.sync()
+        let outcome = await sync.sync().outcome
 
         #expect(harness.cursor.highWaterMark() == "cur-2")
         #expect(try harness.repository.loadThread(conversationId: Self.bobConversation).map(\.messageId) == ["m2"])
@@ -191,7 +191,7 @@ import Testing
             crypto: FakeMessageCrypto(decryptResult: Data("not-message-content".utf8)),
             repository: harness.repository, cursor: harness.cursor)
 
-        let outcome = await sync.sync()
+        let outcome = await sync.sync().outcome
 
         #expect(harness.cursor.highWaterMark() == "cur-1")
         #expect(outcome == .skippedUndecryptable(count: 1))
@@ -210,7 +210,7 @@ import Testing
             crypto: FakeMessageCrypto(decryptResult: Data()),
             repository: harness.repository, cursor: harness.cursor)
 
-        let outcome = await sync.sync()
+        let outcome = await sync.sync().outcome
 
         #expect(harness.cursor.highWaterMark() == "cur-2")
         #expect(outcome == .skippedUndecryptable(count: 2))
@@ -227,7 +227,7 @@ import Testing
             crypto: FakeMessageCrypto(decryptResult: content),
             repository: FlakySaveRepository(wrapping: harness.repository, failures: 1), cursor: harness.cursor)
 
-        let outcome = await sync.sync()
+        let outcome = await sync.sync().outcome
 
         #expect(outcome == .completed)
         #expect(try harness.repository.loadThread(conversationId: Self.bobConversation).first?.body == "hello")
@@ -245,7 +245,7 @@ import Testing
             crypto: FakeMessageCrypto(decryptResult: content),
             repository: SaveThrowingRepository(), cursor: harness.cursor)
 
-        let outcome = await sync.sync()
+        let outcome = await sync.sync().outcome
 
         #expect(harness.cursor.highWaterMark() == nil)
         #expect(outcome == .blocked)
@@ -305,7 +305,7 @@ import Testing
         let crypto = FakeMessageCrypto(decryptResult: content)
         let sync = makeSync(client: client, crypto: crypto, repository: harness.repository, cursor: harness.cursor)
 
-        let outcome = await sync.sync()
+        let outcome = await sync.sync().outcome
 
         #expect(outcome == .completed)
         #expect(client.requestedCursors == [nil, "cur-1", "cur-1"])
@@ -324,7 +324,7 @@ import Testing
             repository: harness.repository, cursor: harness.cursor, mySub: Self.mySub,
             tokens: FakeAccessTokens())
 
-        let outcome = await sync.sync()
+        let outcome = await sync.sync().outcome
 
         #expect(outcome == .unreachable)
     }
@@ -348,7 +348,7 @@ extension BacklogSyncTests {
             client: FakeMessageHistoryClient(pages: [BacklogPage(messages: [served], hasMore: false)]),
             crypto: crypto, repository: harness.repository, cursor: harness.cursor)
 
-        let outcome = await sync.sync()
+        let outcome = await sync.sync().outcome
 
         #expect(crypto.decryptCallCount == 0)
         #expect(outcome == .completed)

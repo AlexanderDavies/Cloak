@@ -25,12 +25,18 @@ struct ConversationSummary: Identifiable, Equatable, Sendable {
     /// Shown when local history cannot be read; the store error's own text (its SQL) never reaches the screen.
     static let readFailureMessage = "Couldn't load your conversations from this device. Reopen Cloak to retry."
 
+    /// Shown after a reinstall, when the server holds messages made for this person's earlier keys.
+    private static let earlierMessagesNotice =
+        "Messages from before you signed in on this iPhone can't be shown here."
+
     /// Slightly longer than the server's backlog settle window (`cloak.messages.backlog-settle-lag`).
     static let settleDelay: Duration = .seconds(4)
 
     /// One entry per conversation, newest-message-first (order comes from `latestPerConversation()`).
     private(set) var conversations: [ConversationSummary] = []
     private(set) var error: String?
+    /// Something to know that is not an error. Once set, it stays for as long as this view model lives.
+    private(set) var notice: String?
     /// Goes up when a sync ends, so an open chat can show what it fetched.
     private(set) var syncCount = 0
 
@@ -84,9 +90,10 @@ struct ConversationSummary: Identifiable, Equatable, Sendable {
     }
 
     private func syncAndLoad() async {
-        let outcome = await backlogSync.sync()
+        let result = await backlogSync.sync()
+        if result.explainsEarlierMessages { notice = Self.earlierMessagesNotice }
         load()
-        if error == nil, let syncError = Self.message(for: outcome) {
+        if error == nil, let syncError = Self.message(for: result.outcome) {
             error = syncError
         }
         syncCount += 1

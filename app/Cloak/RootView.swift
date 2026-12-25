@@ -61,6 +61,7 @@ struct RootView: View {
             lookup: messaging.lookup,
             connections: messaging.connections,
             crypto: messaging.crypto,
+            keyChangeLog: messaging.keyChangeLog,
             repository: graph.messages,
             mySub: messaging.mySub,
             backlogSync: messaging.backlogSync,

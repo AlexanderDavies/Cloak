@@ -175,10 +175,154 @@ import Testing
     }
 }
 
+// MARK: - Messages from before a reinstall
+
+extension ConversationListViewModelTests {
+    private static let earlierMessages = "Messages from before you signed in on this iPhone can't be shown here."
+
+    @Test("spec:message-history/earlier-messages-are-explained-once")
+    func earlierMessages_areExplainedOnce() async throws {
+        let phone = try ReinstalledPhone()
+        let model = try phone.launch(serving: [
+            .success(phone.page("m1", hasMore: true, hasEarlier: true)),
+            .success(phone.page("m2", hasEarlier: true)),
+            .success(phone.page(hasEarlier: true))
+        ])
+        #expect(model.notice == nil)
+
+        await model.refresh()
+        #expect(model.notice == Self.earlierMessages)
+        #expect(model.error == nil)
+
+        await model.refresh()
+        model.load()
+        #expect(model.notice == Self.earlierMessages)
+
+        let relaunched = try phone.launch(serving: [.success(phone.page(hasEarlier: true))])
+        await relaunched.refresh()
+        #expect(relaunched.notice == nil)
+    }
+
+    enum Interruption: CaseIterable { case unreachable, blocked, noProgress }
+
+    /// Whatever the first sync got through, and although the app is opened again before the one that completes.
+    @Test(arguments: Interruption.allCases)
+    func earlierMessages_notExplained_untilASyncReachesTheEnd(interruption: Interruption) async throws {
+        let phone = try ReinstalledPhone()
+        let interrupted = switch interruption {
+        case .unreachable:
+            try phone.launch(serving: [
+                .success(phone.page("m1", hasMore: true, hasEarlier: true)), .failure(URLError(.notConnectedToInternet))
+            ])
+        case .blocked:
+            try phone.launch(serving: [.success(phone.page("m1", hasEarlier: true))], failingSaves: 3)
+        case .noProgress:
+            try phone.launch(serving: [.success(phone.page(hasMore: true, hasEarlier: true))])
+        }
+        await interrupted.refresh()
+        #expect(interrupted.notice == nil)
+        #expect((interrupted.error == nil) == (interruption == .noProgress))
+
+        let relaunched = try phone.launch(serving: [.success(phone.page("m2", hasEarlier: true))])
+        await relaunched.refresh()
+
+        #expect(relaunched.notice == Self.earlierMessages)
+    }
+
+    @Test func skippedCountAndEarlierMessages_bothShow() async throws {
+        let phone = try ReinstalledPhone()
+        let model = try phone.launch(
+            serving: [.success(phone.page("m1", hasEarlier: true))], opensMessages: false)
+
+        await model.refresh()
+
+        #expect(model.notice == Self.earlierMessages)
+        #expect(model.error == "1 message couldn't be opened on this device and was skipped.")
+    }
+
+    @Test func updatedInstall_withACursor_isNotToldAboutEarlierMessages() async throws {
+        let phone = try ReinstalledPhone()
+        try await phone.database.write {
+            try $0.execute(sql: """
+                CREATE TABLE backlog_cursor(id INTEGER PRIMARY KEY CHECK (id = 1), cursor TEXT NOT NULL);
+                INSERT INTO backlog_cursor(id, cursor) VALUES (1, 'cur-1');
+                """)
+        }
+        let model = try phone.launch(serving: [.success(phone.page("m2", hasEarlier: true))])
+
+        await model.refresh()
+
+        #expect(model.conversations.count == 1)
+        #expect(model.notice == nil)
+    }
+
+    /// The last page's answer counts, and it settles the matter also when there are none.
+    @Test func noEarlierMessagesAtTheEndOfTheFirstSync_areNeverExplainedLater() async throws {
+        let phone = try ReinstalledPhone()
+        let model = try phone.launch(serving: [
+            .success(phone.page("m1", hasMore: true, hasEarlier: true)), .success(phone.page("m2")),
+            .success(phone.page(hasEarlier: true))
+        ])
+
+        await model.refresh()
+        #expect(model.notice == nil)
+        await model.refresh()
+        #expect(model.notice == nil)
+    }
+}
+
 // MARK: - Test doubles
 
+/// The encrypted database of a phone on which Cloak was installed again. Each launch opens its stores anew.
+private struct ReinstalledPhone {
+    let database: DatabaseQueue
+
+    init() throws {
+        database = try EncryptedDatabase.open(path: ":memory:", passphrase: "test-pass")
+    }
+
+    func page(_ messageIds: String..., hasMore: Bool = false, hasEarlier: Bool = false) -> BacklogPage {
+        BacklogPage(
+            messages: messageIds.map {
+                BacklogMessage(
+                    messageId: $0, fromSub: "bob", fromDeviceId: 1, toDeviceId: 1, messageType: .normal,
+                    conversationId: "c", ciphertext: Data($0.utf8).base64EncodedString(), cursor: $0)
+            },
+            hasMore: hasMore, hasMessagesForEarlierKeys: hasEarlier)
+    }
+
+    /// - Parameter failingSaves: how many of the first attempts to store a message fail.
+    @MainActor
+    func launch(
+        serving pages: [Result<BacklogPage, any Error>], failingSaves: Int = 0, opensMessages: Bool = true
+    ) throws -> ConversationListViewModel {
+        let repository = FlakySaveRepository(
+            wrapping: try GRDBMessageRepository(database: database), failures: failingSaves)
+        let content = MessageContent(sentAt: Date(timeIntervalSince1970: 5), text: "hello")
+        return ConversationListViewModel(repository: repository, backlogSync: BacklogSync(
+            client: PagesClient(pages),
+            crypto: FakeMessageCrypto(decryptResult: try content.serialized(), failsEveryDecrypt: !opensMessages),
+            repository: repository, cursor: try GRDBBacklogCursor(database: database), mySub: "alice",
+            tokens: FakeAccessTokens()))
+    }
+}
+
+/// Answers each fetch with the next result, then with an empty last page.
+private actor PagesClient: MessageHistoryClient {
+    private var pages: [Result<BacklogPage, any Error>]
+
+    init(_ pages: [Result<BacklogPage, any Error>]) { self.pages = pages }
+
+    func fetchHistory(cursor: String?, limit: Int, accessToken: String) async throws -> BacklogPage {
+        guard !pages.isEmpty else { return BacklogPage(messages: [], hasMore: false) }
+        return try pages.removeFirst().get()
+    }
+}
+
 private struct NoopSync: BacklogSyncing {
-    func sync() async -> BacklogSyncOutcome { .completed }
+    func sync() async -> BacklogSyncResult {
+        BacklogSyncResult(outcome: .completed, explainsEarlierMessages: false)
+    }
 }
 
 /// Reports a fixed (mutable) sync outcome without touching storage — for asserting how the view
@@ -190,7 +334,9 @@ private final class OutcomeSync: BacklogSyncing, @unchecked Sendable {
         self.outcome = outcome
     }
 
-    func sync() async -> BacklogSyncOutcome { outcome }
+    func sync() async -> BacklogSyncResult {
+        BacklogSyncResult(outcome: outcome, explainsEarlierMessages: false)
+    }
 }
 
 /// Always fails `latestPerConversation()` — proves a read failure surfaces on `error` rather than
@@ -245,9 +391,9 @@ private final class InsertingSync: BacklogSyncing, @unchecked Sendable {
         self.message = message
     }
 
-    func sync() async -> BacklogSyncOutcome {
+    func sync() async -> BacklogSyncResult {
         syncCallCount += 1
         try? repository.save(message)
-        return .completed
+        return BacklogSyncResult(outcome: .completed, explainsEarlierMessages: false)
     }
 }

@@ -22,9 +22,16 @@ enum BacklogSyncOutcome: Equatable, Sendable {
     case skippedUndecryptable(count: Int)
 }
 
+struct BacklogSyncResult: Equatable, Sendable {
+    let outcome: BacklogSyncOutcome
+    /// The server left out messages made for keys from before a reinstall, and the user is to be told now. True for one
+    /// sync at most, the first on this install to reach the end of the backlog, unless that cannot be stored.
+    let explainsEarlierMessages: Bool
+}
+
 protocol BacklogSyncing: Sendable {
     @discardableResult
-    func sync() async -> BacklogSyncOutcome
+    func sync() async -> BacklogSyncResult
 }
 
 /// Pulls not-yet-decrypted ciphertext addressed to this device, decrypts-once, and persists it to
@@ -42,8 +49,9 @@ struct BacklogSync: BacklogSyncing {
     let tokens: any AccessTokens
 
     @discardableResult
-    func sync() async -> BacklogSyncOutcome {
+    func sync() async -> BacklogSyncResult {
         var skipped = 0
+        var explainsEarlierMessages = false
         do {
             var hasMore = true
             while hasMore {
@@ -51,8 +59,11 @@ struct BacklogSync: BacklogSyncing {
                 let page = try await tokens.authorized {
                     try await client.fetchHistory(cursor: before, limit: 50, accessToken: $0)
                 }
-                guard let pageSkipped = consume(page.messages) else { return .blocked }
+                guard let pageSkipped = consume(page.messages) else {
+                    return BacklogSyncResult(outcome: .blocked, explainsEarlierMessages: false)
+                }
                 skipped += pageSkipped
+                if !page.hasMore { explainsEarlierMessages = settleEarlierMessages(lastPage: page) }
                 // A cursor write that silently fails (or an empty hasMore:true page) would otherwise
                 // re-fetch the same page forever, since `advance` is fail-safe and never throws.
                 guard cursor.highWaterMark() != before else { break }
@@ -60,9 +71,19 @@ struct BacklogSync: BacklogSyncing {
             }
         } catch {
             Self.log.error("Backlog sync aborted before any page could be fetched")
-            return .unreachable
+            return BacklogSyncResult(outcome: .unreachable, explainsEarlierMessages: false)
         }
-        return skipped == 0 ? .completed : .skippedUndecryptable(count: skipped)
+        return BacklogSyncResult(
+            outcome: skipped == 0 ? .completed : .skippedUndecryptable(count: skipped),
+            explainsEarlierMessages: explainsEarlierMessages)
+    }
+
+    /// The first sync to reach the end of the backlog decides whether earlier messages are explained; none after it
+    /// does. Returns whether to explain them now.
+    private func settleEarlierMessages(lastPage: BacklogPage) -> Bool {
+        guard !cursor.isToldAboutEarlierMessages() else { return false }
+        cursor.markToldAboutEarlierMessages()
+        return lastPage.hasMessagesForEarlierKeys
     }
 
     /// Decrypts, persists, and advances past each message in order. Returns how many messages were
