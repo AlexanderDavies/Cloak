@@ -145,6 +145,7 @@ final class HeldBundleClient: PreKeyBundleClient {
 @MainActor
 final class HeldRenewal: AccessTokens {
     let renewals = EventCount()
+    let renewed = EventCount()
     private var held: CheckedContinuation<Void, Never>?
 
     func token() async throws -> String { "old" }
@@ -154,6 +155,7 @@ final class HeldRenewal: AccessTokens {
             held = continuation
             renewals.record()
         }
+        renewed.record()
         return "new"
     }
 

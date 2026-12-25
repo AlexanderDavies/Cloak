@@ -107,7 +107,7 @@ extension ChatConnectionTests {
 
     /// The server refused the token, and the user leaves before the new one is there.
     @Test(arguments: [true, false])
-    func leftDuringTheRenewal_connectsOnlyForAWaitingMessage(hasMessage: Bool) async throws {
+    func leftDuringTheRenewal_opensOnlyForAWaitingMessage(hasMessage: Bool) async throws {
         let transport = ScriptedTransport(refusing: ["old"])
         let tokens = HeldRenewal()
         let chat = try ConnectionScenario([transport], tokens: tokens)
@@ -124,10 +124,10 @@ extension ChatConnectionTests {
         #expect(connection.hasEnded == !hasMessage)
 
         tokens.release()
-        await transport.attempts.wait(for: 2)
+        await tokens.renewed.wait(for: 1)
         await send?.value
-        await settle()
-        await settle()
+        // What follows the renewal goes back and forth between the main actor and the global executor.
+        for _ in 1...20 { await Task.detached {}.value }
 
         #expect(try chat.storedStatuses() == (hasMessage ? [.sent] : []))
         #expect(transport.opened.count == (hasMessage ? 1 : 0))

@@ -147,6 +147,7 @@ struct ConversationListView: View {
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
         }
+        .multilineTextAlignment(.center)
     }
 }
 

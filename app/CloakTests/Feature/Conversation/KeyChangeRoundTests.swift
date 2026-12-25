@@ -125,16 +125,25 @@ extension KeyChangeResendTests {
         await settle()
         chat.server.withholdsReceipts = true
         chat.transport.holdsNextSend = step == .writingAgain
+        if step == .waitingForItsReceipt {
+            // The first message is written again and the second is held as it is, so the round, and the third, wait.
+            chat.transport.answerTo = { [server = chat.server, unowned transport = chat.transport] in
+                transport.holdsNextSend = true
+                return server.receive($0)
+            }
+        }
         if step != .fetching { chat.server.releaseFetch() }
         switch step {
         case .fetching: break
         case .waitingForAnswers: await chat.sessions.replacements.wait(for: 1)
         case .writingAgain: await chat.transport.writes.wait(for: 3)
-        case .waitingForItsReceipt: await chat.clock.sleeps.wait(for: 5)
+        case .waitingForItsReceipt:
+            await chat.clock.sleeps.wait(for: 3)
+            await chat.transport.writes.wait(for: 4)
         }
         await settle()
         let written = chat.transport.writes.count
-        #expect(written == [.fetching: 2, .waitingForAnswers: 2, .writingAgain: 3, .waitingForItsReceipt: 5][step])
+        #expect(written == [.fetching: 2, .waitingForAnswers: 2, .writingAgain: 3, .waitingForItsReceipt: 4][step])
         let before = try chat.alice.trustState(of: "bob")
 
         chat.transport.drop()

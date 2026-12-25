@@ -4,8 +4,8 @@ import UIKit
 @testable import Cloak
 
 /// The texts about changed keys and earlier messages on the real screens, read from their pixels.
-@Suite(.timeLimit(.minutes(1))) @MainActor struct NoticeScreenTests {
-    private static let earlierMessages = "Messages from before you signed in"
+@Suite(.serialized, .timeLimit(.minutes(1))) @MainActor struct NoticeScreenTests {
+    private static let earlierMessages = "Messages from before you signed in on this iPhone"
 
     @Test func keyChange_showsTheNoticeInTheChat() async throws {
         let repository = try repositoryWithAMessage()
@@ -17,27 +17,21 @@ import UIKit
         let window = try TestWindow(ChatThreadView(model: model, signedInAgain: 0, syncCount: 0))
         defer { window.close() }
 
-        let lines = try await window.lines(showing: "security keys changed")
-
-        #expect(lines.contains("hello"))
+        _ = try await window.text(showing: "hello", "security keys changed")
     }
 
     @Test func earlierMessages_showTheLineAboveTheConversations() async throws {
         let window = try TestWindow(list(repository: try repositoryWithAMessage()))
         defer { window.close() }
 
-        let lines = try await window.lines(showing: Self.earlierMessages)
-
-        try expect(Self.earlierMessages, above: "hello", in: lines)
+        try await expect(Self.earlierMessages, above: "hello", in: window)
     }
 
     @Test func earlierMessages_withNoConversations_showTheLineAboveTheEmptyState() async throws {
         let window = try TestWindow(list(repository: try WatchedRepository()))
         defer { window.close() }
 
-        let lines = try await window.lines(showing: Self.earlierMessages)
-
-        try expect(Self.earlierMessages, above: "No conversations yet", in: lines)
+        try await expect(Self.earlierMessages, above: "No conversations yet", in: window)
     }
 
     /// It shows only once, so it must not wait below the fold for someone to scroll.
@@ -47,15 +41,15 @@ import UIKit
             textSize: .accessibilityExtraExtraExtraLarge)
         defer { window.close() }
 
-        let lines = try await window.lines(showing: "before you signed")
-
-        #expect(lines.contains { $0.contains("were skipped") })
+        // Its first words and its last.
+        _ = try await window.text(showing: Self.earlierMessages, "be shown here", "were skipped")
     }
 
-    private func expect(_ upper: String, above lower: String, in lines: [String]) throws {
-        let upperLine = try #require(lines.firstIndex { $0.contains(upper) })
-        let lowerLine = try #require(lines.firstIndex { $0.contains(lower) })
-        #expect(upperLine < lowerLine)
+    private func expect(_ upper: String, above lower: String, in window: TestWindow) async throws {
+        let text = try await window.text(showing: upper, lower)
+        let upperRange = try #require(text.range(of: upper))
+        let lowerRange = try #require(text.range(of: lower))
+        #expect(upperRange.lowerBound < lowerRange.lowerBound, "\(text)")
     }
 
     private func repositoryWithAMessage() throws -> WatchedRepository {
