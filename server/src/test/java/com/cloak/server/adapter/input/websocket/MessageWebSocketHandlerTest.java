@@ -276,7 +276,8 @@ class MessageWebSocketHandlerTest {
     assertThat(thrown)
         .isExactlyInstanceOf(IllegalArgumentException.class)
         .hasMessage(expected)
-        .hasNoCause();
+        .hasNoCause()
+        .hasNoSuppressedExceptions();
     assertThat(recorded.get()).isSameAs(thrown);
     verifyNoInteractions(useCase);
   }

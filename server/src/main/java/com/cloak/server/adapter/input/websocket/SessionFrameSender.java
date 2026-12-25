@@ -14,9 +14,10 @@ import org.springframework.web.socket.handler.SessionLimitExceededException;
  * Sends frames to the sessions {@link WebSocketSessionRegistry} returns, and closes a session on
  * any failure to send. The session's decorator lets one thread write the frames other threads
  * buffered, so a failure may belong to another frame than the one being sent, and that frame is
- * gone. It also ignores every frame after a limit is passed. A closed client reconnects and fetches
- * its backlog, so no delivery is lost by closing; a receipt is not sent again, and the app shows
- * its message as failed.
+ * gone. It also ignores every frame after a limit is passed. The app does not reconnect by itself
+ * yet (Feature 4): it says the connection was lost, and its next backlog sync brings the message,
+ * so no delivery is lost by closing. A receipt is not sent again, and the app shows its message as
+ * failed.
  *
  * <p>The decorator's {@code close} returns silently, closing nothing, while another thread holds
  * its close lock. On a failed write Tomcat closes the session itself, so that gap is narrow.

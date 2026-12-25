@@ -45,4 +45,16 @@ class MetricsIntegrationTest extends IntegrationTestBase {
         .untilAsserted(
             () -> assertThat(Telemetry.metricExists("cloak_messages_routed_total")).isTrue());
   }
+
+  // Existence only: the counter is exported from startup. Its value is asserted on the registry
+  // (OutdatedRecipientKeysIntegrationTest), as the suite's cached contexts all push this one
+  // series.
+  @Test
+  void refusedCounter_isExportedToPrometheusOverOtlp() {
+    await()
+        .atMost(Duration.ofSeconds(30))
+        .pollInterval(Duration.ofSeconds(1))
+        .untilAsserted(
+            () -> assertThat(Telemetry.metricExists("cloak_messages_refused_total")).isTrue());
+  }
 }

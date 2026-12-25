@@ -27,7 +27,7 @@ class KafkaProducerSettingsIntegrationTest extends IntegrationTestBase {
 
     assertThat(setting(config, ProducerConfig.ACKS_CONFIG)).isEqualTo("all");
     assertThat(setting(config, ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG)).isEqualTo("true");
-    assertThat(setting(config, ProducerConfig.MAX_BLOCK_MS_CONFIG)).isEqualTo("10000");
+    assertThat(setting(config, ProducerConfig.MAX_BLOCK_MS_CONFIG)).isEqualTo("5000");
     assertThat(setting(config, ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG)).isEqualTo("30000");
     assertThat(setting(config, ProducerConfig.REQUEST_TIMEOUT_MS_CONFIG)).isEqualTo("10000");
   }

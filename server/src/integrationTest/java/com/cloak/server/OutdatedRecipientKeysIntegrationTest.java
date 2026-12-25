@@ -13,8 +13,8 @@ import com.cloak.server.domain.device.SignedPreKey;
 import com.cloak.server.domain.message.ConversationId;
 import com.cloak.server.domain.message.Message;
 import com.cloak.server.domain.message.MessageId;
-import com.cloak.server.port.output.device.DeviceIdentityQueryPort;
 import com.cloak.server.port.output.device.DeviceKeyRepositoryPort;
+import com.cloak.server.port.output.device.RecipientKeyLockPort;
 import com.cloak.server.port.output.message.MessagePublisherPort;
 import com.cloak.server.port.output.message.MessageRepositoryPort;
 import com.cloak.server.support.IntegrationTestBase;
@@ -29,6 +29,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -60,7 +61,7 @@ class OutdatedRecipientKeysIntegrationTest extends IntegrationTestBase {
   @Autowired MessageRepositoryPort repository;
   @Autowired MessagePublisherPort publisher;
   @Autowired DeviceKeyRepositoryPort devices;
-  @Autowired DeviceIdentityQueryPort identities;
+  @Autowired RecipientKeyLockPort recipientKeys;
   @Autowired TransactionTemplate tx;
   @Autowired JdbcTemplate jdbc;
   @Autowired MeterRegistry meters;
@@ -88,6 +89,21 @@ class OutdatedRecipientKeysIntegrationTest extends IntegrationTestBase {
     var later = UUID.randomUUID().toString();
     route(later, null);
     assertThat(publishedIdsUpTo(later)).doesNotContain(id);
+  }
+
+  @Test
+  void refusal_isLoggedByMessageIdOnly(CapturedOutput output) {
+    byte[] earlier = register(recipient);
+    register(recipient);
+    var id = UUID.randomUUID().toString();
+
+    route(id, earlier);
+
+    assertThat(output.getAll().lines().filter(line -> line.contains(id)))
+        .singleElement()
+        .asString()
+        .contains("INFO", "Refused message " + id + ": recipient keys changed")
+        .doesNotContain(sender, recipient, Base64.getEncoder().encodeToString(earlier));
   }
 
   @Test
@@ -302,7 +318,7 @@ class OutdatedRecipientKeysIntegrationTest extends IntegrationTestBase {
 
   private RouteMessageUseCase useCaseWith(
       MessageRepositoryPort store, MessagePublisherPort publish) {
-    return new RouteMessageUseCase(store, publish, identities, tx, new SimpleMeterRegistry());
+    return new RouteMessageUseCase(store, publish, recipientKeys, tx, new SimpleMeterRegistry());
   }
 
   private RouteMessageCommand command(String id, byte[] recipientKey) {
