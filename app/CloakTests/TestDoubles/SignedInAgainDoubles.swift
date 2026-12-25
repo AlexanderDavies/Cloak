@@ -84,7 +84,10 @@ final class ScriptedTransport: MessageTransport {
     private let refused: Set<String>
     private var failures: Int
     private var holdsNext: Bool
-    private var holdsNextSend: Bool
+    /// The next message waits for ``release()``.
+    var holdsNextSend: Bool
+    /// Disconnecting waits for ``release()``.
+    var holdsDisconnect = false
     private let receipt: MessageReceipt.Outcome?
     /// No message can be written, not even one held now.
     var failsSends: Bool
@@ -130,7 +133,6 @@ final class ScriptedTransport: MessageTransport {
     }
 
     func send(_ envelope: MessageEnvelope) async throws {
-        guard !acceptedTokens.isEmpty else { throw WebSocketTransportError.notConnected }
         if holdsNextSend {
             holdsNextSend = false
             await withCheckedContinuation { continuation in
@@ -140,6 +142,7 @@ final class ScriptedTransport: MessageTransport {
         } else {
             writes.record()
         }
+        guard !acceptedTokens.isEmpty else { throw WebSocketTransportError.notConnected }
         guard !failsSends else { throw URLError(.networkConnectionLost) }
         sent.append(envelope)
         if let receipt = answerTo?(envelope) ?? receipt { answer(envelope.messageId, receipt) }
@@ -160,7 +163,13 @@ final class ScriptedTransport: MessageTransport {
         })
     }
 
-    func disconnect() async { disconnects.record() }
+    func disconnect() async {
+        guard holdsDisconnect else { return disconnects.record() }
+        await withCheckedContinuation { continuation in
+            held = continuation
+            disconnects.record()
+        }
+    }
 
     func deliver(_ envelope: MessageEnvelope) { receive(.message(envelope)) }
 

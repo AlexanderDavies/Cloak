@@ -110,19 +110,31 @@ extension KeyChangeResendTests {
         #expect(try chat.server.openStored() == ["m1"])
     }
 
-    enum RoundStep: CaseIterable { case fetching, waitingForAnswers }
+    enum RoundStep: CaseIterable { case fetching, waitingForAnswers, writingAgain, waitingForItsReceipt }
 
     @Test(arguments: RoundStep.allCases)
     func connectionLostDuringARound_failsEveryMessageAtOnce(step: RoundStep) async throws {
         let chat = try KeyChangeScenario()
         await chat.open()
         try chat.bobReinstalls()
-        chat.server.holdsFetches = step == .fetching
+        chat.server.holdsFetches = true
         var sends = try await chat.sendWithoutReceipts("m1", "m2")
-        await chat.giveReceipts(1)
-        await (step == .fetching ? chat.server.fetches : chat.sessions.replacements).wait(for: 1)
+        await chat.giveReceipts(step == .fetching || step == .waitingForAnswers ? 1 : 2)
+        await chat.server.fetches.wait(for: 1)
         sends.append(try chat.send("m3"))
         await settle()
+        chat.server.withholdsReceipts = true
+        chat.transport.holdsNextSend = step == .writingAgain
+        if step != .fetching { chat.server.releaseFetch() }
+        switch step {
+        case .fetching: break
+        case .waitingForAnswers: await chat.sessions.replacements.wait(for: 1)
+        case .writingAgain: await chat.transport.writes.wait(for: 3)
+        case .waitingForItsReceipt: await chat.clock.sleeps.wait(for: 5)
+        }
+        await settle()
+        let written = chat.transport.writes.count
+        #expect(written == [.fetching: 2, .waitingForAnswers: 2, .writingAgain: 3, .waitingForItsReceipt: 5][step])
         let before = try chat.alice.trustState(of: "bob")
 
         chat.transport.drop()
@@ -132,10 +144,69 @@ extension KeyChangeResendTests {
 
         // Keys that come after all must not replace a session the chat's next connection may have.
         chat.server.releaseFetch()
+        // Neither must the end of a held write change anything.
+        chat.transport.release()
         await settle()
         await settle()
         #expect(chat.sessions.replacements.count == (step == .fetching ? 0 : 1))
         #expect(try chat.alice.trustState(of: "bob") == before)
-        #expect(chat.writtenIds == ["m1", "m2"])
+        #expect(chat.transport.writes.count == written)
+        #expect(chat.reports == ["m1 failed", "m2 failed", "m3 failed"])
+        #expect(chat.clock.sleeping < 1)
+    }
+
+    /// The messages held back during the first round are refused themselves once they go out.
+    @Test func keysChangeAgainBeforeTheRelease_heldMessagesAreRecoveredTogether() async throws {
+        let chat = try KeyChangeScenario()
+        await chat.open()
+        try chat.bobReinstalls()
+        let newestBob = try Install("bob")
+        chat.transport.answerTo = { [server = chat.server] envelope in
+            let outcome = server.receive(envelope)
+            if envelope.messageId == "m1", outcome == .accepted { server.contact = newestBob }
+            return outcome
+        }
+        chat.server.holdsFetches = true
+        var sends = [try chat.send("m1")]
+        await chat.server.fetches.wait(for: 1)
+        sends += [try chat.send("m2"), try chat.send("m3")]
+        await settle()
+        #expect(chat.writtenIds == ["m1"])
+
+        chat.server.holdsFetches = false
+        chat.server.releaseFetch()
+        for send in sends { await send.value }
+
+        #expect(chat.reports == ["m1 sent", "m2 sent", "m3 sent"])
+        #expect(try chat.server.openStored() == ["m1", "m2", "m3"])
+        #expect(chat.server.fetches.count == 2)
+        #expect(chat.transport.sent.last?.toIdentityKey == newestBob.identityKey.base64EncodedString())
+    }
+
+    /// A known limit (design.md, error handling): the late message brings the old session back for a moment.
+    @Test func lateOldKeyMessageBeforeTheResend_failsTheMessage_andTheNextRecovers() async throws {
+        let chat = try KeyChangeScenario()
+        await chat.open()
+        let oldBob = chat.server.contact
+        let late = try oldBob.encrypt("late", to: "alice")
+        try chat.bobReinstalls()
+        // The second message's missing answer keeps the first waiting with its new session.
+        let sends = try await chat.sendWithoutReceipts("m1", "m2")
+        await chat.giveReceipts(1)
+        await chat.sessions.replacements.wait(for: 1)
+        #expect(try chat.alice.decrypt(late, from: "bob") == "late")
+        #expect(try chat.alice.storedKey(of: "bob") == oldBob.identityKey)
+
+        chat.clock.advance(by: .seconds(10))
+        for send in sends { await send.value }
+        #expect(chat.reports == ["m2 failed", "m1 failed"])
+        #expect(try chat.storedStatuses() == [.failed, .failed])
+        #expect(chat.writtenIds == ["m1", "m2", "m1"])
+        #expect(chat.server.fetches.count == 1)
+
+        await (try chat.send("m3")).value
+        #expect(chat.reports.last == "m3 sent")
+        #expect(chat.server.fetches.count == 2)
+        #expect(try chat.server.openStored() == ["m3"])
     }
 }

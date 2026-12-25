@@ -1,0 +1,102 @@
+import SwiftUI
+import Testing
+import UIKit
+import Vision
+@testable import Cloak
+
+/// Shows a screen in a window of its own.
+@MainActor
+struct TestWindow {
+    private let window: UIWindow
+
+    init(_ root: some View, textSize: UIContentSizeCategory = .large) throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        window = UIWindow(windowScene: scene)
+        window.traitOverrides.preferredContentSizeCategory = textSize
+        window.overrideUserInterfaceStyle = .light
+        window.rootViewController = UIHostingController(rootView: root)
+        window.isHidden = false
+        window.layoutIfNeeded()
+    }
+
+    func close() {
+        window.isHidden = true
+        window.rootViewController = nil
+        window.windowScene = nil
+    }
+
+    /// Taps the list's first row.
+    func openFirstConversation() async throws {
+        let list = try await shown(UICollectionView.self)
+        let row = try await shown(UICollectionViewCell.self)
+        list.delegate?.collectionView?(list, didSelectItemAt: try #require(list.indexPath(for: row)))
+    }
+
+    func pullDown() async throws {
+        try await shown(UIRefreshControl.self).sendActions(for: .valueChanged)
+    }
+
+    /// The first view of a kind, as soon as a frame has it: SwiftUI can start a screen's task before its views exist.
+    /// Gives up when the test's time is over.
+    func shown<V: UIView>(_ type: V.Type) async throws -> V {
+        while true {
+            if let view = first(type) { return view }
+            try Task.checkCancellation()
+            await NextFrame().wait()
+        }
+    }
+
+    /// The lines of text on the screen from top to bottom, as read from its pixels, once one of them has `text`. Gives
+    /// up when the test's time is over.
+    func lines(showing text: String) async throws -> [String] {
+        while true {
+            let lines = try readLines()
+            if lines.contains(where: { $0.contains(text) }) { return lines }
+            try Task.checkCancellation()
+            await NextFrame().wait()
+        }
+    }
+
+    private func readLines() throws -> [String] {
+        let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        let request = VNRecognizeTextRequest()
+        request.recognitionLanguages = ["en-US"]
+        try VNImageRequestHandler(cgImage: try #require(image.cgImage)).perform([request])
+        // The origin is at the bottom left.
+        return (request.results ?? []).sorted { $0.boundingBox.maxY > $1.boundingBox.maxY }
+            .compactMap { $0.topCandidates(1).first?.string }
+    }
+
+    func first<V: UIView>(_ type: V.Type) -> V? {
+        func search(_ view: UIView) -> V? {
+            if let match = view as? V { return match }
+            for subview in view.subviews {
+                if let match = search(subview) { return match }
+            }
+            return nil
+        }
+        return search(window)
+    }
+}
+
+/// Waits for the screen's next frame.
+@MainActor
+private final class NextFrame: NSObject {
+    private var waiter: CheckedContinuation<Void, Never>?
+
+    func wait() async {
+        let link = CADisplayLink(target: self, selector: #selector(drawn))
+        await withCheckedContinuation { continuation in
+            waiter = continuation
+            link.add(to: .main, forMode: .common)
+        }
+        link.invalidate()
+    }
+
+    @objc private func drawn() {
+        waiter?.resume()
+        waiter = nil
+    }
+}

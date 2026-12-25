@@ -39,14 +39,13 @@ final class ChatConnection {
     var onKeysReplaced: (@MainActor () -> Void)?
     /// Tells the open chat that the connection failed, before it hears of the messages that fail with it.
     var onFailure: (@MainActor () -> Void)?
-    /// Called once, when the connection has ended and all its messages have their result.
-    var onEnd: (() -> Void)?
     var hasEnded: Bool { phase == .ended }
 
     private let recipient: ResolvedRecipient
     private let services: Services
     private let transport: any MessageTransport
     private let conversationId: String
+    private let onEnd: () -> Void
     /// The messages handed over that have no result yet.
     private let unfinished = UnfinishedMessages()
     /// Holds messages back until the connection is open, and while refused ones are sent again.
@@ -68,14 +67,17 @@ final class ChatConnection {
 
     private var holdsBackgroundTime = false
 
-    /// - Parameter receiptTimeout: how long the server may take to answer a message once it is written.
+    /// - Parameters:
+    ///   - receiptTimeout: how long the server may take to answer a message once it is written.
+    ///   - onEnd: called once, when the connection has ended and all its messages have their result.
     init(
         recipient: ResolvedRecipient, services: Services, transport: any MessageTransport,
-        receiptTimeout: Duration = .seconds(10), clock: any Clock<Duration>
+        receiptTimeout: Duration = .seconds(10), clock: any Clock<Duration>, onEnd: @escaping () -> Void
     ) {
         self.recipient = recipient
         self.services = services
         self.transport = transport
+        self.onEnd = onEnd
         conversationId = ConversationKey.of([services.mySub, recipient.sub])
         session = SessionSetup(
             recipient: recipient, bundleClient: services.bundleClient, establisher: services.establisher,
@@ -247,7 +249,7 @@ final class ChatConnection {
         for messageId in unfinished.ids { settle(messageId, as: .failed) }
         recovery.end()
         queue.fail(with: WebSocketTransportError.notConnected)
-        onEnd?()
+        onEnd()
         visit?.end.resume(with: result)
         visit = nil
         disconnecting = Task { [transport] in await transport.disconnect() }
@@ -274,6 +276,8 @@ final class ChatConnection {
                 }
             }
         } catch {
+            // It may have its result already, for example when it failed with its connection.
+            guard unfinished[messageId] != nil else { return }
             Self.log.error(
                 "Send failed messageId=\(messageId, privacy: .public) \(Log.kind(of: error), privacy: .public)")
             settle(messageId, as: .failed)

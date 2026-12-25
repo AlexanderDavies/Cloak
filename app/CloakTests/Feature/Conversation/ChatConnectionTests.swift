@@ -112,6 +112,12 @@ import Testing
         }
         #expect(chat.background.ended.isEmpty)
 
+        transport.holdsDisconnect = true
+        transport.release()
+        await transport.disconnects.wait(for: 1)
+        await settle()
+        #expect(chat.background.ended.isEmpty)
+
         transport.release()
         await chat.background.ended.wait(for: 1)
 
@@ -135,7 +141,7 @@ import Testing
         for send in sends { await send.value }
 
         #expect(try chat.storedStatuses() == [.failed, .failed])
-        #expect(transport.sent.isEmpty)
+        #expect(transport.writes.isEmpty)
         await chat.background.ended.wait(for: 1)
         #expect(chat.connection() !== connection)
     }

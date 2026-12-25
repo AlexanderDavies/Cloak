@@ -20,8 +20,8 @@ final class ChatConnections {
     func connection(for recipient: ResolvedRecipient) -> ChatConnection {
         if let connection = current[recipient] { return connection }
         let connection = ChatConnection(
-            recipient: recipient, services: services, transport: makeTransport(), clock: clock)
-        connection.onEnd = { [weak self] in self?.current[recipient] = nil }
+            recipient: recipient, services: services, transport: makeTransport(), clock: clock,
+            onEnd: { [weak self] in self?.current[recipient] = nil })
         current[recipient] = connection
         return connection
     }

@@ -82,6 +82,7 @@ import Foundation
         #expect(lastRequest.httpMethod == "GET")
         #expect(lastRequest.url?.path == "/v1/keys/alice-uuid")
         #expect(lastRequest.value(forHTTPHeaderField: "Authorization") == "Bearer my-token")
+        #expect(lastRequest.timeoutInterval == 10)
         #expect(bundle.registrationId == 12345)
         #expect(bundle.oneTimePreKey?.keyId == 42)
         #expect(bundle.kyberPreKey.keyId == 1)

@@ -140,8 +140,9 @@ import Testing
 
     // MARK: - Timing
 
-    /// The server can answer before the socket says that the message is out.
-    @Test func receiptBeforeTheWriteReturns_counts() async throws {
+    /// The server can answer before the socket says that the message is out, or that it is not.
+    @Test(arguments: [true, false])
+    func receiptBeforeTheWriteEnds_counts(writeFails: Bool) async throws {
         let transport = ScriptedTransport(holdsFirstSend: true, receipt: nil)
         let chat = try ConnectionScenario([transport])
         let connection = chat.connection()
@@ -156,11 +157,13 @@ import Testing
         await transport.reads.wait(for: 2)
         #expect(try chat.storedStatuses() == [.sent])
 
+        transport.failsSends = writeFails
         transport.release()
         await send.value
         await settle()
 
         #expect(reports == [.sent])
+        #expect(try chat.storedStatuses() == [.sent])
         #expect(chat.clock.sleeps.isEmpty)
         visit.cancel()
     }
@@ -242,11 +245,19 @@ import Testing
         await settle()
         #expect(chat.background.ended.isEmpty)
 
+        transport.holdsDisconnect = true
         transport.answer("m2", .accepted)
+        if leavesTheChat {
+            await transport.disconnects.wait(for: 1)
+            await settle()
+            #expect(chat.background.ended.isEmpty)
+            transport.release()
+        }
         await chat.background.ended.wait(for: 1)
 
         #expect(chat.background.started.count == 1)
         #expect(transport.disconnects.count == (leavesTheChat ? 1 : 0))
+        transport.holdsDisconnect = false
         for send in sends { await send.value }
         visit.cancel()
     }

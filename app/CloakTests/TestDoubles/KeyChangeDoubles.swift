@@ -31,7 +31,7 @@ final class KeyChangeScenario {
             services: ChatConnection.Services(
                 mySub: "alice", myDeviceId: 1, repository: repository, bundleClient: server,
                 establisher: sessions, crypto: alice.crypto, tokens: FakeAccessTokens(), background: background),
-            transport: transport, clock: clock)
+            transport: transport, clock: clock, onEnd: {})
         connection.onStatus = { [weak self] in self?.reports.append("\($0) \($1.rawValue)") }
     }
 

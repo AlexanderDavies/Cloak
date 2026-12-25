@@ -5,8 +5,7 @@ import Testing
 
 @Suite struct GRDBMessageRepositoryTests {
     private func makeRepo() throws -> GRDBMessageRepository {
-        let path = NSTemporaryDirectory() + UUID().uuidString + ".sqlite"
-        let database = try EncryptedDatabase.open(path: path, passphrase: "test-pass")
+        let database = try EncryptedDatabase.open(path: ":memory:", passphrase: "test-pass")
         return try GRDBMessageRepository(database: database)
     }
 
@@ -84,10 +83,24 @@ import Testing
         #expect(try repo.loadThread(conversationId: "c1").first?.status == .sent)
     }
 
+    /// Without it, each message of a backlog sync would scan the whole table.
+    @Test func lookupIgnoringCase_usesItsIndex() throws {
+        let database = try EncryptedDatabase.open(path: ":memory:", passphrase: "test-pass")
+        _ = try GRDBMessageRepository(database: database)
+
+        let plan = try database.read {
+            try Row.fetchAll($0, sql: """
+                EXPLAIN QUERY PLAN SELECT 1 FROM message WHERE message_id = 'abc-1' COLLATE NOCASE
+                """).map { $0["detail"] as String }
+        }
+
+        // "SCAN" would read all of the index instead.
+        #expect(plan.contains { $0.hasPrefix("SEARCH") && $0.contains("idx_message_id_nocase") })
+    }
+
     /// An existing install may already hold one message in both forms; it must still open.
     @Test func opensAStoreHoldingAnIdInBothForms() throws {
-        let path = NSTemporaryDirectory() + UUID().uuidString + ".sqlite"
-        let database = try EncryptedDatabase.open(path: path, passphrase: "test-pass")
+        let database = try EncryptedDatabase.open(path: ":memory:", passphrase: "test-pass")
         _ = try GRDBMessageRepository(database: database)
         try database.write { conn in
             try conn.execute(sql: "DROP INDEX IF EXISTS idx_message_id_nocase")

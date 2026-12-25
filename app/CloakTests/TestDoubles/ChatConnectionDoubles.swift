@@ -36,7 +36,10 @@ final class ConnectionScenario {
     /// - Parameters:
     ///   - transports: what the first connections use, in order.
     ///   - hasSession: whether messages can be encrypted without fetching keys, which waits for a release.
-    init(_ transports: [ScriptedTransport], hasSession: Bool = true, crypto: KeyedCrypto = KeyedCrypto()) throws {
+    init(
+        _ transports: [ScriptedTransport], hasSession: Bool = true, crypto: KeyedCrypto = KeyedCrypto(),
+        tokens: any AccessTokens = FakeAccessTokens()
+    ) throws {
         self.crypto = crypto
         repository = try WatchedRepository()
         bundles = HeldBundleClient()
@@ -45,7 +48,7 @@ final class ConnectionScenario {
         connections = ChatConnections(
             services: ChatConnection.Services(
                 mySub: "alice", myDeviceId: 1, repository: repository, bundleClient: bundles,
-                establisher: sessions, crypto: crypto, tokens: FakeAccessTokens(),
+                establisher: sessions, crypto: crypto, tokens: tokens,
                 background: background),
             clock: clock,
             makeTransport: { queue.next() })
@@ -130,6 +133,28 @@ final class HeldBundleClient: PreKeyBundleClient {
             signedPreKey: .init(keyId: 1, publicKey: "", signature: ""),
             oneTimePreKey: nil,
             kyberPreKey: .init(keyId: 1, publicKey: "", signature: ""))
+    }
+
+    func release() {
+        held?.resume()
+        held = nil
+    }
+}
+
+/// Gives out "old", and holds its renewal to "new" until ``release()``.
+@MainActor
+final class HeldRenewal: AccessTokens {
+    let renewals = EventCount()
+    private var held: CheckedContinuation<Void, Never>?
+
+    func token() async throws -> String { "old" }
+
+    func token(replacing refused: String) async throws -> String {
+        await withCheckedContinuation { continuation in
+            held = continuation
+            renewals.record()
+        }
+        return "new"
     }
 
     func release() {
