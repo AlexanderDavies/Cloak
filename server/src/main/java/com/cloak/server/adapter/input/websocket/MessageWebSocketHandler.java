@@ -93,6 +93,32 @@ public class MessageWebSocketHandler extends TextWebSocketHandler {
     }
   }
 
+  // Both readers below drop the cause: what the handler throws is logged by Spring and recorded on
+  // the observation, and these libraries' messages quote the client's text.
+  private InboundEnvelope envelope(String payload) {
+    InboundEnvelope env;
+    try {
+      env = jsonMapper.readValue(payload, InboundEnvelope.class);
+    } catch (RuntimeException e) {
+      env = null;
+    }
+    if (env == null) { // also what the JSON text "null" reads as
+      throw new IllegalArgumentException("unreadable frame");
+    }
+    return env;
+  }
+
+  private static byte[] ciphertext(String base64) {
+    if (base64 != null) {
+      try {
+        return Base64.getDecoder().decode(base64);
+      } catch (IllegalArgumentException e) {
+        // Fall through to the fixed message.
+      }
+    }
+    throw new IllegalArgumentException("ciphertext is missing or not base64");
+  }
+
   /** Answers on the connection the frame came from, and on no other of the sender's. */
   private void sendReceipt(WebSocketSession session, ReceiptFrame receipt) {
     registry
@@ -117,11 +143,10 @@ public class MessageWebSocketHandler extends TextWebSocketHandler {
     Observation.createNotStarted("cloak.ws.ingest", observationRegistry)
         .observe(
             () -> {
-              InboundEnvelope env =
-                  jsonMapper.readValue(message.getPayload(), InboundEnvelope.class);
-              // Decoded outside the try below so a malformed-base64 IllegalArgumentException is
-              // never mistaken for a conversationId-validation rejection.
-              byte[] ciphertext = Base64.getDecoder().decode(env.ciphertext());
+              InboundEnvelope env = envelope(message.getPayload());
+              // Read outside the try below, so that an unreadable frame is never mistaken for a
+              // rejected one.
+              byte[] ciphertext = ciphertext(env.ciphertext());
               try {
                 var cmd =
                     new RouteMessageCommand(

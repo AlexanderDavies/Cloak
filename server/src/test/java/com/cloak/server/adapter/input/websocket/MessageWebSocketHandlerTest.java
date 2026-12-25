@@ -3,6 +3,7 @@ package com.cloak.server.adapter.input.websocket;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
@@ -17,13 +18,18 @@ import com.cloak.server.usecase.RouteMessageCommand;
 import com.cloak.server.usecase.RouteMessageUseCase;
 import com.cloak.server.usecase.RouteOutcome;
 import com.cloak.server.usecase.RouteReceipt;
+import io.micrometer.observation.Observation;
+import io.micrometer.observation.ObservationHandler;
 import io.micrometer.observation.ObservationRegistry;
 import java.io.IOException;
 import java.security.Principal;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -220,6 +226,59 @@ class MessageWebSocketHandlerTest {
     assertThat(output.getAll())
         .contains("Receipt not sent for (not a UUID): session gone")
         .doesNotContain("forged");
+  }
+
+  /** So that a frame gets as far as its ciphertext: an absent int is refused before that. */
+  private static final String INT_FIELDS = "\"toDeviceId\":1,\"fromDeviceId\":1,\"messageType\":2,";
+
+  // The observation's error reaches the span's exception event, so it must quote nothing either.
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "\"marker\" | unreadable frame",
+        "{\"toDeviceId\":\"marker\"} | unreadable frame",
+        "marker | unreadable frame",
+        "null | unreadable frame",
+        "{" + INT_FIELDS + "\"ciphertext\":\"marker!\"} | ciphertext is missing or not base64",
+        "{" + INT_FIELDS + "\"toSub\":\"marker\"} | ciphertext is missing or not base64"
+      })
+  void unreadableFrame_failsWithFixedMessage_alsoInTheObservation(String frame, String expected) {
+    var recorded = new AtomicReference<Throwable>();
+    var observations = ObservationRegistry.create();
+    observations
+        .observationConfig()
+        .observationHandler(
+            new ObservationHandler<Observation.Context>() {
+              @Override
+              public void onError(Observation.Context context) {
+                recorded.set(context.getError());
+              }
+
+              @Override
+              public boolean supportsContext(Observation.Context context) {
+                return true;
+              }
+            });
+    var observed =
+        new MessageWebSocketHandler(
+            useCase,
+            registry,
+            new SessionFrameSender(),
+            JsonMapper.builder().build(),
+            observations);
+
+    Throwable thrown =
+        catchThrowable(
+            () -> observed.handleTextMessage(authenticatedSession(), new TextMessage(frame)));
+
+    // Not an InvalidFrameException: this one closes the connection, with no receipt.
+    assertThat(thrown)
+        .isExactlyInstanceOf(IllegalArgumentException.class)
+        .hasMessage(expected)
+        .hasNoCause();
+    assertThat(recorded.get()).isSameAs(thrown);
+    verifyNoInteractions(useCase);
   }
 
   private TextMessage frameWithMessageId(String jsonMessageId) {
