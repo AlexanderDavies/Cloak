@@ -21,7 +21,7 @@ GRDB/SQLCipher, Swift Testing.
 
 | Input | Version | Commit |
 |-------|---------|--------|
-| `docs/specs/changes/2026-12-24-contact-key-change/design.md` | 1.1 | `ba5e062c4891` |
+| `docs/specs/changes/2026-12-24-contact-key-change/design.md` | 1.2 | `ebf98f7e1b7a` |
 | `docs/specs/changes/2026-12-24-contact-key-change/specs/messaging/spec.md` | — | `4f6fe8bb9ebf` |
 | `docs/specs/changes/2026-12-24-contact-key-change/specs/message-history/spec.md` | — | `1972058e18d4` |
 | `docs/specs/capabilities/messaging/spec.md` | — | `4e109746a86e` |
