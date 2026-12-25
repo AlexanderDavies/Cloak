@@ -1,6 +1,6 @@
 # Slice 3 — Message envelope (WebSocket)
 
-**Version:** 1.2
+**Version:** 1.3
 
 Supersedes `slice2-message-envelope.md`. The Slice 3 envelope adds a deterministic
 `conversationId` so the server can group messages into a conversation without ever
@@ -96,7 +96,13 @@ is set server-side from the authenticated sender `sub`, unchanged from Slice 2.
 
 ## Receipt frame (server → sender, over `/ws`, 1.2)
 
-Sent for every inbound frame that can be parsed, only on the connection that sent it.
+Answers an inbound frame, only on the connection that sent it. The connection closes without a receipt when the frame
+cannot be parsed, its `ciphertext` is missing or not base64, an otherwise valid frame has a `messageId` that is missing or
+not a UUID, or the message could not be stored. A frame rejected for another reason that has no `messageId` gets no
+receipt either.
+
+**Release order:** the server first. A client that waits for receipts would show every message as failed on a server older
+than 1.2.
 
 ```json
 {
@@ -173,3 +179,4 @@ Unchanged from Slice 2 — contact discovery remains outside this slice's scope 
 | 1.0 | Slice 3: `conversationId` added, validated by the server. |
 | 1.1 | A missing `toSub`, or one longer than 255 characters, is dropped (adoption fix now 10). |
 | 1.2 | `toIdentityKey` added (optional); receipt frame added. |
+| 1.3 | Wording only: when a frame gets no receipt, and that the server is released first. The fixture is split into the inbound frame and `slice3-message-delivery.json`. |
