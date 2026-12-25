@@ -63,8 +63,9 @@ struct ChatThreadView: View {
     }
 
     /// SwiftUI drops a scroll that is asked for while an animated one is moving, so rows added meanwhile wait for its
-    /// end. `scrollTo` does not count as an animation, whose completion would come at once: the row count, animated
-    /// along with it, holds the completion back until the scroll has ended.
+    /// end. `scrollTo` does not count as an animation, whose completion would come at once, so the row count is
+    /// animated alongside it. The completion comes when that animation ends, not the scroll. It was measured to come
+    /// after the scroll's own end, and this code depends on that.
     private func scrollToEnd(of items: [ChatTimelineItem], with proxy: ScrollViewProxy) {
         guard !isScrolling, items.count != scrolledRowCount, let last = items.last else { return }
         isScrolling = true

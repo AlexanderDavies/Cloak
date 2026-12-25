@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 import Testing
 @testable import Cloak
 
@@ -190,6 +191,37 @@ extension KeyChangeResendTests {
         #expect(try chat.server.openStored() == ["m1", "m2", "m3"])
         #expect(chat.server.fetches.count == 2)
         #expect(chat.transport.sent.last?.toIdentityKey == newestBob.identityKey.base64EncodedString())
+    }
+
+    enum Refusal: CaseIterable { case keysChanged, keysChangedTwice, rejected }
+
+    /// Changed keys are expected and recovered from. A message that stays refused is an error.
+    @Test(arguments: Refusal.allCases)
+    func refusal_isLoggedAsAnError_unlessItIsRecoveredFrom(refusal: Refusal) async throws {
+        let chat = try KeyChangeScenario()
+        await chat.open()
+        try chat.bobReinstalls()
+        chat.server.refusesEverything = refusal == .keysChangedTwice
+        if refusal == .rejected { chat.transport.answerTo = { _ in .rejected } }
+        let messageId = UUID().uuidString.lowercased()
+        let start = Date()
+
+        await (try chat.send(messageId)).value
+
+        func lines(_ level: OSLogEntryLog.Level) throws -> [String] {
+            try logged(category: "conversation", level: level, since: start)
+                .filter { $0.contains(messageId) && $0.contains("efused") }
+        }
+        let refused = "Message refused messageId=\(messageId) outcome="
+        let notice = refused + "recipientKeysChanged"
+        let expected: (notices: [String], errors: [String]) = switch refusal {
+        case .keysChanged: ([notice], [])
+        case .keysChangedTwice: ([notice, notice], ["Refused again messageId=\(messageId)"])
+        case .rejected: ([], [refused + "rejected"])
+        }
+        #expect(try lines(.notice) == expected.notices)
+        #expect(try lines(.error) == expected.errors)
+        #expect(chat.reports == ["\(messageId) \(refusal == .keysChanged ? "sent" : "failed")"])
     }
 
     /// A known limit (design.md, error handling): the late message brings the old session back for a moment.

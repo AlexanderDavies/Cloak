@@ -61,11 +61,12 @@ extension ChatThreadViewModelTests {
         #expect(chat.crypto.encrypted.isEmpty)
         #expect(chat.model.bubbles.map(\.status) == [.failed])
         #expect(chat.repository.statuses == [.failed])
-        #expect(chat.model.error == "Your message couldn't be sent.")
+        #expect(chat.model.error == "Couldn't connect for new messages. Reopen the conversation to retry.")
 
         await chat.model.send("later")
         #expect(await chat.transport.sendCalls == 1)
         #expect(chat.model.bubbles.map(\.status) == [.failed, .failed])
+        #expect(chat.model.error == "Couldn't connect for new messages. Reopen the conversation to retry.")
     }
 
     /// The user has left before the connection opened: the message still goes out once it does.

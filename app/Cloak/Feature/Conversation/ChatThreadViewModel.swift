@@ -145,7 +145,7 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
         } catch {
             Self.log.error(
                 "Send not saved messageId=\(messageId, privacy: .public) \(Log.kind(of: error), privacy: .public)")
-            showSendError(for: messageId)
+            showSendError(for: messageId)  // even if the connection has ended: no bubble shows this failure
             return
         }
         insert(ChatBubble(id: messageId, text: text, isMine: true, sentAt: content.sentAt, status: .sending))
@@ -155,6 +155,9 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
     private func show(_ status: MessageStatus, for messageId: String) {
         if let index = bubbles.firstIndex(where: { $0.id == messageId }) { bubbles[index].status = status }
         switch status {
+        // Every later message fails too, until the chat is reopened: that advice matters more than this one message,
+        // whose bubble says that it failed.
+        case .failed where connection?.hasEnded == true: error = Self.connectFailedMessage
         case .failed: showSendError(for: messageId)
         // Accepted after it was shown as failed.
         case .sent where error == Self.sendFailedMessage && failedMessageId == messageId: error = nil
