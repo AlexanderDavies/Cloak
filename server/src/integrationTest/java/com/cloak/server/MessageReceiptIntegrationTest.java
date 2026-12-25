@@ -29,6 +29,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -143,6 +145,25 @@ class MessageReceiptIntegrationTest extends IntegrationTestBase {
         .atMost(Duration.ofSeconds(5))
         .until(() -> output.getAll().contains("Closing session due to exception"));
     assertThat(output.getAll()).doesNotContain("forged-line");
+    assertThat(alice.frames()).isEmpty();
+    assertThat(storedFrom(alice.sub())).isEqualTo(storedBefore);
+  }
+
+  // Jackson's exceptions quote the client's text, and Spring logs what the handler throws.
+  @ParameterizedTest
+  @ValueSource(strings = {"\"marker-whole-frame\"", "{\"toDeviceId\":\"marker-int-field\"}"})
+  void unreadableFrame_closesTheConnection_andIsNotLogged(String frame, CapturedOutput output)
+      throws Exception {
+    final long storedBefore = storedFrom(alice.sub());
+
+    alice.socket().sendMessage(new TextMessage(frame));
+
+    await().atMost(Duration.ofSeconds(15)).until(() -> !alice.socket().isOpen());
+    // Positive control: the failure was logged, so an absent marker means "not logged".
+    await()
+        .atMost(Duration.ofSeconds(5))
+        .until(() -> output.getAll().contains("Closing session due to exception"));
+    assertThat(output.getAll()).doesNotContain("marker-");
     assertThat(alice.frames()).isEmpty();
     assertThat(storedFrom(alice.sub())).isEqualTo(storedBefore);
   }
