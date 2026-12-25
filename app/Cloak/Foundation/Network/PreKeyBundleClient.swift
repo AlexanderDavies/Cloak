@@ -46,13 +46,15 @@ protocol HTTPGetRunner: Sendable {
 /// with the server's codes and `traceId` (never the `sub`) and rethrown unchanged.
 struct HTTPPreKeyBundleClient: PreKeyBundleClient {
     private static let log = Log.logger(category: "network")
+    /// While new keys are fetched for a refused message, newer messages to the same contact wait behind it.
+    private static let timeout: TimeInterval = 10
 
     let baseURL: URL
     let runner: HTTPGetRunner
 
     func fetchBundle(sub: String, accessToken: String) async throws -> RemotePreKeyBundle {
         let url = baseURL.appendingPathComponent("v1/keys/\(sub)")
-        var request = URLRequest(url: url)
+        var request = URLRequest(url: url, timeoutInterval: Self.timeout)
         request.httpMethod = "GET"
         request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
         do {

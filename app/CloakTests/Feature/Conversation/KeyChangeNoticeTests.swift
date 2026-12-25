@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import os
 import Testing
 @testable import Cloak
 
@@ -71,6 +72,22 @@ import Testing
         #expect(chat.model.error != nil)
     }
 
+    /// libsignal stores the new key before the session, so storing the session can still fail.
+    @Test func changeFoundByAMessageThatCannotBeOpened_showsTheNotice() async throws {
+        let failing = ChangeThenFailure()
+        let model = ChatThreadViewModel(
+            recipient: ResolvedRecipient(sub: "bob", deviceId: 1), myDeviceId: 1, repository: try WatchedRepository(),
+            mySub: "alice", bundleClient: UnreachableBundleClient(), establisher: FixedSessions(exists: true),
+            crypto: failing, keyChangeLog: failing, transport: ScriptedTransport(), tokens: FakeAccessTokens())
+
+        await model.receive(MessageEnvelope(
+            messageId: "m1", toSub: "alice", toDeviceId: 1, fromDeviceId: 1, messageType: .preKey,
+            conversationId: "c", ciphertext: "AQID", fromSub: "bob"))
+
+        #expect(NoticeChat.rows(of: model) == ["day Today", "notice"])
+        #expect(model.error == "A message couldn't be opened on this device and was skipped.")
+    }
+
     @Test("spec:messaging/notice-survives-a-relaunch")
     func reopenedDatabase_keepsTheNoticeInItsPlace() throws {
         let (alice, _) = try Install.chattingPair(now: NoticeChat.noticedAt)
@@ -140,11 +157,30 @@ import Testing
     }
 }
 
+/// Records a key change with each message, then fails to open it.
+private final class ChangeThenFailure: MessageCrypting, KeyChangeReading {
+    private struct StoreFailure: Error {}
+    private let recorded = OSAllocatedUnfairLock(initialState: [KeyChange]())
+
+    func encrypt(_ plaintext: Data, to recipientSub: String, deviceId: UInt32) throws -> EncryptedPayload {
+        throw StoreFailure()
+    }
+
+    func decrypt(_ ciphertext: Data, type: SignalMessageType, from senderSub: String, deviceId: UInt32) throws
+        -> Data {
+        let change = KeyChange(id: "change", peerSub: senderSub, noticedAt: NoticeChat.noticedAt)
+        recorded.withLock { $0.append(change) }
+        throw StoreFailure()
+    }
+
+    func changes(peerSub: String) throws -> [KeyChange] { recorded.withLock { $0 } }
+}
+
 /// Alice's open chat with Bob, as the chat screen lays it out on the day she notices his new keys.
 @MainActor
 private final class NoticeChat {
     /// 24 Dec 2025, 18:13 UTC.
-    static let noticedAt = Date(timeIntervalSince1970: 1_766_600_000)
+    nonisolated static let noticedAt = Date(timeIntervalSince1970: 1_766_600_000)
 
     let alice: Install
     let server: ContactServer

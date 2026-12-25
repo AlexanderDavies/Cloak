@@ -85,13 +85,20 @@ struct ConversationListView: View {
             if model.conversations.isEmpty {
                 // Scrolls so that it can be pulled down too, and at accessibility sizes.
                 GeometryReader { proxy in
-                    ScrollView { emptyState.frame(maxWidth: .infinity, minHeight: proxy.size.height) }
+                    ScrollView {
+                        VStack(spacing: 24) {
+                            if let notice = model.notice { NoticeTextView(text: Text(notice)) }
+                            emptyState.frame(maxHeight: .infinity)
+                        }
+                        .padding()
+                        .frame(maxWidth: .infinity, minHeight: proxy.size.height)
+                    }
                 }
             } else {
                 List {
                     // Inside what scrolls, here and in the empty state, so large type never cuts it off.
                     if let notice = model.notice {
-                        Section { ListNoticeView(text: notice) }
+                        Section { NoticeTextView(text: Text(notice)) }
                     }
                     ForEach(model.conversations) { conversation in
                         NavigationLink(
@@ -139,23 +146,7 @@ struct ConversationListView: View {
             Text("Tap + to start a secure conversation.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-            if let notice = model.notice { ListNoticeView(text: notice).padding(.horizontal) }
         }
-    }
-}
-
-// MARK: - ListNoticeView
-
-private struct ListNoticeView: View {
-    let text: String
-
-    var body: some View {
-        Text(text)
-            .font(.footnote)
-            .foregroundStyle(Color(.textSecondary))
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity)
     }
 }
 

@@ -86,7 +86,7 @@ conversation list:
    on anything missed while the app was closed. Tapping a row opens that thread. A first conversation
    is started by resolving a peer handle (email or username) to a `ResolvedRecipient` via
    `GET /v1/users/lookup`. After a reinstall the list also says, once, that messages from before the sign-in on this
-   iPhone can't be shown (see the backlog sync below).
+   iPhone can't be shown (see the backlog sync below). The line is above the conversations, or above the empty state.
 4. **Chat thread** — restores its history from local storage on open, then sends/receives live.
    On the first send to a new peer, the app fetches their pre-key bundle (`GET /v1/keys/{sub}`) and
    runs PQXDH (X3DH + ML-KEM-1024) to establish a session. The first message is a
@@ -101,10 +101,11 @@ conversation list:
    When the server refuses a message because the contact has new keys, or the stored key is not the session's, the app
    fetches the new keys, starts a new session and sends the message again with the same id, still showing `sending`
    (`KeyChangeRecovery`). Each message gets one key fetch and one second try, then fails; refused messages keep their
-   order, and newer ones wait for them.
+   order, and newer ones wait for them. A key fetch that gets no answer for 10 seconds fails, and its messages with it.
    When the contact's identity key is replaced by one not seen before, the chat shows a centred notice at the time it was
    noticed. The change is stored with the new key (`KeyChangeLog`), and an open chat reads the changes again after it
-   decrypts a message, when sending replaces the key, and after a backlog sync.
+   decrypts a message (or fails to: the new key can be stored by then), when sending replaces the key, and after a
+   backlog sync.
    Messages are grouped under centred day separators ("Today", "Yesterday", weekday, then date). Each
    bubble shows its time inside, on its own line beneath the text, right-aligned; the Sending/Sent mark + label joins it
    only on the latest outgoing message, and a Failed mark + label on every failed message.
@@ -141,8 +142,8 @@ status, the envelope's error codes and its `traceId`, and the client logs it und
 name (`keys.fetchBundle`, `users.lookup`, …), never its URL, which can hold a `sub` or a handle. A
 store that falls back on a failed read or write (the backlog mark, the registration flag, a session or
 identity load) logs the failure first, and so do the paths that drop or retry without failing: an
-inbound frame that is not an envelope, a save attempt that is retried, and a backlog message skipped as
-unreadable. Logs go through `os.Logger` (`Log.logger(category:)`) and carry codes and ids only:
+inbound frame that is neither an envelope nor a receipt (one whose `type` is not a string counts as neither), a
+save attempt that is retried, and a backlog message skipped as unreadable. Logs go through `os.Logger` (`Log.logger(category:)`) and carry codes and ids only:
 `Log.kind(of:)` gives the server's status, codes and `traceId`, an SQLite or URL error code, a decoding
 error's case, or else the error's type name, never its description, which can hold SQL or payload.
 Filter them in Console by subsystem `com.cloak.app`, the bundle id.
@@ -181,8 +182,9 @@ xcodegen generate && pod install
 SIM="iPhone 17" ./scripts/coverage.sh   # Swift Testing + coverage; fails below 90%
 ```
 
-Tests run against a **mocked** `MessageTransport` — no backend required. SwiftLint runs as a build phase
-and fails on violations. The coverage gate counts the app's own sources, excluding pure views, the app
+Tests run against a **mocked** `MessageTransport` — no backend required. `NoticeScreenTests` reads the real screens'
+text from their pixels with Vision, because the views themselves are outside the coverage gate. SwiftLint runs as a
+build phase and fails on violations. The coverage gate counts the app's own sources, excluding pure views, the app
 entry, and platform-edge adapters (the real WebSocket, AppAuth and LocalAuthentication,
 verified by manual E2E).
 

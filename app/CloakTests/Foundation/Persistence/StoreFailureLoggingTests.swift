@@ -1,7 +1,6 @@
 import Testing
 import Foundation
 import GRDB
-import OSLog
 @testable import Cloak
 
 /// When the database fails, each store either keeps its fallback or, for the registration flag's read,
@@ -24,15 +23,6 @@ import OSLog
     /// closed connection as a programmer error and traps, so that cannot stand in for a failing disk).
     private func drop(_ table: String, in queue: DatabaseQueue) throws {
         try queue.write { try $0.execute(sql: "DROP TABLE \(table)") }
-    }
-
-    /// Messages this process logged under `category` since `start`.
-    private func logged(category: String, since start: Date) throws -> [String] {
-        let store = try OSLogStore(scope: .currentProcessIdentifier)
-        return try store.getEntries(at: store.position(date: start))
-            .compactMap { $0 as? OSLogEntryLog }
-            .filter { $0.subsystem == Log.subsystem && $0.category == category }
-            .map(\.composedMessage)
     }
 
     @Test func backlogCursor_readAndWriteFail_fallBackAndAreLogged() throws {

@@ -78,6 +78,64 @@ extension ChatConnectionTests {
         await send.value
     }
 
+    /// The log says why a message failed, so it leaves out one that had failed with its connection before.
+    @Test(arguments: [Stage.fetchingKeys, .writing])
+    func sendEndingWithAnError_isLoggedOnlyWhenItFailsTheMessage(stage: Stage) async throws {
+        let transport = ScriptedTransport(failsSends: true)
+        let chat = try ConnectionScenario([transport], hasSession: stage != .fetchingKeys)
+        let connection = chat.connection()
+        let visit = Task { try await connection.run() }
+        await transport.opened.wait(for: 1)
+        let messageId = UUID().uuidString.lowercased()
+        let start = Date()
+
+        let send = try chat.send(messageId, over: connection)
+        if stage == .fetchingKeys {
+            await chat.bundles.fetches.wait(for: 1)
+            transport.drop()
+            await #expect(throws: URLError.self) { try await visit.value }
+            chat.bundles.release()
+        }
+        await send.value
+
+        #expect(try chat.storedStatuses() == [.failed])
+        let failures = try logged(category: "conversation", since: start)
+            .filter { $0.hasPrefix("Send failed messageId=\(messageId)") }
+        #expect(failures.count == (stage == .writing ? 1 : 0))
+        visit.cancel()
+    }
+
+    /// The server refused the token, and the user leaves before the new one is there.
+    @Test(arguments: [true, false])
+    func leftDuringTheRenewal_connectsOnlyForAWaitingMessage(hasMessage: Bool) async throws {
+        let transport = ScriptedTransport(refusing: ["old"])
+        let tokens = HeldRenewal()
+        let chat = try ConnectionScenario([transport], tokens: tokens)
+        let connection = chat.connection()
+        let visit = Task { try await connection.run() }
+        await tokens.renewals.wait(for: 1)
+        let send = hasMessage ? try chat.send("m1", over: connection) : nil
+        await settle()
+
+        connection.leave()
+        await #expect(throws: CancellationError.self) { try await visit.value }
+        await settle()
+        #expect(transport.disconnects.isEmpty == hasMessage)
+        #expect(connection.hasEnded == !hasMessage)
+
+        tokens.release()
+        await transport.attempts.wait(for: 2)
+        await send?.value
+        await settle()
+        await settle()
+
+        #expect(try chat.storedStatuses() == (hasMessage ? [.sent] : []))
+        #expect(transport.opened.count == (hasMessage ? 1 : 0))
+        await transport.disconnects.wait(for: 1)
+        #expect(connection.hasEnded)
+        #expect(chat.connection() !== connection)
+    }
+
     /// Fetching them would use up a one-time prekey for a message that cannot go out.
     @Test func sendAfterTheConnectionIsLost_fetchesNoKeys() async throws {
         let transport = ScriptedTransport()

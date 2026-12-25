@@ -42,7 +42,9 @@ struct ChatThreadView: View {
                         case .dayHeader(let id, let label):
                             DayHeaderView(label: label).id(id)
                         case .keyChange(let id):
-                            KeyChangeNoticeView().id(id)
+                            NoticeTextView(text: Text(ChatTimeline.keyChangeNotice))
+                                .padding(.vertical, 8)
+                                .id(id)
                         case .message(let bubble, let time, let showsStatus):
                             ChatBubbleView(bubble: bubble, time: time, showsStatus: showsStatus)
                                 .id(bubble.id)
@@ -95,21 +97,6 @@ private struct DayHeaderView: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 4)
             .accessibilityAddTraits(.isHeader)
-    }
-}
-
-// MARK: - KeyChangeNoticeView
-
-/// Centred like the day separator, but not a header: VoiceOver reads it as text.
-private struct KeyChangeNoticeView: View {
-    var body: some View {
-        Text(ChatTimeline.keyChangeNotice)
-            .font(.footnote)
-            .foregroundStyle(Color(.textSecondary))
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 8)
     }
 }
 

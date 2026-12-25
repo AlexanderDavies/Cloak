@@ -90,9 +90,9 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
         }
     }
 
-    /// Read again wherever this chat's contact can have got a new key: on opening, after a backlog sync, when a message
-    /// has been decrypted, and when sending replaced the key. A failed read keeps the notices already shown; it is only
-    /// logged, because the messages are unaffected.
+    /// Read again wherever this chat's contact can have got a new key: on opening, after a backlog sync, after
+    /// decrypting a message, even if that failed, and when sending replaced the key. A failed read keeps the notices
+    /// already shown; it is only logged, because the messages are unaffected.
     private func loadKeyChanges() {
         do {
             keyChanges = try keyChangeLog.changes(peerSub: recipient.sub)
@@ -185,10 +185,12 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
             return
         }
         do {
-            let plaintext = try crypto.decrypt(
-                ciphertextData, type: env.messageType, from: senderSub, deviceId: env.fromDeviceId)
-            loadKeyChanges()  // before the content is read: the key is stored even if that fails
-            let content = try MessageContent.deserialize(plaintext)
+            let plaintext = Result {
+                try crypto.decrypt(
+                    ciphertextData, type: env.messageType, from: senderSub, deviceId: env.fromDeviceId)
+            }
+            loadKeyChanges()  // whatever the result: a new key can be stored even if the message cannot be opened
+            let content = try MessageContent.deserialize(plaintext.get())
             // Keyed on the locally-derived `conversationId`, not `env.conversationId`: the server is
             // untrusted with content, and `senderSub == recipient.sub` above already proves the local
             // value is correct for this thread — a wrong/empty server-supplied id here would write

@@ -33,6 +33,19 @@ import Testing
         #expect(frame == .receipt(MessageReceipt(messageId: Self.messageId, outcome: .rejected)))
     }
 
+    /// Even on an otherwise complete envelope. The transport ignores text that does not decode, and reads on.
+    @Test(arguments: ["5", "true", "{}", #"["receipt"]"#])
+    func typeThatIsNotAString_decode_throws(type: String) throws {
+        let envelope = try MessageEnvelope(
+            messageId: Self.messageId, toSub: "alice", toDeviceId: 1, fromDeviceId: 1, messageType: .normal,
+            conversationId: "c", ciphertext: "AQID", fromSub: "bob").jsonText()
+
+        #expect(throws: DecodingError.self) { try InboundFrame.decode(text: #"{"type":\#(type)}"#) }
+        #expect(throws: DecodingError.self) {
+            try InboundFrame.decode(text: #"{"type":\#(type),"# + envelope.dropFirst())
+        }
+    }
+
     @Test func receiptWithoutAMessageId_decode_throws() {
         #expect(throws: DecodingError.self) {
             try InboundFrame.decode(text: #"{"type":"receipt","outcome":"accepted"}"#)
