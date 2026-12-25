@@ -217,7 +217,9 @@ class OutdatedRecipientKeysIntegrationTest extends IntegrationTestBase {
 
     // Not an InvalidFrameException: the handler lets this one close the connection.
     assertThatThrownBy(() -> useCase.route(command("not-a-uuid", earlier), outcomes::add))
-        .isExactlyInstanceOf(IllegalArgumentException.class);
+        .isExactlyInstanceOf(IllegalArgumentException.class)
+        .hasMessage("messageId is not a UUID")
+        .hasNoCause();
 
     assertThat(outcomes).isEmpty();
     assertThat(count("cloak.messages.refused")).isEqualTo(refusedBefore);

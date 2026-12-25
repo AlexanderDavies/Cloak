@@ -58,7 +58,10 @@ would skip. End the long transaction (`pg_stat_activity`), then from `db/`:
 docker compose exec postgres psql -U cloak_owner -d cloak -c 'DROP INDEX CONCURRENTLY IF EXISTS idx_message_recipient_key;'
 docker compose run --rm flyway repair   # removes the failed history row
 docker compose run --rm flyway          # builds the index again
+docker compose exec postgres psql -U cloak_owner -d cloak -c 'SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid;'
 ```
+
+The last query should return no rows: `IF NOT EXISTS` would otherwise report success over an invalid index.
 
 **V6 fails on a developer database holding a row outside these bounds** (for example a `device` without a
 `registration_id`). No code path writes one, so it should not happen; if it does, remove the row and re-run.

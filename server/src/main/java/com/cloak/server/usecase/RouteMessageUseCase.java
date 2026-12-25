@@ -124,9 +124,7 @@ public class RouteMessageUseCase {
             cmd.messageType(),
             new Ciphertext(cmd.ciphertext()),
             namedKey);
-    // A bad id fails here whatever the recipient's keys are: a refusal would skip the save that
-    // parses it, and answer a frame that must close the connection instead.
-    UUID.fromString(message.id().value());
+    requireUuid(message.id());
     if (!storeUnlessKeyReplaced(message)) {
       refused.increment();
       send(receipt, message.id(), RouteOutcome.RECIPIENT_KEYS_CHANGED);
@@ -135,6 +133,20 @@ public class RouteMessageUseCase {
     send(receipt, message.id(), RouteOutcome.ACCEPTED); // stored: true whatever Kafka then does
     publisher.publish(message); // publish after commit (§5.2 persist-then-publish)
     routed.increment();
+  }
+
+  /**
+   * A bad id fails here whatever the recipient's keys are: a refusal would skip the save that
+   * parses it, and answer a frame that must close the connection instead. The exception that closes
+   * it is logged, so it neither quotes the id, which the client chose, nor carries a cause that
+   * does.
+   */
+  private static void requireUuid(MessageId id) {
+    try {
+      UUID.fromString(id.value());
+    } catch (IllegalArgumentException e) {
+      throw new IllegalArgumentException("messageId is not a UUID");
+    }
   }
 
   /** The check and the insert share a transaction, so a registration cannot slip between them. */
