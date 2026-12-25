@@ -166,7 +166,9 @@ private struct UnusedBundleClient: PreKeyBundleClient {
 }
 
 private struct DoneSync: BacklogSyncing {
-    func sync() async -> BacklogSyncOutcome { .completed }
+    func sync() async -> BacklogSyncResult {
+        BacklogSyncResult(outcome: .completed, explainsEarlierMessages: false)
+    }
 }
 
 private struct LeakyLookup: UserLookupClient {

@@ -39,7 +39,7 @@ import Testing
             bubble("a", mine: false, daysAgo: 1, hour: 9),
             bubble("b", mine: true, daysAgo: 1, hour: 10),
             bubble("c", mine: false, daysAgo: 0, hour: 9)
-        ], formatter: formatter)
+        ], keyChanges: [], formatter: formatter)
 
         #expect(headers(items) == ["Yesterday", "Today"])
         #expect(items.map(\.id).count == Set(items.map(\.id)).count)
@@ -50,7 +50,7 @@ import Testing
     }
 
     @Test func carriesEachMessagesTimeLabel() {
-        let items = ChatTimeline.items(for: [bubble("a", mine: false, hour: 14)], formatter: formatter)
+        let items = ChatTimeline.items(for: [bubble("a", mine: false, hour: 14)], keyChanges: [], formatter: formatter)
 
         guard case .message(_, let time, _) = items.last else {
             Issue.record("expected a message item")
@@ -66,7 +66,7 @@ import Testing
             bubble("mine-1", mine: true, status: .sent, hour: 9),
             bubble("mine-2", mine: true, status: .sending, hour: 10),
             bubble("theirs", mine: false, hour: 11)
-        ], formatter: formatter)
+        ], keyChanges: [], formatter: formatter)
 
         #expect(messagesShowingStatus(items) == ["mine-2"])
     }
@@ -77,19 +77,61 @@ import Testing
             bubble("failed-early", mine: true, status: .failed, hour: 9),
             bubble("sent", mine: true, status: .sent, hour: 10),
             bubble("failed-latest", mine: true, status: .failed, hour: 11)
-        ], formatter: formatter)
+        ], keyChanges: [], formatter: formatter)
 
         #expect(messagesShowingStatus(items) == ["failed-early", "failed-latest"])
     }
 
     @Test func showsNoStatusOnIncomingMessages() {
-        let items = ChatTimeline.items(for: [bubble("theirs", mine: false)], formatter: formatter)
+        let items = ChatTimeline.items(for: [bubble("theirs", mine: false)], keyChanges: [], formatter: formatter)
 
         #expect(messagesShowingStatus(items).isEmpty)
     }
 
     @Test func emptyThreadHasNoItems() {
-        #expect(ChatTimeline.items(for: [], formatter: formatter).isEmpty)
+        #expect(ChatTimeline.items(for: [], keyChanges: [], formatter: formatter).isEmpty)
+    }
+
+    // MARK: - Key changes
+
+    private func change(_ id: String, daysAgo: Int = 0, hour: Int) -> KeyChange {
+        KeyChange(id: id, peerSub: "bob", noticedAt: bubble(id, mine: false, daysAgo: daysAgo, hour: hour).sentAt)
+    }
+
+    private func rows(_ items: [ChatTimelineItem]) -> [String] {
+        items.map {
+            switch $0 {
+            case .dayHeader(_, let label): label
+            case .keyChange(let id): id
+            case .message(let bubble, _, _): bubble.id
+            }
+        }
+    }
+
+    @Test func keyChange_sitsAtItsTime_andBeforeAMessageOfTheSameTime() {
+        let items = ChatTimeline.items(for: [
+            bubble("a", mine: true, hour: 9),
+            bubble("b", mine: true, status: .sending, hour: 10),
+            bubble("c", mine: false, hour: 11)
+        ], keyChanges: [change("k1", hour: 10), change("k2", hour: 12)], formatter: formatter)
+
+        #expect(rows(items) == ["Today", "a", "k1", "b", "c", "k2"])
+        #expect(messagesShowingStatus(items) == ["b"])
+    }
+
+    @Test func dayWithOnlyAKeyChange_hasItsOwnHeader() {
+        let items = ChatTimeline.items(
+            for: [bubble("a", mine: false, daysAgo: 2), bubble("b", mine: false)],
+            keyChanges: [change("k", daysAgo: 1, hour: 12)], formatter: formatter)
+
+        #expect(rows(items) == ["Friday", "a", "Yesterday", "k", "Today", "b"])
+        #expect(Set(items.map(\.id)).count == items.count)
+    }
+
+    @Test func keyChangeWithoutMessages_isShown() {
+        let items = ChatTimeline.items(for: [], keyChanges: [change("k", hour: 12)], formatter: formatter)
+
+        #expect(rows(items) == ["Today", "k"])
     }
 
     @Test func statusLabelsMatchTheDesignSystem() {

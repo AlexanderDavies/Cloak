@@ -85,7 +85,8 @@ conversation list:
    conversation), so it appears **before any network call**, then triggers a backlog sync to catch up
    on anything missed while the app was closed. Tapping a row opens that thread. A first conversation
    is started by resolving a peer handle (email or username) to a `ResolvedRecipient` via
-   `GET /v1/users/lookup`.
+   `GET /v1/users/lookup`. After a reinstall the list also says, once, that messages from before the sign-in on this
+   iPhone can't be shown (see the backlog sync below).
 4. **Chat thread** — restores its history from local storage on open, then sends/receives live.
    On the first send to a new peer, the app fetches their pre-key bundle (`GET /v1/keys/{sub}`) and
    runs PQXDH (X3DH + ML-KEM-1024) to establish a session. The first message is a
@@ -101,6 +102,9 @@ conversation list:
    fetches the new keys, starts a new session and sends the message again with the same id, still showing `sending`
    (`KeyChangeRecovery`). Each message gets one key fetch and one second try, then fails; refused messages keep their
    order, and newer ones wait for them.
+   When the contact's identity key is replaced by one not seen before, the chat shows a centred notice at the time it was
+   noticed. The change is stored with the new key (`KeyChangeLog`), and an open chat reads the changes again after it
+   decrypts a message, when sending replaces the key, and after a backlog sync.
    Messages are grouped under centred day separators ("Today", "Yesterday", weekday, then date). Each
    bubble shows its time inside, on its own line beneath the text, right-aligned; the Sending/Sent mark + label joins it
    only on the latest outgoing message, and a Failed mark + label on every failed message.
@@ -127,6 +131,9 @@ that can never be opened (invalid base64, a failed decrypt, or malformed plainte
 since-replaced identity) is skipped and counted, and the conversation list says how many, so it cannot
 wedge the messages behind it. A transient local failure (the dedupe check or the save) does **not**
 advance the mark: it is retried on every later sync and the list shows a banner until it succeeds.
+The first sync on a new install that reaches the end of the backlog settles whether the server left out messages made
+for keys from before a reinstall. If it did, the list says so until the app is closed, beside any error, and never
+again; that is stored next to the mark (`GRDBBacklogCursor`). An updated install that already has a mark is not told.
 
 Every client decodes the server's `{data, errors, traceId}` envelope through one type,
 `WrappedResponse` (`Foundation/Network`). A failed request throws `HTTPStatusError`, carrying the

@@ -9,6 +9,7 @@ struct ConversationListView: View {
     let lookup: any UserLookupClient
     let connections: ChatConnections
     let crypto: any MessageCrypting
+    let keyChangeLog: any KeyChangeReading
     let repository: any MessageRepository
     let mySub: String
     /// Gives each network call a current access token (keel-ios:auth-and-security).
@@ -23,6 +24,7 @@ struct ConversationListView: View {
         lookup: any UserLookupClient,
         connections: ChatConnections,
         crypto: any MessageCrypting,
+        keyChangeLog: any KeyChangeReading,
         repository: any MessageRepository,
         mySub: String,
         backlogSync: any BacklogSyncing,
@@ -33,6 +35,7 @@ struct ConversationListView: View {
         self.lookup = lookup
         self.connections = connections
         self.crypto = crypto
+        self.keyChangeLog = keyChangeLog
         self.repository = repository
         self.mySub = mySub
         self.tokens = tokens
@@ -64,6 +67,7 @@ struct ConversationListView: View {
                                 repository: repository,
                                 mySub: mySub,
                                 crypto: crypto,
+                                keyChangeLog: keyChangeLog,
                                 connections: connections),
                             signedInAgain: signedInAgain,
                             syncCount: model.syncCount)
@@ -84,11 +88,17 @@ struct ConversationListView: View {
                     ScrollView { emptyState.frame(maxWidth: .infinity, minHeight: proxy.size.height) }
                 }
             } else {
-                List(model.conversations) { conversation in
-                    NavigationLink(
-                        value: ConversationRoute.thread(ResolvedRecipient(sub: conversation.peerSub, deviceId: 1))
-                    ) {
-                        ConversationRowView(conversation: conversation)
+                List {
+                    // Inside what scrolls, here and in the empty state, so large type never cuts it off.
+                    if let notice = model.notice {
+                        Section { ListNoticeView(text: notice) }
+                    }
+                    ForEach(model.conversations) { conversation in
+                        NavigationLink(
+                            value: ConversationRoute.thread(ResolvedRecipient(sub: conversation.peerSub, deviceId: 1))
+                        ) {
+                            ConversationRowView(conversation: conversation)
+                        }
                     }
                 }
             }
@@ -129,7 +139,23 @@ struct ConversationListView: View {
             Text("Tap + to start a secure conversation.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
+            if let notice = model.notice { ListNoticeView(text: notice).padding(.horizontal) }
         }
+    }
+}
+
+// MARK: - ListNoticeView
+
+private struct ListNoticeView: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.footnote)
+            .foregroundStyle(Color(.textSecondary))
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity)
     }
 }
 

@@ -45,7 +45,7 @@ final class GatedSync: BacklogSyncing {
         self.gated = gated
     }
 
-    func sync() async -> BacklogSyncOutcome {
+    func sync() async -> BacklogSyncResult {
         let outcome = outcomes.isEmpty ? .completed : outcomes.removeFirst()
         if gated {
             await withCheckedContinuation { continuation in
@@ -56,7 +56,7 @@ final class GatedSync: BacklogSyncing {
         } else {
             started.record()
         }
-        return outcome
+        return BacklogSyncResult(outcome: outcome, explainsEarlierMessages: false)
     }
 
     func release() {

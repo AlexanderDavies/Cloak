@@ -7,11 +7,11 @@ extension ChatThreadViewModel {
     convenience init(
         recipient: ResolvedRecipient, myDeviceId: UInt32, repository: MessageRepository, mySub: String,
         bundleClient: PreKeyBundleClient, establisher: SessionEstablishing, crypto: MessageCrypting,
-        transport: MessageTransport, tokens: any AccessTokens
+        keyChangeLog: any KeyChangeReading = NoKeyChanges(), transport: MessageTransport, tokens: any AccessTokens
     ) {
         self.init(
             recipient: recipient, repository: repository, mySub: mySub, crypto: crypto,
-            connections: ChatConnections(
+            keyChangeLog: keyChangeLog, connections: ChatConnections(
                 services: ChatConnection.Services(
                     mySub: mySub, myDeviceId: myDeviceId, repository: repository, bundleClient: bundleClient,
                     establisher: establisher, crypto: crypto, tokens: tokens, background: FakeBackgroundTime()),
@@ -55,7 +55,8 @@ final class ConnectionScenario {
 
     func makeModel() -> ChatThreadViewModel {
         ChatThreadViewModel(
-            recipient: bob, repository: repository, mySub: "alice", crypto: crypto, connections: connections)
+            recipient: bob, repository: repository, mySub: "alice", crypto: crypto,
+            keyChangeLog: NoKeyChanges(), connections: connections)
     }
 
     /// Stores a message as the chat does and hands it to the connection.
@@ -79,6 +80,11 @@ extension ChatThreadViewModel {
         await transport.opened.wait(for: 1)
         return visit
     }
+}
+
+/// A contact whose keys never changed.
+struct NoKeyChanges: KeyChangeReading {
+    func changes(peerSub: String) throws -> [KeyChange] { [] }
 }
 
 /// Lets everything already queued on the main actor run.

@@ -27,6 +27,8 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
 
     /// Ordered (by `sentAt`) list of message bubbles in this thread.
     private(set) var bubbles: [ChatBubble] = []
+    /// The contact's key changes, oldest first; the chat shows a notice for each.
+    private(set) var keyChanges: [KeyChange] = []
     /// Non-nil when connecting, sending, or opening a message fails.
     private(set) var error: String?
     /// The message that ``error`` is about, while it says that one couldn't be sent.
@@ -37,6 +39,7 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
     private let recipient: ResolvedRecipient
     private let repository: MessageRepository
     private let crypto: MessageCrypting
+    private let keyChangeLog: any KeyChangeReading
     private let connections: ChatConnections
     /// The connection this chat last opened. Taken when the chat opens, not in `init`: SwiftUI also makes view models
     /// that it never shows.
@@ -51,23 +54,26 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
         repository: MessageRepository,
         mySub: String,
         crypto: MessageCrypting,
+        keyChangeLog: any KeyChangeReading,
         connections: ChatConnections
     ) {
         self.recipient = recipient
         self.repository = repository
         self.crypto = crypto
+        self.keyChangeLog = keyChangeLog
         self.connections = connections
         self.conversationId = ConversationKey.of([mySub, recipient.sub])
     }
 
-    /// Restores this thread from local encrypted history. Called again, it adds what has been stored since and keeps
-    /// what is on screen, some of which may not be stored.
+    /// Restores this thread, with its key changes, from local encrypted history. Called again, it adds what has been
+    /// stored since and keeps what is on screen, some of which may not be stored.
     ///
     /// A read failure surfaces on `self.error` and leaves `bubbles` untouched — local history is
     /// authoritative (decrypt-once means the server cannot re-serve it), so a failed read must never
     /// be presented as "this conversation is empty," and must never clobber a bubble already on
     /// screen from a live message that arrived first.
     func loadHistory() {
+        loadKeyChanges()
         do {
             let stored = try repository.loadThread(conversationId: conversationId).map {
                 ChatBubble(id: $0.messageId, text: $0.body, isMine: $0.isMine, sentAt: $0.sentAt, status: $0.status)
@@ -81,6 +87,17 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
         } catch {
             Self.log.error("History read failed \(Log.kind(of: error), privacy: .public)")
             self.error = "Couldn't load this conversation from this device. Reopen it to retry."
+        }
+    }
+
+    /// Read again wherever this chat's contact can have got a new key: on opening, after a backlog sync, when a message
+    /// has been decrypted, and when sending replaced the key. A failed read keeps the notices already shown; it is only
+    /// logged, because the messages are unaffected.
+    private func loadKeyChanges() {
+        do {
+            keyChanges = try keyChangeLog.changes(peerSub: recipient.sub)
+        } catch {
+            Self.log.error("Key change read failed \(Log.kind(of: error), privacy: .public)")
         }
     }
 
@@ -107,6 +124,7 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
         let connection = connections.connection(for: recipient)
         connection.onStatus = { [weak self] messageId, status in self?.show(status, for: messageId) }
         connection.onMessage = { [weak self] envelope in await self?.receive(envelope) }
+        connection.onKeysReplaced = { [weak self] in self?.loadKeyChanges() }
         connection.onFailure = { [weak self] in self?.error = Self.connectFailedMessage }
         self.connection = connection
         return connection
@@ -169,6 +187,7 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
         do {
             let plaintext = try crypto.decrypt(
                 ciphertextData, type: env.messageType, from: senderSub, deviceId: env.fromDeviceId)
+            loadKeyChanges()  // before the content is read: the key is stored even if that fails
             let content = try MessageContent.deserialize(plaintext)
             // Keyed on the locally-derived `conversationId`, not `env.conversationId`: the server is
             // untrusted with content, and `senderSub == recipient.sub` above already proves the local
