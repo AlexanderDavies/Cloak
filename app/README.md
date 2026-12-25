@@ -101,7 +101,8 @@ conversation list:
    When the server refuses a message because the contact has new keys, or the stored key is not the session's, the app
    fetches the new keys, starts a new session and sends the message again with the same id, still showing `sending`
    (`KeyChangeRecovery`). Each message gets one key fetch and one second try, then fails; refused messages keep their
-   order, and newer ones wait for them. A key fetch that gets no answer for 10 seconds fails, and its messages with it.
+   order, and newer ones wait for them. A key fetch request that gets no answer for
+   10 seconds fails, and its messages with it; a 401 adds a token renewal and a second request with its own 10 seconds.
    When the contact's identity key is replaced by one not seen before, the chat shows a centred notice at the time it was
    noticed. The change is stored with the new key (`KeyChangeLog`), and an open chat reads the changes again after it
    decrypts a message (or fails to: the new key can be stored by then), when sending replaces the key, and after a
@@ -142,10 +143,11 @@ status, the envelope's error codes and its `traceId`, and the client logs it und
 name (`keys.fetchBundle`, `users.lookup`, …), never its URL, which can hold a `sub` or a handle. A
 store that falls back on a failed read or write (the backlog mark, the registration flag, a session or
 identity load) logs the failure first, and so do the paths that drop or retry without failing: an
-inbound frame that is neither an envelope nor a receipt (one whose `type` is not a string counts as neither), a
-save attempt that is retried, and a backlog message skipped as unreadable. Logs go through `os.Logger` (`Log.logger(category:)`) and carry codes and ids only:
-`Log.kind(of:)` gives the server's status, codes and `traceId`, an SQLite or URL error code, a decoding
-error's case, or else the error's type name, never its description, which can hold SQL or payload.
+inbound frame that is neither an envelope nor a receipt (one whose `type` is not a string counts as neither), a save
+attempt that is retried, and a backlog message skipped as unreadable. Logs go through `os.Logger`
+(`Log.logger(category:)`) and carry codes and ids only: `Log.kind(of:)` gives the server's status, codes and
+`traceId`, an SQLite or URL error code, a decoding error's case, or else the error's type name, never its description,
+which can hold SQL or payload.
 Filter them in Console by subsystem `com.cloak.app`, the bundle id.
 Screens follow the same rule: a failure shows fixed text for what failed (a history read, a send, the inbound
 stream, an unreadable message, a lookup), and the error behind it is logged with `Log.kind(of:)`; an error's

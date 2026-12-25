@@ -46,27 +46,38 @@ struct TestWindow {
         }
     }
 
-    /// The lines of text on the screen from top to bottom, as read from its pixels, once one of them has `text`. Gives
-    /// up when the test's time is over.
-    func lines(showing text: String) async throws -> [String] {
-        while true {
-            let lines = try readLines()
-            if lines.contains(where: { $0.contains(text) }) { return lines }
+    /// The text on the screen from top to bottom, read from its pixels, once it has every one of `phrases`. Lines are
+    /// joined with spaces, so where they wrap does not matter. After `readings` attempts it throws ``NotOnScreen``.
+    func text(showing phrases: String..., readings: Int = 15) async throws -> String {
+        var lastRead = ""
+        for _ in 1...readings {
             try Task.checkCancellation()
             await NextFrame().wait()
+            do {
+                lastRead = try await Self.recognise(try #require(image().cgImage))
+            } catch {
+                lastRead = "Vision failed: \(error)"
+            }
+            if phrases.allSatisfy(lastRead.contains) { return lastRead }
+        }
+        throw NotOnScreen(missing: phrases.filter { !lastRead.contains($0) }, lastRead: lastRead)
+    }
+
+    private func image() -> UIImage {
+        UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
     }
 
-    private func readLines() throws -> [String] {
-        let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
-            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
-        }
+    /// Off the main actor, which other suites need meanwhile.
+    private nonisolated static func recognise(_ image: CGImage) async throws -> String {
         let request = VNRecognizeTextRequest()
         request.recognitionLanguages = ["en-US"]
-        try VNImageRequestHandler(cgImage: try #require(image.cgImage)).perform([request])
+        try VNImageRequestHandler(cgImage: image).perform([request])
         // The origin is at the bottom left.
         return (request.results ?? []).sorted { $0.boundingBox.maxY > $1.boundingBox.maxY }
             .compactMap { $0.topCandidates(1).first?.string }
+            .joined(separator: " ")
     }
 
     func first<V: UIView>(_ type: V.Type) -> V? {
@@ -79,6 +90,13 @@ struct TestWindow {
         }
         return search(window)
     }
+}
+
+struct NotOnScreen: Error, CustomStringConvertible {
+    let missing: [String]
+    let lastRead: String
+
+    var description: String { "Not on the screen: \(missing). Last read: \"\(lastRead)\"" }
 }
 
 /// Waits for the screen's next frame.
