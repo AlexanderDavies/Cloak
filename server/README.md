@@ -210,9 +210,10 @@ without a `messageId` gets none, and nor does one that closes the connection (un
 base64, an id that is not a UUID) or one that could not be stored.
 
 Receipts and deliveries share each session through Spring's `ConcurrentWebSocketSessionDecorator` (send limit 10 s,
-buffer 512 KiB). A session over either limit is closed when the next frame is sent to it, not at once. Any other failed
-send closes it too, because the failure may be of an earlier buffered frame, which is then gone (`SessionFrameSender`).
-Its client reconnects and fetches the backlog. A `messageId` is logged only when it is a UUID.
+buffer 512 KiB). The limits are checked only when a frame is sent while another write is under way; a session found over
+either is closed then. Any other failed send closes it too, because the failure may be of an earlier buffered frame,
+which is then gone (`SessionFrameSender`). Its client reconnects and fetches the backlog. The `messageId` of a readable
+frame is logged only if it is a UUID, also when a bad one closes the connection.
 
 **Delivery frame (server → recipient):** the consumer reads the Avro envelope and forwards
 `{ messageId, toSub, fromSub, toDeviceId, fromDeviceId, messageType, conversationId,

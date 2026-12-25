@@ -28,8 +28,12 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketHttpHeaders;
 import org.springframework.web.socket.WebSocketSession;
@@ -40,6 +44,7 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 /** The receipt frame of {@code docs/contracts/slice3-message-envelope.md}, over real sockets. */
+@ExtendWith(OutputCaptureExtension.class)
 class MessageReceiptIntegrationTest extends IntegrationTestBase {
 
   private static final Path RECEIPT_FIXTURE =
@@ -47,6 +52,7 @@ class MessageReceiptIntegrationTest extends IntegrationTestBase {
   private static final SecureRandom RANDOM = new SecureRandom();
 
   @LocalServerPort int port;
+  @Autowired JdbcTemplate jdbc;
   @Autowired MessageRepositoryPort repository;
   @Autowired DeviceKeyRepositoryPort devices;
   @Autowired JsonMapper json;
@@ -122,6 +128,28 @@ class MessageReceiptIntegrationTest extends IntegrationTestBase {
               assertThat(bob.framesFor(id)).singleElement().matches(frame -> !frame.has("type"));
               assertThat(bob.frames).noneMatch(frame -> frame.has("type"));
             });
+  }
+
+  // The id passes validation, so it is found bad only when parsed, and Spring logs what is thrown.
+  @Test
+  void idThatIsNoUuid_closesTheConnection_andIsNotLogged(CapturedOutput output) throws Exception {
+    final long storedBefore = storedFrom(alice.sub());
+
+    alice.send("x\\nforged-line", bob.sub(), conversation(bob.sub()), null);
+
+    await().atMost(Duration.ofSeconds(15)).until(() -> !alice.socket().isOpen());
+    // Positive control: the failure was logged, so an absent id means "not logged".
+    await()
+        .atMost(Duration.ofSeconds(5))
+        .until(() -> output.getAll().contains("Closing session due to exception"));
+    assertThat(output.getAll()).doesNotContain("forged-line");
+    assertThat(alice.frames()).isEmpty();
+    assertThat(storedFrom(alice.sub())).isEqualTo(storedBefore);
+  }
+
+  private long storedFrom(String sender) {
+    return jdbc.queryForObject(
+        "SELECT count(*) FROM encrypted_message WHERE sender_sub = ?", Long.class, sender);
   }
 
   private JsonNode expectedReceipt(String id, String outcome) throws IOException {
