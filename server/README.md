@@ -47,8 +47,9 @@ image after `check` and fails if it runs as root.
 
 Edit `src/main/resources/application.yml` for local overrides (port, database URL, Kafka broker address, etc.).
 
-The Kafka producer sends with `acks=all` and idempotence on; `send()` waits at most 10 s for metadata or buffer space
-(Kafka's default is 60 s), and a record handed to the producer is given up on after 30 s, each request 10 s (default
+The Kafka producer sends with `acks=all` and idempotence on; `send()` waits at most 5 s for metadata or buffer space
+(Kafka's default is 60 s; it runs on the thread that reads the connection's frames, and the app gives each message
+10 s for its receipt), and a record handed to the producer is given up on after 30 s, each request 10 s (default
 2 minutes). `KafkaProducerSettingsIntegrationTest` checks the template the publisher uses. A failed send is logged by
 topic and cause only, and Spring Kafka's DEBUG lines name a record by its topic, never its key or envelope
 (`SendLogPrivacyIntegrationTest`). Never turn on TRACE for `org.springframework.kafka.core` outside your own machine:
@@ -59,9 +60,11 @@ its producer factory prints whole records there.
 The server exports **metrics, traces, and logs over OTLP** to a local `grafana/otel-lgtm` stack
 (Collector + Prometheus + Loki + Tempo + Grafana), started by `./dev.sh up` as the `obs/` component.
 
-- **View it:** Grafana at `http://localhost:3000` (anonymous admin, local dev only). The provisioned
-  **"Cloak server — overview"** dashboard shows HTTP rate/latency/errors, messages-routed rate, Kafka
-  consumer lag, Hikari pool, and JVM stats.
+- **View it:** Grafana at `http://localhost:3000` (anonymous admin, local dev only). The provisioned **"Cloak server —
+  overview"** dashboard shows HTTP rate/latency/errors, routed and refused message rates, Kafka consumer lag, Hikari
+  pool, and JVM stats.
+- **Routing:** the `cloak.message.route` timer and span include writing the sender's receipt. A refusal (the
+  recipient's keys had changed) is logged at info with its message id and counted in `cloak_messages_refused_total`.
 - **Follow one request:** every response carries an `X-Trace-Id` header (and `traceId` in the body)
   that **is the OTel trace id** — paste it into Grafana → Explore → Tempo to see the full
   WS/HTTP → JDBC → Kafka trace, and the correlated Loki logs (filter `| trace_id="<id>"`).
@@ -206,15 +209,16 @@ recipient's `sub`.
 connection that sent it, never on the sender's other connections (`MessageReceiptIntegrationTest`). `messageId` is
 repeated as received. `accepted` is sent once the row is committed, before the publish to Kafka;
 `recipientKeysChanged` when `toIdentityKey` is out of date; `rejected` when the frame fails validation. A frame
-without a `messageId` gets none, and nor does one that closes the connection (unreadable JSON, ciphertext that is not
-base64, an id that is not a UUID) or one that could not be stored.
+without a `messageId` gets none, and nor does one that closes the connection (a frame that cannot be parsed,
+ciphertext that is not base64, an id that is not a UUID) or one that could not be stored.
 
 Receipts and deliveries share each session through Spring's `ConcurrentWebSocketSessionDecorator` (send limit 10 s,
 buffer 512 KiB). The limits are checked only when a frame is sent while another write is under way; a session found over
 either is closed then. Any other failed send closes it too, because the failure may be of an earlier buffered frame,
-which is then gone (`SessionFrameSender`). Its client reconnects and fetches the backlog. A `messageId` is logged only if
-it is a UUID, also when a bad one closes the connection. A frame that cannot be read (unreadable JSON, or ciphertext
-missing or not base64) closes the connection with a fixed message in the log and the trace, quoting nothing from it.
+which is then gone (`SessionFrameSender`). The app does not reconnect by itself yet (Feature 4): it says the connection
+was lost, and the next backlog sync brings the message. A `messageId` is logged only if it is a UUID, also when a bad
+one closes the connection. A frame that cannot be read (one that cannot be parsed, or with ciphertext missing or not
+base64) closes the connection with a fixed message in the log and the trace, quoting nothing from it.
 
 **Delivery frame (server → recipient):** the consumer reads the Avro envelope and forwards
 `{ messageId, toSub, fromSub, toDeviceId, fromDeviceId, messageType, conversationId,

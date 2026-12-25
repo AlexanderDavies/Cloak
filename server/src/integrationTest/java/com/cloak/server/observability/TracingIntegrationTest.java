@@ -7,13 +7,20 @@ import com.cloak.server.domain.message.ConversationId;
 import com.cloak.server.support.IntegrationTestBase;
 import com.cloak.server.support.Telemetry;
 import com.cloak.server.support.Tokens;
+import io.micrometer.observation.Observation;
+import io.micrometer.observation.ObservationHandler;
+import io.micrometer.observation.ObservationRegistry;
+import io.micrometer.tracing.handler.TracingObservationHandler;
 import java.net.URI;
 import java.time.Duration;
 import java.util.Base64;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketHttpHeaders;
@@ -30,6 +37,7 @@ import org.springframework.web.socket.handler.TextWebSocketHandler;
 class TracingIntegrationTest extends IntegrationTestBase {
 
   @LocalServerPort int port;
+  @Autowired ObservationRegistry observations;
 
   @Test
   @Tag("spec:observability/message-round-trip-is-one-trace")
@@ -65,27 +73,53 @@ class TracingIntegrationTest extends IntegrationTestBase {
 
     String b64 = Base64.getEncoder().encodeToString(new byte[] {4, 2, 4, 2});
     String conversationId = ConversationId.canonical(Tokens.subject(aliceToken), bobSub);
+    final AtomicReference<String> ownTraceId = captureIngestTraceId();
     String frame =
-        "{\"messageId\":\"33333333-3333-3333-3333-333333333333\","
+        "{\"messageId\":\"%s\","
             + "\"toSub\":\"%s\",\"toDeviceId\":1,\"fromDeviceId\":1,"
             + "\"messageType\":2,\"conversationId\":\"%s\",\"ciphertext\":\"%s\"}";
-    alice.sendMessage(new TextMessage(frame.formatted(bobSub, conversationId, b64)));
+    alice.sendMessage(
+        new TextMessage(frame.formatted(UUID.randomUUID(), bobSub, conversationId, b64)));
     received.get(15, TimeUnit.SECONDS); // ensure the full path ran before asserting on the trace
 
-    // The WS-ingest span must exist...
+    // This message's trace, not whichever ingest trace Tempo lists first: other tests' rejected
+    // frames make traces with no Kafka hop. It must carry both the WS-ingest span and, over the
+    // outbound topic, the producer/consumer span. Spans arrive in batches, so wait for both.
     await()
         .atMost(Duration.ofSeconds(30))
         .pollInterval(Duration.ofSeconds(1))
-        .until(() -> Telemetry.firstTraceId("{ name = \"cloak.ws.ingest\" }") != null);
-
-    // ...and the same trace must carry the Kafka hop (producer/consumer span over the outbound
-    // topic).
-    String traceId = Telemetry.firstTraceId("{ name = \"cloak.ws.ingest\" }");
-    String traceJson = Telemetry.getTraceById(traceId).toString();
-    assertThat(traceJson).contains("cloak.ws.ingest");
-    assertThat(traceJson).contains("cloak.messages.outbound"); // Kafka span on the same trace
+        .untilAsserted(
+            () ->
+                assertThat(String.valueOf(Telemetry.getTraceById(ownTraceId.get())))
+                    .contains("cloak.ws.ingest", "cloak.messages.outbound"));
 
     alice.close();
     bob.close();
+  }
+
+  /**
+   * The trace id of the next frame this server ingests: the one this test sends, as tests run one
+   * at a time. The handler stays registered with the shared context, and does nothing once it has
+   * one.
+   */
+  private AtomicReference<String> captureIngestTraceId() {
+    var traceId = new AtomicReference<String>();
+    observations
+        .observationConfig()
+        .observationHandler(
+            new ObservationHandler<Observation.Context>() {
+              @Override
+              public void onStop(Observation.Context context) {
+                TracingObservationHandler.TracingContext tracing =
+                    context.getRequired(TracingObservationHandler.TracingContext.class);
+                traceId.compareAndSet(null, tracing.getSpan().context().traceId());
+              }
+
+              @Override
+              public boolean supportsContext(Observation.Context context) {
+                return "cloak.ws.ingest".equals(context.getName());
+              }
+            });
+    return traceId;
   }
 }

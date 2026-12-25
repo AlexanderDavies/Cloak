@@ -20,11 +20,10 @@ view service metrics (Prometheus).
 
 ## Dashboard
 
-A starter **"Cloak server — overview"** dashboard is provisioned automatically (HTTP rate / latency /
-errors, messages-routed rate, Kafka consumer lag, Hikari pool, JVM heap & threads, plus a link to
-Tempo traces). It lives in `dashboards/cloak-server-overview.json` and is mounted into Grafana by the
-provider in `grafana/provisioning/dashboards/cloak.yaml`; panels populate once the server is running
-and traffic flows.
+A starter **"Cloak server — overview"** dashboard is provisioned automatically (HTTP rate / latency / errors, routed and
+refused message rates, Kafka consumer lag, Hikari pool, JVM heap & threads, plus a link to Tempo traces). It lives in
+`dashboards/cloak-server-overview.json` and is mounted into Grafana by the provider in
+`grafana/provisioning/dashboards/cloak.yaml`; panels populate once the server is running and traffic flows.
 
 ## Run
 

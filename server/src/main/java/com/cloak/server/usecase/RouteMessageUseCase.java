@@ -4,7 +4,7 @@ import com.cloak.server.domain.message.Ciphertext;
 import com.cloak.server.domain.message.ConversationId;
 import com.cloak.server.domain.message.Message;
 import com.cloak.server.domain.message.MessageId;
-import com.cloak.server.port.output.device.DeviceIdentityQueryPort;
+import com.cloak.server.port.output.device.RecipientKeyLockPort;
 import com.cloak.server.port.output.message.MessagePublisherPort;
 import com.cloak.server.port.output.message.MessageRepositoryPort;
 import io.micrometer.core.instrument.Counter;
@@ -40,7 +40,7 @@ public class RouteMessageUseCase {
 
   private final MessageRepositoryPort repository;
   private final MessagePublisherPort publisher;
-  private final DeviceIdentityQueryPort identities;
+  private final RecipientKeyLockPort recipientKeys;
   private final TransactionTemplate tx;
   // Business-event counters (§10.4). They carry no sub, key or ciphertext: counts only.
   private final Counter routed;
@@ -51,19 +51,19 @@ public class RouteMessageUseCase {
    *
    * @param repository persistence port (stores ciphertext byte-for-byte)
    * @param publisher delivery-backbone port (Kafka)
-   * @param identities reads and locks the recipient's current identity key
+   * @param recipientKeys locks and returns the recipient's current identity key
    * @param tx transaction template wrapping the key check and the persist step
    * @param registry meter registry for the routed and refused counters
    */
   public RouteMessageUseCase(
       MessageRepositoryPort repository,
       MessagePublisherPort publisher,
-      DeviceIdentityQueryPort identities,
+      RecipientKeyLockPort recipientKeys,
       TransactionTemplate tx,
       MeterRegistry registry) {
     this.repository = repository;
     this.publisher = publisher;
-    this.identities = identities;
+    this.recipientKeys = recipientKeys;
     this.tx = tx;
     this.routed =
         Counter.builder("cloak.messages.routed")
@@ -127,6 +127,8 @@ public class RouteMessageUseCase {
     requireUuid(message.id());
     if (!storeUnlessKeyReplaced(message)) {
       refused.increment();
+      // The id only, a checked UUID by now: never a sub or a key.
+      log.info("Refused message {}: recipient keys changed", message.id().value());
       send(receipt, message.id(), RouteOutcome.RECIPIENT_KEYS_CHANGED);
       return;
     }
@@ -165,7 +167,7 @@ public class RouteMessageUseCase {
   private boolean namesCurrentKey(Message message) {
     byte[] named = message.recipientIdentityKey();
     return named == null
-        || identities
+        || recipientKeys
             .lockIdentityKey(message.recipientSub(), message.recipientDeviceId())
             .filter(current -> Arrays.equals(current, named))
             .isPresent();

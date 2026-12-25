@@ -1,19 +1,19 @@
 package com.cloak.server.adapter.output.database.device;
 
-import com.cloak.server.port.output.device.DeviceIdentityQueryPort;
+import com.cloak.server.port.output.device.RecipientKeyLockPort;
 import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-/** JDBC adapter implementing {@link DeviceIdentityQueryPort}. */
+/** JDBC adapter implementing {@link RecipientKeyLockPort}. */
 @Repository
-class DeviceIdentityQueryAdapter implements DeviceIdentityQueryPort {
+class RecipientKeyLockAdapter implements RecipientKeyLockPort {
 
   private final JdbcClient jdbc;
 
-  DeviceIdentityQueryAdapter(JdbcClient jdbc) {
+  RecipientKeyLockAdapter(JdbcClient jdbc) {
     this.jdbc = jdbc;
   }
 

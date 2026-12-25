@@ -2,8 +2,8 @@ package com.cloak.server.port.output.device;
 
 import java.util.Optional;
 
-/** Output port: reads the identity key a device currently has. */
-public interface DeviceIdentityQueryPort {
+/** Output port: holds a recipient's identity key still while a message for it is stored. */
+public interface RecipientKeyLockPort {
 
   /**
    * Locks the device row against a new registration until the caller's transaction ends.
