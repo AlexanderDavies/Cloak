@@ -63,6 +63,18 @@ struct TestWindow {
         throw NotOnScreen(missing: phrases.filter { !lastRead.contains($0) }, lastRead: lastRead)
     }
 
+    /// Returns between two frames, once one was drawn that meets the condition. Real changes come between frames too,
+    /// and SwiftUI can treat one made while it draws a frame differently. After `frames` it throws ``NotDrawn``.
+    func untilDrawn(_ what: String, frames: Int = 600, _ condition: () -> Bool) async throws {
+        for _ in 1...frames {
+            try Task.checkCancellation()
+            await NextFrame().wait()
+            await RunLoopIdle.wait()
+            if condition() { return }
+        }
+        throw NotDrawn(what: what)
+    }
+
     private func image() -> UIImage {
         UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
@@ -97,6 +109,24 @@ struct NotOnScreen: Error, CustomStringConvertible {
     let lastRead: String
 
     var description: String { "Not on the screen: \(missing). Last read: \"\(lastRead)\"" }
+}
+
+struct NotDrawn: Error, CustomStringConvertible {
+    let what: String
+
+    var description: String { "Never drawn: \(what)" }
+}
+
+/// Waits until the main run loop has done its work, drawing included, and goes to sleep.
+@MainActor
+private enum RunLoopIdle {
+    static func wait() async {
+        await withCheckedContinuation { continuation in
+            let observer = CFRunLoopObserverCreateWithHandler(
+                nil, CFRunLoopActivity.beforeWaiting.rawValue, false, .max) { _, _ in continuation.resume() }
+            CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+        }
+    }
 }
 
 /// Waits for the screen's next frame.
