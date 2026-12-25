@@ -11,6 +11,9 @@ struct ChatThreadView: View {
     /// Changes when a backlog sync has ended, which can have added to this chat's history.
     let syncCount: Int
     @State private var draft = ""
+    /// The number of rows at the last scroll to the end.
+    @State private var scrolledRowCount = 0
+    @State private var isScrolling = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -53,11 +56,23 @@ struct ChatThreadView: View {
                 }
                 .padding()
             }
-            .onChange(of: items.count) {
-                if let last = items.last {
-                    withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
-                }
-            }
+            .modifier(AnimatedValue(value: Double(scrolledRowCount)))
+            .onChange(of: items.count) { scrollToEnd(of: items, with: proxy) }
+            .onChange(of: isScrolling) { scrollToEnd(of: items, with: proxy) }
+        }
+    }
+
+    /// SwiftUI drops a scroll that is asked for while an animated one is moving, so rows added meanwhile wait for its
+    /// end. `scrollTo` does not count as an animation, whose completion would come at once: the row count, animated
+    /// along with it, holds the completion back until the scroll has ended.
+    private func scrollToEnd(of items: [ChatTimelineItem], with proxy: ScrollViewProxy) {
+        guard !isScrolling, items.count != scrolledRowCount, let last = items.last else { return }
+        isScrolling = true
+        withAnimation {
+            proxy.scrollTo(last.id, anchor: .bottom)
+            scrolledRowCount = items.count
+        } completion: {
+            isScrolling = false
         }
     }
 
@@ -83,6 +98,20 @@ struct ChatThreadView: View {
         draft = ""
         Task { await model.send(text) }
     }
+}
+
+// MARK: - AnimatedValue
+
+/// Shows nothing: gives SwiftUI a value to animate, so that the animation has a duration.
+private struct AnimatedValue: ViewModifier, Animatable {
+    var value: Double
+
+    nonisolated var animatableData: Double {
+        get { value }
+        set { value = newValue }
+    }
+
+    func body(content: Content) -> some View { content }
 }
 
 // MARK: - DayHeaderView

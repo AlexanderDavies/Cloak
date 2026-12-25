@@ -107,6 +107,8 @@ conversation list:
    noticed. The change is stored with the new key (`KeyChangeLog`), and an open chat reads the changes again after it
    decrypts a message (or fails to: the new key can be stored by then), when sending replaces the key, and after a
    backlog sync.
+   The chat scrolls to its last row whenever rows are added. SwiftUI drops a scroll asked for during another, so rows
+   added meanwhile are scrolled to when that one has ended.
    Messages are grouped under centred day separators ("Today", "Yesterday", weekday, then date). Each
    bubble shows its time inside, on its own line beneath the text, right-aligned; the Sending/Sent mark + label joins it
    only on the latest outgoing message, and a Failed mark + label on every failed message.
