@@ -1,32 +1,24 @@
 package com.cloak.server.adapter.input.websocket;
 
-import java.io.IOException;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
-import org.springframework.web.socket.CloseStatus;
-import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.ConcurrentWebSocketSessionDecorator;
-import org.springframework.web.socket.handler.SessionLimitExceededException;
 
 /**
  * Tracks open WebSocket sessions keyed by the connected user's Keycloak {@code sub}. Each is
  * wrapped once, on {@link #add}: receipts are sent from the inbound thread and deliveries from the
  * Kafka consumer, and a raw session fails when two threads write at once. Every outbound frame must
- * go to the wrapped session, by way of {@link #send}.
+ * go to the wrapped session, by way of {@link SessionFrameSender}.
  */
 @Component
 public class WebSocketSessionRegistry {
 
   private static final int SEND_TIME_LIMIT_MILLIS = 10_000;
   private static final int BUFFER_SIZE_LIMIT_BYTES = 512 * 1024;
-
-  private static final Logger log = LoggerFactory.getLogger(WebSocketSessionRegistry.class);
 
   // sub -> session id -> wrapped session
   private final ConcurrentHashMap<String, Map<String, WebSocketSession>> bySub =
@@ -91,40 +83,5 @@ public class WebSocketSessionRegistry {
    */
   public Set<WebSocketSession> sessionsFor(String sub) {
     return Set.copyOf(bySub.getOrDefault(sub, Map.of()).values());
-  }
-
-  /**
-   * Sends one frame to a registered session. A failure is logged and never thrown, so it cannot
-   * stop the caller's other work. A session over its send limits is closed: it would ignore every
-   * later frame without an error, whereas a closed client reconnects and fetches its backlog.
-   *
-   * @param session a session this registry returned
-   * @param frame the frame to send
-   * @param kind what the frame is, for the log
-   * @param messageId the message the frame is about, for the log
-   */
-  public static void send(
-      WebSocketSession session, TextMessage frame, String kind, String messageId) {
-    try {
-      session.sendMessage(frame);
-    } catch (SessionLimitExceededException e) {
-      logNotSent(kind, messageId, e);
-      close(session, e.getStatus(), messageId);
-    } catch (IOException | RuntimeException e) {
-      logNotSent(kind, messageId, e);
-    }
-  }
-
-  private static void close(WebSocketSession session, CloseStatus status, String messageId) {
-    try {
-      session.close(status);
-    } catch (IOException | RuntimeException e) {
-      log.warn("Unreliable session not closed, message {}: {}", messageId, e.getClass().getName());
-    }
-  }
-
-  // The exception's class only: a send failure's message can name the session or its user.
-  private static void logNotSent(String kind, String messageId, Exception e) {
-    log.warn("{} not sent for {}: {}", kind, messageId, e.getClass().getName());
   }
 }

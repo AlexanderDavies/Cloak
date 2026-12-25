@@ -50,7 +50,15 @@ Flyway SQL lives in `migrations/`, named `V{n}__{description}.sql`. It is the si
 | `V9` | Validates V8's check against existing rows (reads and writes go on during the scan) |
 | `V10` | Partial index on `encrypted_message (recipient_sub, recipient_identity_key)` where a key is named, for the backlog's `hasMessagesForEarlierKeys`. Built `CONCURRENTLY`, so it runs outside a transaction and reads and writes go on |
 
-**A failed V10** (a transaction older than the build held it past the 5s `lock_timeout`) can leave an `INVALID` index, which a re-run's `IF NOT EXISTS` skips. `SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid;` should be empty; if it lists the index, drop it (`DROP INDEX CONCURRENTLY idx_message_recipient_key;`) and re-run.
+**A failed V10** (a transaction older than the build held it past the 5s `lock_timeout`) leaves a failed row in
+`flyway_schema_history`, on which the next `migrate` stops, and can leave an `INVALID` index, which `IF NOT EXISTS`
+would skip. End the long transaction (`pg_stat_activity`), then from `db/`:
+
+```bash
+docker compose exec postgres psql -U cloak_owner -d cloak -c 'DROP INDEX CONCURRENTLY IF EXISTS idx_message_recipient_key;'
+docker compose run --rm flyway repair   # removes the failed history row
+docker compose run --rm flyway          # builds the index again
+```
 
 **V6 fails on a developer database holding a row outside these bounds** (for example a `device` without a
 `registration_id`). No code path writes one, so it should not happen; if it does, remove the row and re-run.

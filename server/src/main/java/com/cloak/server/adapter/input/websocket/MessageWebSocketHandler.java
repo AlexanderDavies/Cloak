@@ -34,6 +34,7 @@ public class MessageWebSocketHandler extends TextWebSocketHandler {
 
   private final RouteMessageUseCase useCase;
   private final WebSocketSessionRegistry registry;
+  private final SessionFrameSender sender;
   private final JsonMapper jsonMapper;
   private final ObservationRegistry observationRegistry;
 
@@ -42,16 +43,19 @@ public class MessageWebSocketHandler extends TextWebSocketHandler {
    *
    * @param useCase the routing use case (persist-then-publish)
    * @param registry the session registry, populated on connect for outbound delivery
+   * @param sender sends the receipts
    * @param jsonMapper the shared Jackson 3 mapper for parsing inbound frames
    * @param observationRegistry registry for the WS-ingest span (start of the message trace)
    */
   public MessageWebSocketHandler(
       RouteMessageUseCase useCase,
       WebSocketSessionRegistry registry,
+      SessionFrameSender sender,
       JsonMapper jsonMapper,
       ObservationRegistry observationRegistry) {
     this.useCase = useCase;
     this.registry = registry;
+    this.sender = sender;
     this.jsonMapper = jsonMapper;
     this.observationRegistry = observationRegistry;
   }
@@ -95,12 +99,15 @@ public class MessageWebSocketHandler extends TextWebSocketHandler {
         .find(sub(session), session.getId())
         .ifPresentOrElse(
             registered ->
-                WebSocketSessionRegistry.send(
+                sender.send(
                     registered,
                     new TextMessage(jsonMapper.writeValueAsString(receipt)),
                     "Receipt",
                     receipt.messageId()),
-            () -> log.warn("Receipt not sent for {}: session gone", receipt.messageId()));
+            () ->
+                log.warn(
+                    "Receipt not sent for {}: session gone",
+                    SessionFrameSender.loggable(receipt.messageId())));
   }
 
   @Override
@@ -136,7 +143,10 @@ public class MessageWebSocketHandler extends TextWebSocketHandler {
                 // publisher fault after the row committed) propagates: it is an infrastructure
                 // failure, not a drop. Log routing context only, never the sub, ciphertext, or any
                 // message content (§0.6.4 privacy).
-                log.warn("Dropped inbound frame {}: {}", env.messageId(), e.getMessage());
+                log.warn(
+                    "Dropped inbound frame {}: {}",
+                    SessionFrameSender.loggable(env.messageId()),
+                    e.getMessage());
                 if (env.messageId() != null) { // without one there is nothing to answer
                   sendReceipt(session, ReceiptFrame.rejected(env.messageId()));
                 }

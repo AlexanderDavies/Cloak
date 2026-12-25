@@ -1,5 +1,6 @@
 package com.cloak.server.adapter.input.kafka;
 
+import com.cloak.server.adapter.input.websocket.SessionFrameSender;
 import com.cloak.server.adapter.input.websocket.WebSocketSessionRegistry;
 import com.cloak.server.adapter.output.kafka.message.OutboundEnvelope;
 import java.nio.ByteBuffer;
@@ -25,25 +26,29 @@ import tools.jackson.databind.json.JsonMapper;
 public class OutboundMessageConsumer {
 
   private final WebSocketSessionRegistry registry;
+  private final SessionFrameSender sender;
   private final JsonMapper jsonMapper;
 
   /**
    * Creates the consumer.
    *
    * @param registry the live WebSocket session registry used to address connected recipients
+   * @param sender sends the delivery frames
    * @param jsonMapper the shared Jackson 3 mapper for building the delivery frame
    */
-  public OutboundMessageConsumer(WebSocketSessionRegistry registry, JsonMapper jsonMapper) {
+  public OutboundMessageConsumer(
+      WebSocketSessionRegistry registry, SessionFrameSender sender, JsonMapper jsonMapper) {
     this.registry = registry;
+    this.sender = sender;
     this.jsonMapper = jsonMapper;
   }
 
   /**
    * Consumes one outbound envelope and forwards the cleartext delivery frame to every open session
    * of the recipient. The ciphertext is re-encoded as base64 and forwarded unchanged. Delivery is
-   * best-effort per session: a failing send is logged and skipped (see {@link
-   * WebSocketSessionRegistry#send}) so it neither aborts delivery to the recipient's other sessions
-   * nor fails the Kafka record (which would redeliver duplicates to sessions already served).
+   * best-effort per session: a failing send is logged and its session closed (see {@link
+   * SessionFrameSender}) so it neither aborts delivery to the recipient's other sessions nor fails
+   * the Kafka record (which would redeliver duplicates to sessions already served).
    *
    * @param env the Avro envelope published by the router, keyed by recipient {@code sub}
    */
@@ -71,7 +76,7 @@ public class OutboundMessageConsumer {
       if (!session.isOpen()) {
         continue;
       }
-      WebSocketSessionRegistry.send(session, frame, "Delivery", messageId);
+      sender.send(session, frame, "Delivery", messageId);
     }
   }
 }
