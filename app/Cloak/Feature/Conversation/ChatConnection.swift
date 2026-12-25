@@ -214,17 +214,18 @@ final class ChatConnection {
                 report(.sent, for: messageId)
             }
         case .rejected:
-            logRefusal(receipt)
+            logRefusal(receipt, as: .error)
             settle(messageId, as: .failed)
         case .recipientKeysChanged:
-            logRefusal(receipt)
+            logRefusal(receipt, as: .default)  // notice: expected, and recovered from
             receipts.stopWaiting(for: messageId)
             recovery.refused(messageId)
         }
     }
 
-    private func logRefusal(_ receipt: MessageReceipt) {
-        Self.log.error(
+    private func logRefusal(_ receipt: MessageReceipt, as level: OSLogType) {
+        Self.log.log(
+            level: level,
             """
             Message refused messageId=\(receipt.messageId, privacy: .public) \
             outcome=\(receipt.outcome.rawValue, privacy: .public)

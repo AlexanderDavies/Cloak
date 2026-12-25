@@ -6,7 +6,6 @@ import Testing
 /// them to catch up. The real screens doing so are in `SignedInAgainScreenTests.swift`.
 @Suite(.timeLimit(.minutes(1))) @MainActor struct SignedInAgainTests {
     private static let connectError = "Couldn't connect for new messages. Reopen the conversation to retry."
-    private static let sendError = "Your message couldn't be sent."
 
     // MARK: - Conversation list
 
@@ -75,7 +74,7 @@ import Testing
         await chat.start()
         #expect(chat.error == Self.connectError)
         await chat.send("before")
-        #expect(chat.error == Self.sendError)
+        #expect(chat.error == Self.connectError)
 
         chat.signedInAgain()
 

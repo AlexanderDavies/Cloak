@@ -25,7 +25,7 @@ extension ChatConnectionTests {
         #expect(opened.bubbles.map(\.status) == [.failed])
         #expect(try chat.storedStatuses() == [.failed])
         #expect(left.bubbles.map(\.status) == [.failed])
-        #expect(left.error == "Your message couldn't be sent.")
+        #expect(left.error == "Couldn't connect for new messages. Reopen the conversation to retry.")
 
         // What was held comes through after all: the user has seen the message fail, so it stays failed.
         chat.bundles.release()
@@ -35,6 +35,44 @@ extension ChatConnectionTests {
         #expect(opened.bubbles.map(\.status) == [.failed])
         nextVisit.cancel()
         await nextVisit.value
+    }
+
+    /// Whichever comes first, reopening the chat is what helps.
+    @Test(arguments: [true, false])
+    func messageFailsAndConnectionEnds_inEitherOrder_adviceToReopenStays(messageFailsFirst: Bool) async throws {
+        let transport = ScriptedTransport(failsSends: true)
+        let chat = try ConnectionScenario([transport])
+        let model = chat.makeModel()
+        let visit = await model.open(over: transport)
+
+        if messageFailsFirst {
+            await model.send("hi")
+            #expect(model.error == "Your message couldn't be sent.")
+        }
+        transport.drop()
+        await visit.value
+        if !messageFailsFirst { await model.send("hi") }
+
+        #expect(model.bubbles.map(\.status) == [.failed])
+        #expect(model.error == "Couldn't connect for new messages. Reopen the conversation to retry.")
+    }
+
+    /// It has no bubble to say so.
+    @Test func messageNotSavedAfterTheConnectionIsLost_showsTheSendError() async throws {
+        let transport = ScriptedTransport()
+        let model = ChatThreadViewModel(
+            recipient: ResolvedRecipient(sub: "bob", deviceId: 1), myDeviceId: 1,
+            repository: FlakySaveRepository(wrapping: try WatchedRepository(), failures: 1), mySub: "alice",
+            bundleClient: UnreachableBundleClient(), establisher: FixedSessions(exists: true),
+            crypto: ReadableCrypto(), transport: transport, tokens: FakeAccessTokens())
+        let visit = await model.open(over: transport)
+        transport.drop()
+        await visit.value
+
+        await model.send("hi")
+
+        #expect(model.bubbles.isEmpty)
+        #expect(model.error == "Your message couldn't be sent.")
     }
 
     /// It could replace a session that the chat's new connection has just set up.

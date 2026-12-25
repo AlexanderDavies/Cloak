@@ -7,7 +7,8 @@ enum SignalMessageType: Int, Codable, Sendable {
     case preKey = 3
 }
 
-/// Wire envelope (matches docs/contracts/fixtures/slice3-message-envelope.json).
+/// Wire envelope (docs/contracts/fixtures: slice3-message-envelope.json as sent, slice3-message-delivery.json as
+/// received).
 /// `ciphertext` is base64 of opaque bytes; the client base64-decodes for display.
 ///
 /// `conversationId` is the canonical hash of the two participant subs (see

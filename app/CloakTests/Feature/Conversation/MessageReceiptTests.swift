@@ -6,6 +6,7 @@ import Testing
 /// receipt that comes late is in `LateReceiptTests.swift`.
 @Suite(.timeLimit(.minutes(1))) @MainActor struct MessageReceiptTests {
     private static let sendError = "Your message couldn't be sent."
+    private static let connectError = "Couldn't connect for new messages. Reopen the conversation to retry."
 
     @Test("spec:message-history/accepted-message-is-marked-sent")
     func accepted_marksSent_onScreenAndInTheStore() async throws {
@@ -68,7 +69,7 @@ import Testing
 
         #expect(model.bubbles.map(\.status) == [.failed])
         #expect(try chat.storedStatuses() == [.failed])
-        #expect(model.error == Self.sendError)
+        #expect(model.error == (silence == .noReceipt ? Self.sendError : Self.connectError))
         #expect(chat.clock.sleeping < 1)
         visit.cancel()
     }
