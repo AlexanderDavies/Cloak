@@ -26,7 +26,7 @@ GRDB/SQLCipher, Swift Testing.
 | `docs/specs/changes/2026-12-24-contact-key-change/specs/message-history/spec.md` | — | `1972058e18d4` |
 | `docs/specs/capabilities/messaging/spec.md` | — | `4e109746a86e` |
 | `docs/specs/capabilities/message-history/spec.md` | — | `0362135c0a81` |
-| `docs/contracts/slice3-message-envelope.md` | 1.2 | `1972058e18d4` |
+| `docs/contracts/slice3-message-envelope.md` | 1.3 | `7bd9a65796dc` |
 | `docs/contracts/slice3-message-history.md` | 1.1 | `1972058e18d4` |
 
 ## Scenario coverage
@@ -225,6 +225,9 @@ GRDB/SQLCipher, Swift Testing.
 | 2026-12-25 | acceptance | Found: after a refusal, the chat did not scroll to the new notice in 2 of 6 tries (long chat, keyboard open). Fixed before the final review. |
 | 2026-12-25 | ruling | Ruling: 34 — the scroll fix (79ad138) is not tested on iOS 17: no iOS 17 simulator is installed, and a miss there only leaves a notice to be scrolled to — listed for a check before release. |
 | 2026-12-25 | deferred | minor (deferred): scroll fix: run `ChatScrollTests` on iOS 17 and with a 400 ms main-thread stall; the comment should say the completion comes after a parallel animation; no case guarantees a row added during a queued scroll. **Open.** |
+| 2026-12-25 | measurement | From the final Postgres review (300,000 messages, 50,000 devices, local): the earlier-keys query takes 0.09 ms through V10 for a user with 40 messages, and about 89 ms with a full scan for one with 100,000 messages and no key change. Retention (H3) bounds it. |
+| 2026-12-25 | review | Final review, round 1 at 23e4847: code, Spring Boot, Postgres, iOS, Kafka and OTel approve; spec asks for the user's answer on design 1.1. Fixed in round 1: the lost "Reopen the conversation" advice, the port's name, a log line and dashboard series for refusals, Kafka's block limit below the receipt wait, `TracingIntegrationTest` finding its own trace, contract wording, the split fixture. |
+| 2026-12-25 | deferred | minor (deferred): counters for rejected frames and closed sessions (R3); a repeated `messageId` overwrites a stored message (older; H1); a failed last message is not marked on the list, and a frame left for the next sync does not ask for one (Feature 4). **Open, on the roadmap or R3.** |
 | 2026-12-25 | acceptance | Seen and allowed by the design: a message sent while the server was frozen arrives although it shows as failed, and stays failed if the sender has left the chat. |
 | 2026-12-25 | acceptance | Not run: several messages refused together (the test types too slowly; covered by automated tests), VoiceOver, a real iPhone, messages stored before V8, iOS stopping the app while a message waits. |
 
