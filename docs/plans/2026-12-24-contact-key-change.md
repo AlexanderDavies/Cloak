@@ -223,6 +223,8 @@ GRDB/SQLCipher, Swift Testing.
 | 2026-12-25 | added work | A tidy-up round after Task 9, server and app, for the reviews' deferred points. |
 | 2026-12-25 | acceptance | On 7b2bf7d: real server, Keycloak, Kafka, throwaway database, two new simulators, two new users. Pass: chat both ways; send and leave; relaunch; reinstalls on each side with either writing first, chat open or app closed; the earlier-messages line once; server frozen (failed after 9.9 to 10.4 s) and stopped; no key, `sub`, ciphertext or text in either app log or the server log; both texts in light, dark and large type. No message lost, repeated or out of order. |
 | 2026-12-25 | acceptance | Found: after a refusal, the chat did not scroll to the new notice in 2 of 6 tries (long chat, keyboard open). Fixed before the final review. |
+| 2026-12-25 | ruling | Ruling: 34 — the scroll fix (79ad138) is not tested on iOS 17: no iOS 17 simulator is installed, and a miss there only leaves a notice to be scrolled to — listed for a check before release. |
+| 2026-12-25 | deferred | minor (deferred): scroll fix: run `ChatScrollTests` on iOS 17 and with a 400 ms main-thread stall; the comment should say the completion comes after a parallel animation; no case guarantees a row added during a queued scroll. **Open.** |
 | 2026-12-25 | acceptance | Seen and allowed by the design: a message sent while the server was frozen arrives although it shows as failed, and stays failed if the sender has left the chat. |
 | 2026-12-25 | acceptance | Not run: several messages refused together (the test types too slowly; covered by automated tests), VoiceOver, a real iPhone, messages stored before V8, iOS stopping the app while a message waits. |
 
