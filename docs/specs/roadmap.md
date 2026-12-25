@@ -13,11 +13,11 @@ fallback, push notifications and receipts.
 | 1 | Onboarding and device keys | A new user registers on the branded page and their device publishes its public bundle | `changes/archive/2026-06-20-slice-1-onboarding-keys` | ✅ |
 | 2 | First real encrypted message (PQXDH) | Two users exchange a genuinely end-to-end encrypted message; the server sees only ciphertext | `changes/archive/2026-06-27-slice-2-x3dh` | ✅ |
 | 3 | Double Ratchet conversation and history | Ratcheted back-and-forth; history restored offline on relaunch; missed messages caught up | `changes/archive/2026-07-29-slice-3-double-ratchet-history` | ✅ |
-| 4 | Offline delivery | Messages to an offline recipient are delivered in order on reconnect, effectively once. Includes, from the app lock: a dropped chat connection comes back by itself, a failed message can be sent again, quick first messages to a new contact leave in order, a failed connection's advice is not hidden by a failed send, and a live copy of a message a sync already stored is skipped without an error | | ⬜ |
+| 4 | Offline delivery | Messages to an offline recipient are delivered in order on reconnect, effectively once. Includes, from the app lock: a dropped chat connection comes back by itself, a failed message can be sent again, quick first messages to a new contact leave in order, a failed connection's advice is not hidden by a failed send, and a live copy of a message a sync already stored is skipped without an error. Builds on the server's receipts (H9) | | ⬜ |
 | 5 | Multi-device and self-sync | Sending fans out to every device of both users | | ⬜ |
 | 6 | Long-poll fallback | With WebSocket blocked, messaging still works without drops or duplicates | | ⬜ |
 | 7 | Push notifications (APNs) | A backgrounded device is woken, fetches and decrypts; no plaintext in the push | | ⬜ |
-| 8 | Delivery and read receipts | The sender sees delivered, then read | | ⬜ |
+| 8 | Delivery and read receipts | The sender sees delivered, then read. Builds on the server's receipts (H9), which say only that a message is stored | | ⬜ |
 | 9 | Prekey replenishment and key rotation | One-time prekeys (EC and Kyber) never run out; signed prekeys rotate; a revoked device receives nothing | | ⬜ |
 
 Status: ⬜ not started · 🟨 spec in progress · 🟦 building · ✅ archived
@@ -37,7 +37,7 @@ onto Keel's shape without changing behaviour; hardening (H) changes behaviour an
 | R6 | server: entry class `CloakApplication` | ⬜ |
 | H1 | server, queue: awaited send with an outbox, idempotent consumers, dead-lettering (with Feature 4) | ⬜ |
 | H2 | server: 503 (not 401) while Keycloak is unreachable; key cache with outage tolerance and a rate-limited `kid` refetch (starting without Keycloak, and the wrong-`iss` and wrong-`aud` tests, are done) | ⬜ |
-| H3 | db, server: uuidv7 device keys, optimistic locking on `device`, message retention (with Feature 4) | ⬜ |
+| H3 | db, server: uuidv7 device keys, optimistic locking on `device`, message retention (with Feature 4); it also bounds the query that says whether a user has messages for earlier keys, which reads more rows as messages build up | ⬜ |
 | H4 | iam, app: Keel's redirect URI scheme (contract change) | ⬜ |
 | H5 | app: sign-out button that ends this phone's sign-in (Keycloak's logout endpoint; its revocation endpoint signs the user out on every phone) and wipes the device's data; minimum app version (`X-App-Version`, 426) | ⬜ |
 | H6 | iam, app: password policy, email verification (with a local mail catcher), OTP / WebAuthn | ⬜ |
@@ -51,3 +51,4 @@ onto Keel's shape without changing behaviour; hardening (H) changes behaviour an
 - On-device AI assistance (Gemma 3N or equivalent)
 - Media attachments (encrypted images and files)
 - Android and web clients
+- Verifying a contact's keys, so a changed-keys notice can be checked in person (today the notice is the only warning)

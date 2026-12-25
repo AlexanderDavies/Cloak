@@ -1,7 +1,7 @@
 # Contact key changes — Design
 
 - **Status:** Approved 2026-12-25
-- **Version:** 1.1
+- **Version:** 1.2
 - **Date:** 2026-12-24
 - **Branch:** `feature/2026-12-24-contact-key-change`
 - **Roadmap feature:** H9, new; it comes before H5 (sign-out), which gives people new keys
@@ -117,6 +117,7 @@ Exact text:
 | New keys cannot be fetched (offline, server down, 404) | The message fails, with today's send error |
 | Refused again after new keys | The message fails |
 | The stored key and the session differ, after a tampered message or a stop between two writes | Handled like a refusal: one key fetch, one try, then the message fails |
+| A late message made with the contact's old keys is opened while a refused message is being sent again | The old session returns for a moment, the message is refused a second time and fails; the next message recovers |
 | The new bundle's signatures do not verify | The message fails; the stored key and session are kept |
 | The connection is lost, or iOS stops the app, before the receipt | The message fails (on the next launch if the app was stopped); the server may still deliver it |
 | The frame is invalid | Receipt "rejected"; the message fails |
@@ -161,3 +162,4 @@ It cannot read messages that way.
 | Date | Version | Change |
 |------|---------|--------|
 | 2026-12-25 | 1.1 | Found while building. When the stored key and the session differ on this phone, the app recovers as it does after the server's refusal, with the same limit of one key fetch and one try per message; otherwise sending would stay blocked until the contact writes again. It gives a dishonest server nothing new, because it can already refuse any message. The false-notice limit is added to the threat model. The user was told while the build ran and had not answered when this was written. |
+| 2026-12-25 | 1.2 | Error table: a late message made with old keys, opened during a resend, can fail the message being sent. Found in review and kept: using the same bundle twice to close the gap could reuse a one-time prekey and make an accepted message impossible to open. No scenario changes. |

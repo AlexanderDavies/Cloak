@@ -449,7 +449,7 @@ decryption path:
 | **2** | `SignalMessage` (normal "whisper") | Every subsequent message | Just the Double-Ratchet-encrypted payload + the current ratchet public key |
 
 Cloak carries this as an explicit `messageType` field in the message envelope (see
-`docs/contracts/slice2-message-envelope.md`). It is the one extra cleartext bit the server
+`docs/contracts/slice3-message-envelope.md`). It is the one extra cleartext bit the server
 sees per message; its principle-6 justification is that the recipient needs it to choose
 `signalDecryptPreKey` vs `signalDecrypt`. (It is revisited together with `fromSub` under
 future sealed-sender hardening.)
@@ -475,10 +475,11 @@ sequenceDiagram
     participant B as Bob's device
 
     Note over A: libsignal encrypt → ciphertext (opaque)
-    A->>WS1: envelope {messageId, toSub, toDeviceId, fromDeviceId, messageType, ciphertext}
+    A->>WS1: envelope {messageId, toSub, toDeviceId, fromDeviceId, messageType, conversationId, toIdentityKey, ciphertext}
     Note over WS1: sender identity (fromSub) taken from the JWT, not the frame
     WS1->>UC: route(command)
-    UC->>PG: persist ciphertext byte-for-byte (encrypted_message)
+    UC->>PG: compare toIdentityKey with Bob's current key; if it matches, persist ciphertext byte-for-byte (encrypted_message)
+    WS1-->>A: receipt {messageId, outcome}, before Kafka
     UC->>K: publish Avro OutboundEnvelope, keyed by recipient sub
     K->>WS2: consumer delivers to Bob's open session(s)
     WS2-->>B: delivery frame (adds server-stamped fromSub)
@@ -486,8 +487,15 @@ sequenceDiagram
 ```
 
 What the server **does** see (all justified as the minimum needed to route): `messageId`,
-sender & recipient `sub`, device numbers, `messageType`. What it **never** sees: the
-plaintext, the private keys, the session/ratchet state.
+sender & recipient `sub`, device numbers, `messageType`, `conversationId` and the recipient's public
+identity key the message was made for. What it **never** sees: the plaintext, the private keys, the
+session/ratchet state.
+
+**Receipts.** The server answers each envelope on the connection it came from: `accepted` (stored, though perhaps not
+delivered yet), `recipientKeysChanged` (not stored, because the contact has since replaced that identity key, so nobody
+could open the message; §6.5 says how the app recovers) or `rejected` (not stored, invalid). The app shows a message as
+sent only after `accepted`. A receipt is the server's word, not the contact's: it is not encrypted end to end, and a
+dishonest server can accept a message and never deliver it.
 
 ---
 
