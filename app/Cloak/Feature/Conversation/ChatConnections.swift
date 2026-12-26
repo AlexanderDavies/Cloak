@@ -25,4 +25,10 @@ final class ChatConnections {
         current[recipient] = connection
         return connection
     }
+
+    /// Closes every connection; see ``ChatConnection/close()``.
+    func endAll() {
+        // A copy, because each connection removes itself as it ends.
+        for connection in Array(current.values) { connection.close() }
+    }
 }
