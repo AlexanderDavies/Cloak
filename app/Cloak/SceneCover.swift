@@ -25,14 +25,30 @@ final class SceneCover {
     /// Takes over `scene`, covering it at once if needed. iOS can replace the app's scene while the app runs.
     func attach(_ scene: UIWindowScene, isActive: Bool) {
         guard scene !== self.scene else { return }
-        notifications.removeObserver(self)
-        cover?.hide()
+        detach()
         self.scene = scene
         cover = makeCover(scene)
         observe(UIScene.willDeactivateNotification, #selector(willDeactivate))
         observe(UIScene.didEnterBackgroundNotification, #selector(didEnterBackground))
         observe(UIScene.didActivateNotification, #selector(didActivate))
         if isActive { didActivate() } else { update() }
+    }
+
+    /// Uncovers the scene and hears nothing more from it.
+    func detach() {
+        notifications.removeObserver(self)
+        cover?.hide()
+        cover = nil
+        scene = nil
+    }
+
+    /// Gives the scene to the cover of the graph that replaces this one, before returning, so nothing is drawn in
+    /// between. This one goes first: a cover shown over another would take the windows for already hidden from
+    /// VoiceOver, and leave them so.
+    func handOver(to next: SceneCover) {
+        let scene = scene
+        detach()
+        if let scene { next.attach(scene, isActive: scene.activationState == .foregroundActive) }
     }
 
     private func observe(_ name: Notification.Name, _ action: Selector) {

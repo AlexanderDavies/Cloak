@@ -148,4 +148,67 @@ import UIKit
 
         #expect(!cover.isShown)
     }
+
+    // MARK: - Signing out
+
+    /// Real covers, because each remembers what VoiceOver could read before it. Nothing suspends once they are up, so
+    /// no other test sees them.
+    @Test func handOver_whileCovered_keepsTheSceneCovered_andRestoresVoiceOver() async {
+        let app = SessionScenario()
+        await app.model.launch()
+        let next = SessionScenario()
+        let window = UIWindow(windowScene: scene)
+        window.isHidden = false
+        defer { window.windowScene = nil }
+        var covers: [UIWindow] { scene.windows.filter { !$0.isHidden && $0.windowLevel == .alert + 1 } }
+        let old = SceneCover(model: app.model, lock: app.lock, notifications: notifications) {
+            CoverWindowPresenter(scene: $0)
+        }
+        let new = SceneCover(model: next.model, lock: next.lock, notifications: notifications) {
+            CoverWindowPresenter(scene: $0)
+        }
+        old.attach(scene, isActive: true)
+        post(UIScene.willDeactivateNotification)
+        let oldCovers = covers
+        #expect(oldCovers.count == 1)
+
+        old.handOver(to: new)
+
+        #expect(covers.count == 1)
+        #expect(covers != oldCovers)
+        #expect(window.accessibilityElementsHidden)
+        new.detach()
+        #expect(covers.isEmpty)
+        #expect(!window.accessibilityElementsHidden)
+    }
+
+    @Test func afterHandOver_theOldLockHearsNothing() async {
+        let app = SessionScenario()
+        await app.model.launch()
+        let next = SessionScenario()
+        await next.model.launch()
+        let nextCover = FakeContentCover()
+        let old = sceneCover(app)
+        let new = SceneCover(model: next.model, lock: next.lock, notifications: notifications) { _ in nextCover }
+        old.attach(scene, isActive: true)
+
+        old.handOver(to: new)
+        post(UIScene.didEnterBackgroundNotification)
+
+        #expect(!cover.isShown)
+        #expect(!app.lock.isCovered)
+        #expect(nextCover.isShown)
+    }
+
+    @Test func handOver_beforeAnyScene_leavesTheNextToAttachItself() async {
+        let app = SessionScenario()
+        let next = SessionScenario()
+        let new = sceneCover(next)
+
+        sceneCover(app).handOver(to: new)
+        #expect(!cover.isShown)
+        new.attach(scene, isActive: false)
+
+        #expect(cover.isShown)
+    }
 }

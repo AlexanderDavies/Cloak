@@ -96,7 +96,7 @@ final class SignalKeyStore: IdentityKeyStore, PreKeyStore, SignedPreKeyStore, Se
 
     /// Reloads the persisted local identity keypair + registration id, or `nil` if none was saved.
     static func loadLocalIdentity(_ database: DatabaseQueue) throws -> (IdentityKeyPair, UInt32)? {
-        let row = try database.read { connection in
+        let row = try database.readUnlessClosed { connection in
             try Row.fetchOne(
                 connection, sql: "SELECT keypair, registration_id FROM local_identity WHERE id = 0")
         }
@@ -147,7 +147,7 @@ final class SignalKeyStore: IdentityKeyStore, PreKeyStore, SignedPreKeyStore, Se
     }
 
     func identity(for address: ProtocolAddress, context: StoreContext) throws -> IdentityKey? {
-        let data = try database.read {
+        let data = try database.readUnlessClosed {
             try Data.fetchOne(
                 $0, sql: "SELECT key FROM peer_identity WHERE name = ?", arguments: [address.name])
         }
@@ -166,7 +166,7 @@ final class SignalKeyStore: IdentityKeyStore, PreKeyStore, SignedPreKeyStore, Se
 
     func loadPreKey(id: UInt32, context: StoreContext) throws -> PreKeyRecord {
         guard
-            let data = try database.read({
+            let data = try database.readUnlessClosed({
                 try Data.fetchOne(
                     $0, sql: "SELECT record FROM prekey WHERE id = ?", arguments: [Int(id)])
             })
@@ -197,7 +197,7 @@ final class SignalKeyStore: IdentityKeyStore, PreKeyStore, SignedPreKeyStore, Se
     func loadSignedPreKey(id: UInt32, context: StoreContext) throws
         -> LibSignalClient.SignedPreKeyRecord {
         guard
-            let data = try database.read({
+            let data = try database.readUnlessClosed({
                 try Data.fetchOne(
                     $0, sql: "SELECT record FROM signed_prekey WHERE id = ?", arguments: [Int(id)])
             })
@@ -227,7 +227,7 @@ final class SignalKeyStore: IdentityKeyStore, PreKeyStore, SignedPreKeyStore, Se
     }
 
     func loadSession(for address: ProtocolAddress, context: StoreContext) throws -> SessionRecord? {
-        let data = try database.read {
+        let data = try database.readUnlessClosed {
             try Data.fetchOne(
                 $0, sql: "SELECT record FROM session WHERE address = ?",
                 arguments: [sessionKey(address)])
@@ -257,7 +257,7 @@ final class SignalKeyStore: IdentityKeyStore, PreKeyStore, SignedPreKeyStore, Se
     }
 
     func loadKyberPreKey(id: UInt32, context: StoreContext) throws -> KyberPreKeyRecord {
-        guard let data = try database.read({
+        guard let data = try database.readUnlessClosed({
             try Data.fetchOne(
                 $0, sql: "SELECT record FROM kyber_prekey WHERE id = ?", arguments: [Int(id)])
         }) else { throw SignalError.invalidKeyIdentifier("no kyber prekey \(id)") }
@@ -274,7 +274,7 @@ final class SignalKeyStore: IdentityKeyStore, PreKeyStore, SignedPreKeyStore, Se
 
 extension SignalKeyStore: KeyChangeReading {
     func changes(peerSub: String) throws -> [KeyChange] {
-        try database.read { try keyChanges.changes(peerSub: peerSub, in: $0) }
+        try database.readUnlessClosed { try keyChanges.changes(peerSub: peerSub, in: $0) }
     }
 }
 

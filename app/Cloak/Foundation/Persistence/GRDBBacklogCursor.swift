@@ -49,7 +49,7 @@ struct GRDBBacklogCursor: BacklogCursorStore {
 
     func highWaterMark() -> String? {
         do {
-            return try database.read { conn in
+            return try database.readUnlessClosed { conn in
                 try String.fetchOne(conn, sql: "SELECT cursor FROM backlog_cursor WHERE id = 1")
             }
         } catch {
@@ -76,7 +76,7 @@ struct GRDBBacklogCursor: BacklogCursorStore {
     /// A failed read counts as told: saying nothing is better than saying it at every launch.
     func isToldAboutEarlierMessages() -> Bool {
         do {
-            return try database.read { conn in
+            return try database.readUnlessClosed { conn in
                 try Bool.fetchOne(conn, sql: "SELECT EXISTS(SELECT 1 FROM earlier_messages_told)") ?? false
             }
         } catch {

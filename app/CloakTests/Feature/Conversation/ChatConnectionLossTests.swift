@@ -279,6 +279,25 @@ extension ChatConnectionTests {
         await transport.disconnects.wait(for: 1)
     }
 
+    @Test func close_withAMessageWaitingForItsReceipt_storesItAsFailed_andReportsNoFailure() async throws {
+        let transport = ScriptedTransport(receipt: nil)
+        let chat = try ConnectionScenario([transport])
+        let connection = chat.connection()
+        var failures = 0
+        connection.onFailure = { failures += 1 }
+        let visit = Task { try await connection.run() }
+        await transport.opened.wait(for: 1)
+        let send = try chat.send("m1", over: connection)
+        await transport.writes.wait(for: 1)
+
+        connection.close()
+
+        #expect(try chat.storedStatuses() == [.failed])
+        #expect(failures == 0)
+        await #expect(throws: CancellationError.self) { try await visit.value }
+        await send.value
+    }
+
     @Test func messagesSentWhileConnecting_areWrittenOneAtATime() async throws {
         let transport = ScriptedTransport(holdsFirst: true, holdsFirstSend: true)
         let chat = try ConnectionScenario([transport])

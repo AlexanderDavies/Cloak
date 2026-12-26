@@ -29,7 +29,7 @@ struct GRDBDeviceOwnerStore: DeviceOwnerStore {
     }
 
     func owner() throws -> String? {
-        try database.read(Self.fetchOwner)
+        try database.readUnlessClosed(Self.fetchOwner)
     }
 
     func setOwner(_ sub: String) throws {

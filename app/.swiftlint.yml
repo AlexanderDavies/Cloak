@@ -11,3 +11,11 @@ opt_in_rules:
 line_length:
   warning: 120
   error: 160
+custom_rules:
+  database_read:
+    name: "Database read"
+    regex: '\.read\s*[({]'
+    included: '/app/Cloak/.*\.swift$'
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "GRDB's `read` crashes once a sign-out has closed the queue. Use `readUnlessClosed`."
+    severity: error

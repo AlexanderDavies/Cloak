@@ -29,7 +29,7 @@ struct GRDBRegistrationState: RegistrationState {
         // A read failure is rethrown, never read as "unregistered": that would generate and
         // publish a new identity for a device that may already have one.
         do {
-            return try database.read { conn in
+            return try database.readUnlessClosed { conn in
                 try Bool.fetchOne(conn, sql: "SELECT registered FROM device_registration WHERE id = 1") ?? false
             }
         } catch {
