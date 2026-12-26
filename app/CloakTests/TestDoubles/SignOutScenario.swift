@@ -11,8 +11,7 @@ final class SignOutScenario {
     let location: DatabaseLocation
     let service: FakeTokenService
     let signIns = FakeSignInStore()
-    let webCache = URLCache(memoryCapacity: 1_000_000, diskCapacity: 0)
-    let cookies: HTTPCookieStorage
+    let web: WebTraces
     private let refusesKeyDeletion = OSAllocatedUnfairLock(initialState: false)
     private let config: AppConfig
     private let websocketURL: URL
@@ -25,8 +24,7 @@ final class SignOutScenario {
             keyAccount: "cloak.test.\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: location.directory, withIntermediateDirectories: true)
         service = FakeTokenService(end: end)
-        // An ephemeral configuration has a storage of its own, in memory.
-        cookies = try #require(URLSessionConfiguration.ephemeral.httpCookieStorage)
+        web = try .separate()
         config = AppConfig(
             apiBaseURL: try #require(URL(string: "https://api.example.com")),
             oidcIssuer: try #require(URL(string: "https://id.example.com/realms/cloak")), oidcClientID: "cloak-ios")
@@ -47,9 +45,8 @@ final class SignOutScenario {
 
     private func build(onSignedOut: @escaping @MainActor () -> Void) -> AppStartup.Outcome {
         do {
-            let store = try LocalStore(database: EncryptedDatabase.open(in: location))
-            let eraser = LocalDataEraser(
-                database: store.database, location: location, webCache: webCache, cookies: cookies)
+            let store = try LocalStore.open(in: location, web: web)
+            let eraser = LocalDataEraser(database: store.database, location: location, web: web)
             return .success(AppGraph(
                 config: config, websocketURL: websocketURL, store: store,
                 edges: AppEdges(

@@ -17,8 +17,10 @@ enum EncryptedDatabase {
 
     /// Opens the database at `location` with its Keychain-held passphrase. Files whose key is gone can never be read
     /// again, so they are deleted before a new key is made; if that fails, no key is stored and the next call retries.
-    static func open(in location: DatabaseLocation) throws -> DatabaseQueue {
+    /// - Parameter whenKeyIsMissing: runs first when there is no key, so that a launch cut short here runs it again.
+    static func open(in location: DatabaseLocation, whenKeyIsMissing: () -> Void = {}) throws -> DatabaseQueue {
         if try KeychainSecret.load(account: location.keyAccount) == nil {
+            whenKeyIsMissing()
             try deleteFiles(in: location)
         }
         let passphrase = try KeychainSecret.loadOrCreate(account: location.keyAccount)

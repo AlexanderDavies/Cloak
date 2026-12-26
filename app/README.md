@@ -137,15 +137,15 @@ account can sign in afterwards. `SignOut` does it in this order:
 1. The database key is deleted from the Keychain, which makes the database unreadable. This is the only step that can
    fail the sign-out: the app then says "Couldn't sign out", and the user is still signed in with nothing deleted.
 2. The sign-in is deleted and the running session emptied. Keycloak's logout endpoint is told once, in background time,
-   with no retry.
+   with no retry, so after an offline sign-out Keycloak keeps the sign-in until it lapses (30 days).
 3. Every chat connection is closed.
 4. The database is closed and its files are deleted, then the web cache and cookies are emptied.
 
 A later failure is logged and does not stop the sign-out. `AppStartup` then replaces the whole `AppGraph`, so every
 app object and screen is new and nothing in memory carries over to the next account. If files are left without their
 key, because the app stopped part-way or they could not be deleted, the next database open deletes them (below); if
-that fails too, the app shows "Local storage unavailable" and the next launch tries again. A saved sign-in left behind
-matches no owner, so the next launch deletes it.
+that fails too, the app shows "Local storage unavailable" and the next launch tries again. A launch that finds no key
+also empties the web cache and cookies. A saved sign-in left behind matches no owner, so the next launch deletes it.
 
 Because a sign-out can close the database while other work still holds it, two rules apply:
 

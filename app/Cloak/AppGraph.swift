@@ -19,6 +19,12 @@ struct LocalStore {
         registration = try GRDBRegistrationState(database: database)
         owners = try GRDBDeviceOwnerStore(database: database)
     }
+
+    /// Opens what is stored at `location`. No key there means a sign-out that was cut short, or a new install, so `web`
+    /// is emptied before anything can use the network.
+    static func open(in location: DatabaseLocation, web: WebTraces) throws -> LocalStore {
+        try LocalStore(database: EncryptedDatabase.open(in: location, whenKeyIsMissing: web.empty))
+    }
 }
 
 /// What the conversation screens need for one signed-in user.
