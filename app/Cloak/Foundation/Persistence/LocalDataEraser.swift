@@ -12,15 +12,13 @@ protocol LocalDataErasing: Sendable {
 struct LocalDataEraser: LocalDataErasing {
     private let database: DatabaseQueue
     private let location: DatabaseLocation
-    private let webCache: URLCache
-    private let cookies: HTTPCookieStorage
+    private let web: WebTraces
 
     /// - Parameter database: the open database at `location`.
-    init(database: DatabaseQueue, location: DatabaseLocation, webCache: URLCache, cookies: HTTPCookieStorage) {
+    init(database: DatabaseQueue, location: DatabaseLocation, web: WebTraces) {
         self.database = database
         self.location = location
-        self.webCache = webCache
-        self.cookies = cookies
+        self.web = web
     }
 
     func deleteKey() throws {
@@ -31,8 +29,7 @@ struct LocalDataEraser: LocalDataErasing {
     func deleteData() throws {
         let closing = Result { try database.close() }
         let deleting = Result { try EncryptedDatabase.deleteFiles(in: location) }
-        webCache.removeAllCachedResponses()
-        cookies.cookies?.forEach(cookies.deleteCookie)
+        web.empty()
         try closing.get()
         try deleting.get()
     }

@@ -201,22 +201,11 @@ import Testing
         let app = try SignOutScenario()
         defer { app.cleanUp() }
         try await app.signIn("alice")
-        let url = try #require(URL(string: "https://id.example.com/realms/cloak"))
-        let request = URLRequest(url: url)
-        app.webCache.storeCachedResponse(
-            CachedURLResponse(
-                response: URLResponse(url: url, mimeType: nil, expectedContentLength: 1, textEncodingName: nil),
-                data: Data("x".utf8)),
-            for: request)
-        app.cookies.setCookie(try #require(HTTPCookie(properties: [
-            .name: "session", .value: "x", .domain: "id.example.com", .path: "/"])))
-        try #require(app.webCache.cachedResponse(for: request) != nil)
-        try #require(app.cookies.cookies?.count == 1)
+        try app.web.leaveSome()
 
         try await app.graph.signOut()
 
-        #expect(app.webCache.cachedResponse(for: request) == nil)
-        #expect(app.cookies.cookies?.isEmpty == true)
+        #expect(try app.web.left().isEmpty)
     }
 
     @Test func signOut_logsNothingPrivate() async throws {

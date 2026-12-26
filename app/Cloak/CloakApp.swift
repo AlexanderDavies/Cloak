@@ -33,6 +33,7 @@ private struct StartupView: View {
 // Composition root (keel-ios:architecture). Endpoints come from the build configuration (AppConfig).
 private extension AppStartup {
     private static let log = Log.logger(category: "app")
+    private static let web = WebTraces(cache: .shared, cookies: .shared)
 
     /// The encrypted store with the place it was opened in, where signing out deletes it.
     private struct OpenStore {
@@ -62,8 +63,7 @@ private extension AppStartup {
             authenticator: LocalDeviceAuthenticator(),
             publisher: HTTPDeviceKeyPublisher(baseURL: config.apiBaseURL, runner: URLSessionHTTPRunner()),
             data: LocalDataEraser(
-                database: opened.store.database, location: opened.location,
-                webCache: .shared, cookies: .shared))
+                database: opened.store.database, location: opened.location, web: web))
     }
 
     /// The build configuration, or `nil` (logged by key) when a value is missing or invalid.
@@ -85,7 +85,7 @@ private extension AppStartup {
     private static func openStore() -> OpenStore? {
         do {
             let location = try DatabaseLocation.standard()
-            let store = try LocalStore(database: EncryptedDatabase.open(in: location))
+            let store = try LocalStore.open(in: location, web: web)
             // Best-effort: if it fails, an interrupted send keeps showing "Sending…" until a later launch.
             do {
                 try store.messages.failInterruptedSends()
