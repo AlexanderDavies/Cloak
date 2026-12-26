@@ -11,7 +11,7 @@ struct CloakApp: App {
             case let .success(graph):
                 RootView(graph: graph)
             case let .failure(failure):
-                // `EncryptedDatabase.openDefault()` can throw (Keychain/SQLCipher) and the configuration can be
+                // `EncryptedDatabase.open(in:)` can throw (Keychain/SQLCipher) and the configuration can be
                 // missing or invalid; either way show a fixed error screen rather than crashing the app at launch.
                 ErrorStateView(title: failure.title, message: failure.message)
             }
@@ -60,7 +60,7 @@ private final class AppStartup {
     /// Opens the encrypted store, or returns `nil` if it cannot be opened.
     private static func openStore() -> LocalStore? {
         do {
-            let store = try LocalStore(database: EncryptedDatabase.openDefault())
+            let store = try LocalStore(database: EncryptedDatabase.open(in: .standard()))
             // Best-effort: if it fails, an interrupted send keeps showing "Sending…" until a later launch.
             do {
                 try store.messages.failInterruptedSends()

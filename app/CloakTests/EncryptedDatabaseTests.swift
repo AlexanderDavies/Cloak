@@ -1,6 +1,7 @@
 import Testing
 import Foundation
 import GRDB
+import Security
 @testable import Cloak
 
 @Suite struct EncryptedDatabaseTests {
@@ -36,13 +37,110 @@ import GRDB
         #expect(secretA != secretB)
     }
 
-    // MARK: - EncryptedDatabase.openDefault uses Keychain-held passphrase
+    // MARK: - EncryptedDatabase.open(in:), a database and its key
 
-    @Test func openDefault_createsAccessibleDatabase() throws {
-        // openDefault() uses the app support dir + Keychain. On the simulator the Keychain is
-        // accessible, so this exercises the full path including KeychainSecret.loadOrCreate.
-        let queue = try EncryptedDatabase.openDefault()
-        let result = try queue.read { try Int.fetchOne($0, sql: "SELECT 1") }
-        #expect(result == 1)
+    @Test func standardLocation_isApplicationSupportAndTheDatabaseKeyAccount() throws {
+        let location = try DatabaseLocation.standard()
+
+        #expect(location.directory.standardizedFileURL == URL.applicationSupportDirectory.standardizedFileURL)
+        #expect(location.keyAccount == "cloak.db.key")
+    }
+
+    @Test("spec:onboarding/database-without-its-key-is-replaced")
+    func fileWithoutKey_isReplacedByAnEmptyDatabase() throws {
+        try withTemporaryLocation { location in
+            let first = try EncryptedDatabase.open(in: location)
+            try first.write { try $0.execute(sql: "CREATE TABLE msg(val TEXT)") }
+            try first.close()
+            let firstKey = try #require(try KeychainSecret.load(account: location.keyAccount))
+            try EncryptedDatabase.deleteKey(in: location)
+
+            let second = try EncryptedDatabase.open(in: location)
+
+            #expect(try second.read { try $0.tableExists("msg") } == false)
+            let secondKey = try #require(try KeychainSecret.load(account: location.keyAccount))
+            #expect(secondKey != firstKey)
+        }
+    }
+
+    @Test("spec:sign-in-session/unreadable-database-key-deletes-nothing")
+    func unreadableKey_throws_andKeepsTheFile() throws {
+        try withTemporaryLocation { location in
+            let queue = try EncryptedDatabase.open(in: location)
+            try queue.write { try $0.execute(sql: "CREATE TABLE msg(val TEXT)") }
+            try queue.close()
+            let file = location.directory.appendingPathComponent("cloak.sqlite")
+            let bytes = try Data(contentsOf: file)
+            let unreadable = Data([0xFF, 0xFE])
+            let item: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrAccount as String: location.keyAccount]
+            try #require(SecItemUpdate(
+                item as CFDictionary, [kSecValueData as String: unreadable] as CFDictionary) == errSecSuccess)
+
+            let error = #expect(throws: KeychainSecret.KeychainError.self) {
+                try EncryptedDatabase.open(in: location)
+            }
+
+            guard case .undecodable = error else {
+                Issue.record("expected undecodable, got \(String(describing: error))")
+                return
+            }
+            #expect(Log.kind(of: try #require(error)) == "keychain case=undecodable")
+            #expect(try Data(contentsOf: file) == bytes)
+            var stored: CFTypeRef?
+            let query = item.merging([kSecReturnData as String: true]) { $1 }
+            try #require(SecItemCopyMatching(query as CFDictionary, &stored) == errSecSuccess)
+            #expect(stored as? Data == unreadable)
+        }
+    }
+
+    @Test func deleteFiles_removesTheDatabaseAndItsSideFiles() throws {
+        try withTemporaryLocation { location in
+            let names = ["cloak.sqlite", "cloak.sqlite-journal", "cloak.sqlite-wal", "cloak.sqlite-shm", "other"]
+            for name in names {
+                try Data("x".utf8).write(to: location.directory.appendingPathComponent(name))
+            }
+
+            try EncryptedDatabase.deleteFiles(in: location)
+
+            #expect(try FileManager.default.contentsOfDirectory(atPath: location.directory.path) == ["other"])
+            #expect(throws: Never.self) { try EncryptedDatabase.deleteFiles(in: location) }
+        }
+    }
+
+    @Test func deleteKey_withNoKey_succeeds() throws {
+        try withTemporaryLocation { location in
+            #expect(throws: Never.self) { try EncryptedDatabase.deleteKey(in: location) }
+        }
+    }
+
+    @Test func leftoverThatCannotBeDeleted_throws_andStoresNoKey() throws {
+        try withTemporaryLocation { location in
+            let file = location.directory.appendingPathComponent("cloak.sqlite")
+            try Data("leftover".utf8).write(to: file)
+            let path = location.directory.path
+            try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: path)
+            defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: path) }
+
+            #expect(throws: CocoaError.self) { try EncryptedDatabase.open(in: location) }
+
+            #expect(try KeychainSecret.load(account: location.keyAccount) == nil)
+            #expect(FileManager.default.fileExists(atPath: file.path))
+        }
+    }
+
+    /// Runs `body` with a folder and a Keychain account of its own, and removes both afterwards.
+    private func withTemporaryLocation(_ body: (DatabaseLocation) throws -> Void) throws {
+        let location = DatabaseLocation(
+            directory: FileManager.default.temporaryDirectory
+                .appendingPathComponent("cloak-db-\(UUID().uuidString)", isDirectory: true),
+            keyAccount: "cloak.test.\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: location.directory, withIntermediateDirectories: true)
+        defer {
+            try? KeychainSecret.delete(account: location.keyAccount)
+            try? FileManager.default.removeItem(at: location.directory)
+        }
+        try body(location)
     }
 }
