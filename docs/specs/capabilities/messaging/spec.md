@@ -1,6 +1,6 @@
 # messaging Specification
 
-- **Last changed by:** changes/archive/2026-12-24-contact-key-change
+- **Last changed by:** small-change/key-notice-names-sign-out
 
 ## Purpose
 Moving a message from one user's device to another's: the app's WebSocket frames, the server's authenticated ingest, persistence of opaque ciphertext, the Kafka hop keyed by recipient, and live delivery to the recipient's open sessions. The server never reads content.
@@ -231,7 +231,11 @@ The app SHALL open a message that starts a new session with a contact's new iden
 - **THEN** the contact can open the reply
 
 ### Requirement: Key change notice
-The chat SHALL show a notice, kept in local history, when the contact's identity key is replaced by one not seen before for that contact. It SHALL say that the contact's security keys changed and that messages they had not received will not arrive.
+The chat SHALL show a notice, kept in local history, when the contact's identity key is replaced by one not seen before for that contact. It SHALL say that the contact's security keys changed, what may have caused it, and that messages they had not received will not arrive.
+
+#### Scenario: Notice names the likely causes
+- **WHEN** the notice shows
+- **THEN** it says that the contact may have a new iPhone, have reinstalled Cloak or have signed out and back in
 
 #### Scenario: Change found when sending shows the notice
 - **WHEN** a refused message leads to a new identity key

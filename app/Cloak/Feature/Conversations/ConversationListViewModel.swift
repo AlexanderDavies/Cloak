@@ -25,7 +25,7 @@ struct ConversationSummary: Identifiable, Equatable, Sendable {
     /// Shown when local history cannot be read; the store error's own text (its SQL) never reaches the screen.
     static let readFailureMessage = "Couldn't load your conversations from this device. Reopen Cloak to retry."
 
-    /// Shown after a reinstall, when the server holds messages made for this person's earlier keys.
+    /// Shown after a reinstall or a sign-out, when the server holds messages made for this person's earlier keys.
     private static let earlierMessagesNotice =
         "Messages from before you signed in on this iPhone can't be shown here."
 

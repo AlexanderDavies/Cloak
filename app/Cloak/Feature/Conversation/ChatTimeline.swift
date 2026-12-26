@@ -20,7 +20,7 @@ enum ChatTimelineItem: Identifiable, Equatable {
 enum ChatTimeline {
     static let keyChangeNotice: LocalizedStringResource = """
         This person's security keys changed. \
-        They may have a new iPhone or have reinstalled Cloak. \
+        They may have a new iPhone, have reinstalled Cloak or have signed out and back in. \
         Messages they hadn't received won't arrive.
         """
 

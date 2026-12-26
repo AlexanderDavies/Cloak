@@ -24,8 +24,9 @@ enum BacklogSyncOutcome: Equatable, Sendable {
 
 struct BacklogSyncResult: Equatable, Sendable {
     let outcome: BacklogSyncOutcome
-    /// The server left out messages made for keys from before a reinstall, and the user is to be told now. True for one
-    /// sync at most, the first on this install to reach the end of the backlog, unless that cannot be stored.
+    /// The server left out messages made for keys from before a reinstall or a sign-out, and the user is to be told
+    /// now. True for one sync at most, the first on this install to reach the end of the backlog, unless that cannot be
+    /// stored.
     let explainsEarlierMessages: Bool
 }
 

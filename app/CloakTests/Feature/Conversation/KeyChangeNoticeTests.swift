@@ -9,10 +9,11 @@ import Testing
 @Suite(.timeLimit(.minutes(1))) @MainActor struct KeyChangeNoticeTests {
     private static let day: TimeInterval = 86_400
 
-    @Test func notice_saysWhatHappened() {
+    @Test("spec:messaging/notice-names-the-likely-causes")
+    func notice_saysWhatHappened() {
         #expect(String(localized: ChatTimeline.keyChangeNotice) == """
-            This person's security keys changed. They may have a new iPhone or have reinstalled Cloak. \
-            Messages they hadn't received won't arrive.
+            This person's security keys changed. They may have a new iPhone, have reinstalled Cloak or have signed out \
+            and back in. Messages they hadn't received won't arrive.
             """)
     }
 
