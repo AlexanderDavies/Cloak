@@ -138,7 +138,8 @@ final class SignalKeyStore: IdentityKeyStore, PreKeyStore, SignedPreKeyStore, Se
         _ identity: IdentityKey, for address: ProtocolAddress, direction: Direction,
         context: StoreContext
     ) throws -> Bool {
-        // A contact who reinstalls writes with a new key, and libsignal saves it only once the message has decrypted.
+        // A contact who reinstalls, or signs out and in again, writes with a new key, and libsignal saves it only once
+        // the message has decrypted.
         if direction == .receiving { return true }
         // Sending, which includes starting a session from a bundle, trusts a first key and then only the stored one.
         // A changed key is accepted for sending only through `replaceSession`.

@@ -111,3 +111,4 @@ pull-state.
 |---|---|
 | 1.0 | Slice 3. |
 | 1.1 | `hasMessagesForEarlierKeys` added; messages for replaced identity keys are left out. |
+| 1.2 | Wording only: a sign-out, like a reinstall, can leave messages for earlier keys. |
