@@ -7,10 +7,12 @@ import Testing
     let background = FakeBackgroundTime()
     let permission = FakeSavePermission()
 
-    func session(_ service: FakeTokenService, _ store: FakeSignInStore) -> SignInSession {
+    func session(
+        _ service: FakeTokenService, _ store: FakeSignInStore, background watched: (any BackgroundTime)? = nil
+    ) -> SignInSession {
         let clock = clock
         let permission = permission
-        return SignInSession(service: service, store: store, background: background,
+        return SignInSession(service: service, store: store, background: watched ?? background,
                              canSave: { await permission.answer() }, now: { clock.read() })
     }
 

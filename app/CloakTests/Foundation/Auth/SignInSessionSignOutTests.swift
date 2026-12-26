@@ -41,6 +41,40 @@ extension SignInSessionTests {
         #expect(store.saved == nil)
     }
 
+    @Test func failedDeleteOfTheSavedCopy_stillSignsOut() async {
+        let service = FakeTokenService(end: .success(()))
+        let store = FakeSignInStore(saved: tokens("old"))
+        store.failDeletes()
+        let session = session(service, store)
+        await session.restore(tokens("old"))
+
+        let ending = await session.signOut()
+
+        await #expect(throws: RenewalError.rejected) { try await session.token() }
+        await ending.value
+        #expect(await service.ended == [tokens("old")])
+    }
+
+    /// The app may be suspended before the renewal is over, so the wait for it needs the time too.
+    @Test func signOutDuringRenewal_asksForBackgroundTimeBeforeTheRenewalIsOver() async {
+        let old = tokens("old", expiresIn: 0)
+        let service = FakeTokenService(gated: true, end: .success(()))
+        let watched = await WatchedBackgroundTime()
+        let session = session(service, FakeSignInStore(saved: old), background: watched)
+        await session.restore(old)
+        let waiting = Task { try await session.token() }
+        await service.waitUntilHeld("refresh-old")
+
+        let ending = await session.signOut()
+        // One run is the renewal's, the other the sign-out's.
+        await watched.started.wait(for: 2)
+
+        #expect(await watched.started.count == 2)
+        await service.release("refresh-old", with: .success(tokens("new")))
+        await ending.value
+        _ = await waiting.result
+    }
+
     @Test("spec:sign-in-session/renewal-in-progress-is-not-saved")
     func signOutDuringRenewal_savesNothing_andEndsTheNewTokens() async {
         let service = FakeTokenService(gated: true, end: .success(()))
