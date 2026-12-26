@@ -66,16 +66,18 @@ conversation list:
    in. Try again."). The cause is logged by case name and code, never its description. Every sign-in uses a
    private browser session, so Keycloak always asks for credentials, and asks for a long-lived sign-in
    (`offline_access`), which is saved in the device-only Keychain and restored at the next launch, behind the
-   lock and without the network. The first account to sign in owns the device's data: any other account is
-   refused with an explanation and that one sign-in is ended in Keycloak, and a saved sign-in that does not match the owner (after a reinstall, say) is
-   deleted. While the app runs, every request and chat connection gets its access token from one `SignInSession`,
-   which renews it shortly before it expires; if the server still answers 401, the token is renewed and the request
-   or connection is tried once more. A message sent while the chat is still connecting waits for that attempt, then goes
-   out in order, or shows as Failed if the attempt fails or the chat is closed; a message already handed to an open
-   connection is sent again only when the contact's keys changed (see **Chat thread**). If Keycloak rejects a renewal,
-   the sign-in has ended: the saved copy is deleted and the sign-in screen covers the open screens and says so.
-   Messages, keys and an unsent draft are kept, and signing in with the same account returns to the same screen. It then
-   fetches missed messages and connects an open chat again.
+   lock and without the network. The first account to sign in owns the device's data until it signs out or the app is
+   deleted: any other account is refused and that one sign-in is ended in Keycloak. The refusal says "This iPhone has
+   another account's messages. Sign in with that account. To use a different one, sign out of that account first or
+   delete Cloak. Both remove the messages and keys on this iPhone." A saved sign-in that does not match the owner
+   (after a reinstall, say) is deleted. While the app runs, every request and chat connection gets its access token
+   from one `SignInSession`, which renews it shortly before it expires; if the server still answers 401, the token is
+   renewed and the request or connection is tried once more. A message sent while the chat is still connecting waits
+   for that attempt, then goes out in order, or shows as Failed if the attempt fails or the chat is closed; a message
+   already handed to an open connection is sent again only when the contact's keys changed (see **Chat thread**). If
+   Keycloak rejects a renewal, the sign-in has ended: the saved copy is deleted and the sign-in screen covers the open
+   screens and says so. Messages, keys and an unsent draft are kept, and signing in with the same account returns to
+   the same screen. It then fetches missed messages and connects an open chat again.
 2. **"Setting up secure keys…"** — the app generates a libsignal device-key bundle entirely on-device
    (identity key pair, signed prekey, 100 one-time prekeys). The public bundle is published to the server
    via `PUT /v1/keys`. **Private keys never leave the device**; they are stored in the
@@ -86,8 +88,9 @@ conversation list:
    conversation), so it appears **before any network call**, then triggers a backlog sync to catch up
    on anything missed while the app was closed. Tapping a row opens that thread. A first conversation
    is started by resolving a peer handle (email or username) to a `ResolvedRecipient` via
-   `GET /v1/users/lookup`. After a reinstall the list also says, once, that messages from before the sign-in on this
-   iPhone can't be shown (see the backlog sync below). The line is above the conversations, or above the empty state.
+   `GET /v1/users/lookup`. After a reinstall, or signing out and in again, the list also says, once, that messages
+   from before the sign-in on this iPhone can't be shown (see the backlog sync below). The line is above the
+   conversations, or above the empty state.
 4. **Chat thread** — restores its history from local storage on open, then sends/receives live.
    On the first send to a new peer, the app fetches their pre-key bundle (`GET /v1/keys/{sub}`) and
    runs PQXDH (X3DH + ML-KEM-1024) to establish a session. The first message is a
@@ -126,6 +129,31 @@ everything, sheets and keyboard included, while the app is locked or not active,
 logo. On an iPhone with no passcode the app does not lock and the sign-in is not saved. `SessionModel` decides which
 screen shows, and nothing shows until the saved sign-in has been read.
 
+**Sign out.** The gear at the top right of the conversation list opens a menu with **Sign Out**, which asks first. It
+deletes everything Cloak holds on this iPhone (messages, keys, the device's owner, the saved sign-in, the web cache and
+cookies) and ends this iPhone's sign-in only. It works offline, does not wait for messages still being sent, and any
+account can sign in afterwards. `SignOut` does it in this order:
+
+1. The database key is deleted from the Keychain, which makes the database unreadable. This is the only step that can
+   fail the sign-out: the app then says "Couldn't sign out", and the user is still signed in with nothing deleted.
+2. The sign-in is deleted and the running session emptied. Keycloak's logout endpoint is told once, in background time,
+   with no retry.
+3. Every chat connection is closed.
+4. The database is closed and its files are deleted, then the web cache and cookies are emptied.
+
+A later failure is logged and does not stop the sign-out. `AppStartup` then replaces the whole `AppGraph`, so every
+app object and screen is new and nothing in memory carries over to the next account. If files are left without their
+key, because the app stopped part-way or they could not be deleted, the next database open deletes them (below); if
+that fails too, the app shows "Local storage unavailable" and the next launch tries again. A saved sign-in left behind
+matches no owner, so the next launch deletes it.
+
+Because a sign-out can close the database while other work still holds it, two rules apply:
+
+- Read the database with `readUnlessClosed`, never `read` (SwiftLint's `database_read`), because GRDB's `read` crashes
+  on a closed queue.
+- Leave GRDB's `automaticMemoryManagement` off, because in GRDB 6.24.1 its clean-up on a memory warning or in the
+  background crashes on a closed queue.
+
 Local encrypted history (GRDB `message` table in the same SQLCipher database as the keys) is
 **authoritative** for what a device has seen: Double-Ratchet decryption is destructive, so a message
 can only ever be decrypted once and the server cannot re-serve it afterwards. When the conversation list
@@ -140,9 +168,10 @@ that can never be opened (invalid base64, a failed decrypt, or malformed plainte
 since-replaced identity) is skipped and counted, and the conversation list says how many, so it cannot
 wedge the messages behind it. A transient local failure (the dedupe check or the save) does **not**
 advance the mark: it is retried on every later sync and the list shows a banner until it succeeds.
-The first sync on a new install that reaches the end of the backlog settles whether the server left out messages made
-for keys from before a reinstall. If it did, the list says so until the app is closed, beside any error, and never
-again; that is stored next to the mark (`GRDBBacklogCursor`). An updated install that already has a mark is not told.
+The first sync of a new database (a new install, or after signing out) that reaches the end of the backlog settles
+whether the server left out messages made for this device's earlier keys. If it did, the list says so until the app is
+closed, beside any error, and never again for that database; that is stored next to the mark (`GRDBBacklogCursor`). An
+updated install that already has a mark is not told.
 
 Every client decodes the server's `{data, errors, traceId}` envelope through one type,
 `WrappedResponse` (`Foundation/Network`). A failed request throws `HTTPStatusError`, carrying the
@@ -169,14 +198,14 @@ secret stored in the iOS Keychain (`kSecAttrAccessibleAfterFirstUnlockThisDevice
 no longer in the Keychain can never be read again, so the next launch deletes it and starts an empty one; any other
 Keychain failure deletes nothing and shows the storage error screen.
 
-Registration runs until the device is marked registered, then never again. Its identity key, signed prekey and
-Kyber prekey are generated once: if setup fails or the app is force-quit before the device is marked registered,
-including when the publish succeeded but saving the flag failed, the next attempt publishes the same stored identity
-again rather than a new one. Each publish carries 100 newly generated one-time prekeys with ids never used before
-(a counter in the encrypted store), because the server may already have handed out the earlier ones; the device
-keeps the earlier private prekeys so a first message sent with one still decrypts. The server replaces the device's
-earlier bundle. If the registration flag or the stored keys cannot be read, setup stops with a retry and generates
-nothing.
+Registration runs until the device is marked registered, then not again until a sign-out deletes the database. Its
+identity key, signed prekey and Kyber prekey are generated once: if setup fails or the app is force-quit before the
+device is marked registered, including when the publish succeeded but saving the flag failed, the next attempt
+publishes the same stored identity again rather than a new one. Each publish carries 100 newly generated one-time
+prekeys with ids never used before (a counter in the encrypted store), because the server may already have handed out
+the earlier ones; the device keeps the earlier private prekeys so a first message sent with one still decrypts. The
+server replaces the device's earlier bundle. If the registration flag or the stored keys cannot be read, setup stops
+with a retry and generates nothing.
 
 **Sign in** with a seeded local user — `alice` or `bob`, password `dev-local-only` (see `../iam/README.md`) —
 or self-register a new account via the branded login page. Use the iOS **Simulator** so `localhost`

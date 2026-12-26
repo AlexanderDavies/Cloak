@@ -165,7 +165,7 @@ are published to the server (the "bundle"); the *private* halves never leave the
 
 | Key | Lifetime | Signed by | Single-use? | Public half published? | Purpose |
 |-----|----------|-----------|-------------|-------------------------|---------|
-| **Identity key (IK)** | Long-term (per device, forever) | — (it is the root of trust) | No | Yes | *Who you are.* Signs the other prekeys; binds the session to your identity. |
+| **Identity key (IK)** | Long-term (per device, until sign-out or uninstall) | — (it is the root of trust) | No | Yes | *Who you are.* Signs the other prekeys; binds the session to your identity. |
 | **Signed prekey (SPK)** | Medium-term (rotated periodically — Slice 9) | Identity key | No (reused until rotated) | Yes | A DH key the server can distribute but cannot forge. Gives medium-term forward secrecy. |
 | **One-time EC prekey (OPK)** | Single session | — (its presence is authenticated via the signed prekey + IK in the handshake) | **Yes** — consumed on use | Yes (a pool of ~100) | Per-session forward secrecy: a fresh DH key for each new conversation initiation. |
 | **Last-resort Kyber prekey (PQPK)** | Medium-term (rotated — Slice 9) | Identity key | No (reusable; Slice 9 adds a one-time pool) | Yes | Post-quantum protection of the handshake (the KEM target). |
@@ -240,9 +240,8 @@ prekey, **one** one-time prekey (consumed atomically — see §10), and the Kybe
 
 ## 5. Publishing keys (Slice 1)
 
-On first launch, after the user authenticates with Keycloak, the device generates all its
-keys, stores the **private** material locally (encrypted), and publishes the **public**
-bundle.
+At the first sign-in with Keycloak (and at the first one after a sign-out), the device generates all its keys, stores
+the **private** material locally (encrypted), and publishes the **public** bundle.
 
 ```mermaid
 sequenceDiagram
@@ -355,8 +354,8 @@ treats it as opaque bytes.
 
 ### 6.5 When a contact's identity key changes
 
-Someone who reinstalls Cloak, or moves to a new iPhone, has a new identity key. libsignal asks the
-app whether to trust a key, saying only whether it is *sending* or *receiving*:
+Someone who reinstalls Cloak, signs out and in again, or moves to a new iPhone, has a new identity key. libsignal asks
+the app whether to trust a key, saying only whether it is *sending* or *receiving*:
 
 | Direction | When libsignal asks | Trusted |
 |-----------|---------------------|---------|
@@ -509,9 +508,10 @@ than one blob.
 
 ### 10.1 Client (iOS) — the SQLCipher-encrypted vault
 
-The device opens a single GRDB database encrypted with **SQLCipher**; the passphrase is
-generated once and held in the **iOS Keychain** (`EncryptedDatabase` + `KeychainSecret`).
-Inside it, libsignal's store protocols are implemented over these tables (`SignalKeyStore`):
+The device opens a single GRDB database encrypted with **SQLCipher**; the passphrase is generated when the database is
+first made and held in the **iOS Keychain** (`EncryptedDatabase` + `KeychainSecret`). Signing out deletes the
+passphrase first, which leaves the database unreadable, and then its files. Inside it, libsignal's store protocols are
+implemented over these tables (`SignalKeyStore`):
 
 | Table | libsignal store | Holds | Lifecycle |
 |-------|-----------------|-------|-----------|
