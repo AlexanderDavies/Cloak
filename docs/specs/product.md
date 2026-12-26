@@ -32,7 +32,8 @@ The authoritative list is root `CLAUDE.md` §1.
   `sub`); a consumer delivers it to the recipient's open sessions. The app shows a message as sent only once the receipt
   says it was accepted.
 - **Changed keys:** the server refuses a message made for an identity key the recipient has replaced (a reinstall, a new
-  iPhone). The app fetches the new keys, sends the message again once, and shows a notice in the chat.
+  iPhone, or signing out and in again). The app fetches the new keys, sends the message again once, and shows a notice
+  in the chat.
 - **Backlog (catch-up):** a device fetches messages addressed to it that it missed with `GET /v1/messages`
   (keyset-paginated, rows withheld until they settle), decrypts each once, persists it locally and advances a cursor.
 - **Local history:** the app restores threads and the conversation list from SQLCipher without the network; order
