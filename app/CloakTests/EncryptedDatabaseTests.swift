@@ -23,6 +23,7 @@ import Security
 
     @Test func keychainSecret_loadOrCreate_isIdempotent() throws {
         let account = "cloak.test.\(UUID().uuidString)"
+        defer { try? KeychainSecret.delete(account: account) }
         let first = try KeychainSecret.loadOrCreate(account: account)
         let second = try KeychainSecret.loadOrCreate(account: account)
         #expect(first == second)
@@ -32,6 +33,10 @@ import Security
     @Test func keychainSecret_producesDistinctSecretsForDistinctAccounts() throws {
         let accountA = "cloak.test.a.\(UUID().uuidString)"
         let accountB = "cloak.test.b.\(UUID().uuidString)"
+        defer {
+            try? KeychainSecret.delete(account: accountA)
+            try? KeychainSecret.delete(account: accountB)
+        }
         let secretA = try KeychainSecret.loadOrCreate(account: accountA)
         let secretB = try KeychainSecret.loadOrCreate(account: accountB)
         #expect(secretA != secretB)

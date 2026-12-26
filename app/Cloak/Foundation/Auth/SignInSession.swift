@@ -77,8 +77,9 @@ actor SignInSession: AccessTokens {
         }
     }
 
-    /// Signs out for good: when this returns, the tokens and the saved copy are gone and the session is of no more use.
-    /// The returned task tells Keycloak, once and as best it can.
+    /// Signs out for good: when this returns, the tokens are gone and the session is of no more use. The saved copy is
+    /// deleted too; a delete that fails is logged and left for the next launch. The returned task tells Keycloak, once
+    /// and as best it can.
     @discardableResult
     func signOut() -> Task<Void, Never> {
         let ending = tokens
