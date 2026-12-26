@@ -50,7 +50,7 @@ Keep this table current as services, SLOs and dashboards are added.
 
 | Service | SLO | Dashboard | Alerts |
 |---------|-----|-----------|--------|
-| server | none set yet (roadmap: the first SLOs) | `dashboards/cloak-server-overview.json`: request rate, latency, errors, messages routed, Kafka lag, Hikari pool, JVM | none yet |
+| server | none set yet (roadmap: the first SLOs) | `dashboards/cloak-server-overview.json`: request rate, latency, errors, messages routed and refused, Kafka lag, Hikari pool, JVM | none yet |
 
 ## Project notes
 
