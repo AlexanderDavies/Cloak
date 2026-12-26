@@ -31,7 +31,7 @@ onto Keel's shape without changing behaviour; hardening (H) changes behaviour an
 |---|--------|--------|
 | R1 | app: layered SwiftPM packages with the layering check (ADR 0005), composition root, String Catalog and accessibility, UI tests, contract fixtures, test simulator, logging | ⬜ |
 | R2 | db: owner, app and monitor roles in `initdb/`, connection and migration timeouts; Postgres 18 (ADR 0006) | ✅ |
-| R3 | obs: Keel's Collector in front of otel-lgtm, receivers, SLOs, burn-rate alerts, runbooks; server resource attributes and semantic-convention metrics. Also, from H9's reviews: count rejected frames and closed chat connections, and give metric series an instance label (two servers would overwrite each other's) | ⬜ |
+| R3 | obs: Keel's Collector in front of otel-lgtm, receivers, SLOs, burn-rate alerts, runbooks; server resource attributes and semantic-convention metrics. Also, from H9's reviews: count rejected frames and closed chat connections, and give metric series an instance label (two servers would overwrite each other's), and say in `obs/CLAUDE.md` that a `sub` may not be in a message's trace or logs, as the privacy test now checks | ⬜ |
 | R4 | queue: topics as code and schemas in `queue/schemas/` with a `history-check` in CI; retention, per-topic DLQs, compatibility level; producers stop registering schemas and creating topics | ⬜ |
 | R5 | iam: runbooks, production settings, the `cloak-api` scope and roles | ⬜ |
 | R6 | server: entry class `CloakApplication` | ⬜ |
