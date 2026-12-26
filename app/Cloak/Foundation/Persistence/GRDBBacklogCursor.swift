@@ -5,13 +5,14 @@ import OSLog
 protocol BacklogCursorStore: Sendable {
     func highWaterMark() -> String?
     func advance(to cursor: String)
-    /// Whether it is settled that the user knows, or need not know, about messages from before a reinstall.
+    /// Whether it is settled that the user knows, or need not know, about messages from before a reinstall or a
+    /// sign-out.
     func isToldAboutEarlierMessages() -> Bool
     func markToldAboutEarlierMessages()
 }
 
 /// Single-row store of the last successfully-consumed backlog cursor, and of whether the user was told about messages
-/// from before a reinstall.
+/// from before a reinstall or a sign-out.
 ///
 /// `BacklogSync` advances the mark only past messages it has decrypted and persisted, never ahead of
 /// them: Double-Ratchet decryption is destructive, so skipping an unconsumed message loses it forever,

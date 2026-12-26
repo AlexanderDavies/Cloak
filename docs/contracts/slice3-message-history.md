@@ -1,6 +1,6 @@
 # Slice 3 — Message history backlog (REST)
 
-**Version:** 1.1
+**Version:** 1.2
 
 Stateless keyset-paginated pull of a caller's routed messages, used to backfill local
 (SQLCipher) history after install, relaunch, or a gap in WebSocket connectivity. The server
@@ -93,7 +93,7 @@ field missing reads it as `false`.
 | `ciphertext` | Opaque; the only content field; encrypted on-device. |
 | `cursor` | Opaque pagination token; required for the client to resume a keyset-paginated pull without exposing the underlying `(created_at, id)` as a raw, guessable primary key. |
 | `hasMore` | Lets the client know whether to keep pulling; carries no information about message content. |
-| `hasMessagesForEarlierKeys` | Lets the app explain missing history after a reinstall. Only the recipient sees it. |
+| `hasMessagesForEarlierKeys` | Lets the app explain missing history after a reinstall or a sign-out. Only the recipient sees it. |
 
 No plaintext, no delivery/read receipts (deferred to Slice 8), no per-client server-side
 pull-state.

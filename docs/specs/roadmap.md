@@ -45,7 +45,7 @@ onto Keel's shape without changing behaviour; hardening (H) changes behaviour an
 | H8 | app, iam: app lock and a saved, self-renewing sign-in (`changes/archive/2026-12-24-app-lock`) | ✅ |
 | H9 | server, db, app: chats carry on after a contact's keys change, with a notice; the server confirms each message (`changes/archive/2026-12-24-contact-key-change`). Comes before H5 | ✅ |
 | H10 | app, server: minimum app version (`X-App-Version`, 426); split from H5 | ⬜ |
-| H11 | app: sign-out follow-ups: name signing out in the contact's security-keys notice, and in the comments and `slice3-message-history.md` that name only a reinstall; a flow test from an unreadable database key to the storage error screen; delete the files off the main actor; VoiceOver by hand on the menu, the alert and the sign-in screen | ⬜ |
+| H11 | app: sign-out follow-ups (the wording of the contact's security-keys notice is done): a flow test from an unreadable database key to the storage error screen; delete the files off the main actor; VoiceOver by hand on the menu, the alert and the sign-in screen | ⬜ |
 
 ## Later / TBC
 
