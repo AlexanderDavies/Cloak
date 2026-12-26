@@ -12,6 +12,7 @@ actor FakeTokenService: TokenService {
     private var held: [String: CheckedContinuation<Reply, Never>] = [:]
     private var heldWaiters: [String: CheckedContinuation<Void, Never>] = [:]
     private let endAnswer: Result<Void, RenewalError>?
+    private var endFailure: (any Error)?
     /// The tokens each `end` was given, in order.
     private(set) var ended: [AuthTokens] = []
     /// The tokens each `renew` was given, in order.
@@ -39,12 +40,16 @@ actor FakeTokenService: TokenService {
 
     func end(_ tokens: AuthTokens) async throws {
         ended.append(tokens)
+        if let endFailure { throw endFailure }
         guard let endAnswer else {
             Issue.record("FakeTokenService: unexpected end")
             return
         }
         try endAnswer.get()
     }
+
+    /// Makes each `end` from now on fail with an error of the test's own, whatever it was set up to answer.
+    func failEnds(with error: any Error) { endFailure = error }
 
     /// Returns once a renewal of `refreshToken` is holding.
     func waitUntilHeld(_ refreshToken: String) async {

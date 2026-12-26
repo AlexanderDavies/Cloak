@@ -220,8 +220,11 @@ import Testing
     }
 
     @Test func signOut_logsNothingPrivate() async throws {
-        let app = try SignOutScenario(end: .failure(.offline))
+        /// No other test uses it, so its line in the log can only be this sign-out's.
+        struct OwnError: Error {}
+        let app = try SignOutScenario()
         defer { app.cleanUp() }
+        await app.service.failEnds(with: OwnError())
         let sub = "sub-\(UUID().uuidString)"
         let text = "text-\(UUID().uuidString)"
         try await app.signIn(sub)
@@ -232,7 +235,7 @@ import Testing
         try await app.graph.signOut()
         // Keycloak is told in a task of its own, whose failure is the last line.
         var messages: [String] = []
-        while !messages.contains("Signed-out sign-in not ended renewal case=offline") {
+        while !messages.contains("Signed-out sign-in not ended type=OwnError") {
             try Task.checkCancellation()
             await Task.yield()
             messages = try logged(since: start)

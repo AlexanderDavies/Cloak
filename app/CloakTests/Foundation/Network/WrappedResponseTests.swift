@@ -80,6 +80,19 @@ import GRDB
         #expect(Log.kind(of: try #require(corrupt)) == "decoding case=dataCorrupted")
     }
 
+    @Test func fileError_labelIsItsCode_notItsPath() throws {
+        let name = "user@example.com-\(UUID().uuidString)"
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+        let missing = #expect(throws: (any Error).self) { try FileManager.default.removeItem(at: file) }
+        let error = try #require(missing)
+        try #require(String(describing: error).contains(name))
+
+        let label = Log.kind(of: error)
+
+        #expect(label == "cocoa code=\(CocoaError.fileNoSuchFile.rawValue)")
+        #expect(!label.contains(name))
+    }
+
     @Test func otherError_labelIsItsTypeOnly() {
         struct SecretBearingError: Error, LocalizedError {
             var errorDescription: String? { "contains user@example.com" }
