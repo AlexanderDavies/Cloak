@@ -1,6 +1,6 @@
 # onboarding Specification
 
-- **Last changed by:** changes/archive/2026-12-24-app-lock
+- **Last changed by:** changes/archive/2026-12-26-sign-out
 
 ## Purpose
 A new user's first steps: the branded Keycloak sign-in and registration, the app's sign-in screen and its failure messages, the key setup screen that registers the device before the conversation list, and the error screens shown when the app cannot start or its keys cannot be loaded.
@@ -37,15 +37,19 @@ After sign-in the app SHALL show key setup until the device is registered, and S
 - **THEN** the app shows the key error screen, saying the encryption keys couldn't be loaded and to restart the app
 
 ### Requirement: Launch error screen
-When the app cannot start, because its build configuration is missing or invalid or its local encrypted database cannot be opened, it SHALL show a fixed error screen that names which of the two failed and what to do, and SHALL NOT show the underlying error.
+When the app cannot start, because its build configuration is missing or invalid or its local encrypted database cannot be opened, it SHALL show a fixed error screen that names which of the two failed and what to do, and SHALL NOT show the underlying error. A database whose key no longer exists can never be opened, so the app SHALL delete it and start with a new one instead.
 
 #### Scenario: Missing configuration shows the configuration error
 - **WHEN** a build configuration value is missing or invalid at launch
 - **THEN** the launch error screen says the build is not configured, without opening the local database
 
 #### Scenario: Unopenable database shows the storage error
-- **WHEN** the configuration is valid but the local encrypted database cannot be opened at launch
+- **WHEN** the configuration is valid but the local encrypted database cannot be opened at launch, or its key cannot be read
 - **THEN** the launch error screen says local storage is unavailable and to restart the app
+
+#### Scenario: Database without its key is replaced
+- **WHEN** the app launches with a database file but the Keychain has no key for it
+- **THEN** the file is deleted and the app starts with a new, empty database
 
 ### Requirement: Sign-in screen
 The app SHALL start one Keycloak sign-in at a time from its Sign in button, SHALL always have Keycloak ask for
