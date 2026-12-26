@@ -3,22 +3,37 @@ package com.cloak.server.observability;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import com.cloak.server.domain.device.DeviceKeyBundle;
+import com.cloak.server.domain.device.KyberPreKey;
+import com.cloak.server.domain.device.OneTimePreKey;
+import com.cloak.server.domain.device.SignedPreKey;
 import com.cloak.server.domain.message.ConversationId;
+import com.cloak.server.port.output.device.DeviceKeyRepositoryPort;
+import com.cloak.server.support.IngestTrace;
 import com.cloak.server.support.IntegrationTestBase;
 import com.cloak.server.support.Telemetry;
 import com.cloak.server.support.Tokens;
+import io.micrometer.observation.ObservationRegistry;
+import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketHttpHeaders;
 import org.springframework.web.socket.WebSocketSession;
@@ -27,83 +42,90 @@ import org.springframework.web.socket.handler.TextWebSocketHandler;
 
 /**
  * The privacy guard for telemetry (root CLAUDE.md §1/§2/§6, server/CLAUDE.md, Project notes): no
- * ciphertext, message body, or PII may appear in any exported signal, and the recipient {@code sub}
- * is never a metric label. Routes a message carrying a recognisable ciphertext sentinel, then
- * asserts the sentinel is absent from Loki logs and the trace's spans, and that no metric carries a
- * {@code sub} label. If this fails, an instrumentation point is leaking content — fix the leak,
- * never the test.
+ * ciphertext, message body, key or PII may appear in any exported signal, and no {@code sub} is in
+ * a message's trace or logs, or is a metric label. Routes a message carrying a recognisable
+ * ciphertext sentinel and the recipient's current identity key, between users made for this test,
+ * then looks at that message's own trace and at the logs. If this fails, an instrumentation point
+ * is leaking: fix the leak, never the test.
+ *
+ * <p>It starts its own context. Each context that starts resets Logback and attaches its own OTLP
+ * appender, so after another test's context only that one gets log lines: in the whole suite, the
+ * hung one of {@code TelemetryFailsOpenIntegrationTest}, and then nothing logged here reaches Loki.
  */
+@DirtiesContext(classMode = DirtiesContext.ClassMode.BEFORE_CLASS)
 class TelemetryPrivacyIntegrationTest extends IntegrationTestBase {
 
-  @LocalServerPort int port;
+  private static final String MARKED_TEXT = "CIPHERTEXT-SENTINEL-7Z9Q";
 
   // Base64 of a unique marker; this is exactly what travels in the WS frame as the "ciphertext".
   private static final String SENTINEL =
-      Base64.getEncoder()
-          .encodeToString("CIPHERTEXT-SENTINEL-7Z9Q".getBytes(StandardCharsets.UTF_8));
+      Base64.getEncoder().encodeToString(MARKED_TEXT.getBytes(StandardCharsets.UTF_8));
+
+  private static final String SERVER_LOGS = "{service_name=\"cloak-server\"}";
+
+  private static final Logger log = LoggerFactory.getLogger(TelemetryPrivacyIntegrationTest.class);
+
+  @LocalServerPort int port;
+  @Autowired ObservationRegistry observations;
+  @Autowired DeviceKeyRepositoryPort devices;
+
+  private final List<String> userIds = new ArrayList<>();
+  private final List<WebSocketSession> sockets = new ArrayList<>();
+
+  @AfterEach
+  void disconnectAndDeleteUsers() throws IOException {
+    for (WebSocketSession socket : sockets) {
+      socket.close();
+    }
+    userIds.forEach(IntegrationTestBase::deleteUser);
+  }
 
   @Test
   @Tag("spec:observability/no-ciphertext-or-subject-leaks")
   void noCiphertextOrSub_leaksIntoMetricsTracesOrLogs() throws Exception {
     CompletableFuture<String> received = new CompletableFuture<>();
-    String bobToken = Tokens.accessToken(issuerUri(), "bob");
-    WebSocketHttpHeaders bobHeaders = new WebSocketHttpHeaders();
-    bobHeaders.setBearerAuth(bobToken);
-    final WebSocketSession bob =
-        new StandardWebSocketClient()
-            .execute(
-                new TextWebSocketHandler() {
-                  @Override
-                  protected void handleTextMessage(WebSocketSession s, TextMessage m) {
-                    received.complete(m.getPayload());
-                  }
-                },
-                bobHeaders,
-                URI.create("ws://localhost:" + port + "/ws"))
-            .get();
+    String bobToken = newUserToken("bob");
+    String aliceToken = newUserToken("alice");
     String bobSub = Tokens.subject(bobToken);
+    String aliceSub = Tokens.subject(aliceToken);
+    // The recipient's real current key, so the message that names it is accepted.
+    String identityKey = register(bobSub);
+    connect(
+        bobToken,
+        new TextWebSocketHandler() {
+          @Override
+          protected void handleTextMessage(WebSocketSession s, TextMessage m) {
+            received.complete(m.getPayload());
+          }
+        });
+    WebSocketSession alice = connect(aliceToken, new TextWebSocketHandler() {});
 
-    String aliceToken = Tokens.accessToken(issuerUri(), "alice");
-    WebSocketHttpHeaders aliceHeaders = new WebSocketHttpHeaders();
-    aliceHeaders.setBearerAuth(aliceToken);
-    WebSocketSession alice =
-        new StandardWebSocketClient()
-            .execute(
-                new TextWebSocketHandler() {},
-                aliceHeaders,
-                URI.create("ws://localhost:" + port + "/ws"))
-            .get();
-
-    String conversationId = ConversationId.canonical(Tokens.subject(aliceToken), bobSub);
+    final IngestTrace ownTrace = IngestTrace.ofNextFrame(observations);
     String frame =
-        "{\"messageId\":\"55555555-5555-5555-5555-555555555555\","
-            + "\"toSub\":\"%s\",\"toDeviceId\":1,\"fromDeviceId\":1,"
-            + "\"messageType\":2,\"conversationId\":\"%s\",\"ciphertext\":\"%s\"}";
-    alice.sendMessage(new TextMessage(frame.formatted(bobSub, conversationId, SENTINEL)));
+        "{\"messageId\":\"%s\",\"toSub\":\"%s\",\"toDeviceId\":1,\"fromDeviceId\":1,"
+            + "\"messageType\":2,\"conversationId\":\"%s\",\"ciphertext\":\"%s\","
+            + "\"toIdentityKey\":\"%s\"}";
+    alice.sendMessage(
+        new TextMessage(
+            frame.formatted(
+                UUID.randomUUID(),
+                bobSub,
+                ConversationId.canonical(aliceSub, bobSub),
+                SENTINEL,
+                identityKey)));
     received.get(15, TimeUnit.SECONDS); // full path ran (persist → publish → consume → deliver)
-    alice.close();
-    bob.close();
+    String trace = ownTrace.awaitDelivered();
+    awaitLogsWrittenSoFar();
 
-    // Wait until the message's trace has been exported, so all signals for it have flushed.
-    await()
-        .atMost(Duration.ofSeconds(30))
-        .pollInterval(Duration.ofSeconds(1))
-        .until(() -> Telemetry.firstTraceId("{ name = \"cloak.ws.ingest\" }") != null);
-
-    // Prove the Loki pipeline is actually ingesting this service's logs first, so that an empty
-    // sentinel query means "the ciphertext is absent", not "Loki silently dropped everything".
-    await()
-        .atMost(Duration.ofSeconds(30))
-        .pollInterval(Duration.ofSeconds(1))
-        .until(() -> !Telemetry.logsContaining("{service_name=\"cloak-server\"}").isEmpty());
-    // No log line anywhere carries the ciphertext (server-side substring filter over all logs).
-    assertThat(Telemetry.logsContaining("{service_name=\"cloak-server\"} |= \"" + SENTINEL + "\""))
-        .isEmpty();
-
-    // No span in the message trace carries the ciphertext.
-    String traceJson =
-        Telemetry.getTraceById(Telemetry.firstTraceId("{ name = \"cloak.ws.ingest\" }")).toString();
-    assertThat(traceJson).doesNotContain(SENTINEL);
+    List<String> secrets = List.of(SENTINEL, MARKED_TEXT, identityKey, aliceSub, bobSub);
+    assertThat(trace).doesNotContain(secrets);
+    // This message's lines, with their attributes; then every line's text, since a line written
+    // outside the trace would not be among them, and these values are this test's own.
+    assertThat(Telemetry.logsContaining(SERVER_LOGS + " | trace_id=\"" + ownTrace.id() + "\""))
+        .doesNotContain(secrets);
+    for (String secret : secrets) {
+      assertThat(Telemetry.logsContaining(SERVER_LOGS + " |= \"" + secret + "\"")).isEmpty();
+    }
 
     // No app metric may carry a PII / high-cardinality identity label (e.g. a recipient sub).
     // Inspect the label names on the app's own cloak_* series and assert none look like PII.
@@ -118,5 +140,53 @@ class TelemetryPrivacyIntegrationTest extends IntegrationTestBase {
             name ->
                 name.toLowerCase(Locale.ROOT)
                     .matches(".*(sub|user|email|recipient|sender|ciphertext|device|phone).*"));
+  }
+
+  /**
+   * Waits until a line written now is in Loki. Log records are exported in the order written, so
+   * every line about a message already handled is then there too, and an absent value means "not
+   * logged" rather than "not exported yet".
+   */
+  private void awaitLogsWrittenSoFar() {
+    String marker = "privacy-marker-" + UUID.randomUUID();
+    log.info(marker);
+    await()
+        .atMost(Duration.ofSeconds(30))
+        .pollInterval(Duration.ofSeconds(1))
+        .until(() -> !Telemetry.logsContaining(SERVER_LOGS + " |= \"" + marker + "\"").isEmpty());
+  }
+
+  private String newUserToken(String name) {
+    String username = "privacy-" + name + "-" + UUID.randomUUID();
+    userIds.add(createUser(username, Tokens.PASSWORD));
+    return Tokens.accessToken(issuerUri(), username);
+  }
+
+  /** Registers device 1 of {@code sub} and returns its identity key in base64. */
+  private String register(String sub) {
+    byte[] identityKey = new byte[33];
+    new SecureRandom().nextBytes(identityKey);
+    identityKey[0] = 0x05;
+    devices.upsert(
+        sub,
+        DeviceKeyBundle.of(
+            1,
+            1,
+            identityKey,
+            new SignedPreKey(1, identityKey, new byte[64]),
+            new KyberPreKey(1, new byte[1569], new byte[64]),
+            List.of(new OneTimePreKey(1, identityKey))));
+    return Base64.getEncoder().encodeToString(identityKey);
+  }
+
+  private WebSocketSession connect(String token, TextWebSocketHandler handler) throws Exception {
+    var headers = new WebSocketHttpHeaders();
+    headers.setBearerAuth(token);
+    WebSocketSession socket =
+        new StandardWebSocketClient()
+            .execute(handler, headers, URI.create("ws://localhost:" + port + "/ws"))
+            .get();
+    sockets.add(socket);
+    return socket;
   }
 }
