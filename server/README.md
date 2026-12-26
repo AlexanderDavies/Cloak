@@ -68,8 +68,8 @@ The server exports **metrics, traces, and logs over OTLP** to a local `grafana/o
 - **Follow one request:** every response carries an `X-Trace-Id` header (and `traceId` in the body)
   that **is the OTel trace id** — paste it into Grafana → Explore → Tempo to see the full
   WS/HTTP → JDBC → Kafka trace, and the correlated Loki logs (filter `| trace_id="<id>"`).
-- **Privacy:** no ciphertext, message body, or PII is ever exported; `sub` is never a metric label
-  (asserted by `TelemetryPrivacyIntegrationTest`).
+- **Privacy:** no ciphertext, message body, key or PII is ever exported; `sub` is never a metric label, nor in a
+  message's trace or logs (asserted by `TelemetryPrivacyIntegrationTest`, on that message's own trace).
 - **Fail-open:** the OTLP exporters are non-blocking — if the stack is down the server keeps serving.
   Spans and logs are batched off the request path (span queue 2048, dropped when full); every span
   and log export gives up after 10 s (2 s to connect) and the span processor waits 10 s at most, set

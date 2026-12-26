@@ -13,6 +13,8 @@ import com.cloak.server.adapter.input.websocket.WebSocketSessionRegistry;
 import com.cloak.server.adapter.output.kafka.message.OutboundEnvelope;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -30,6 +32,9 @@ import tools.jackson.databind.json.JsonMapper;
 
 @ExtendWith(OutputCaptureExtension.class)
 class OutboundMessageConsumerTest {
+
+  private static final Path DELIVERY_FIXTURE =
+      Path.of("../docs/contracts/fixtures/slice3-message-delivery.json");
 
   private final WebSocketSessionRegistry registry = mock(WebSocketSessionRegistry.class);
   private final OutboundMessageConsumer consumer =
@@ -66,6 +71,9 @@ class OutboundMessageConsumerTest {
     assertThat(frame.get("fromDeviceId").asInt()).isEqualTo(1);
     assertThat(frame.get("messageType").asInt()).isEqualTo(3);
     assertThat(frame.get("conversationId").asString()).isEqualTo("a".repeat(64));
+    // These fields and no others: the recipient's key, for one, is not the recipient's to receive.
+    var contract = JsonMapper.builder().build().readTree(Files.readString(DELIVERY_FIXTURE));
+    assertThat(frame.propertyNames()).containsExactlyInAnyOrderElementsOf(contract.propertyNames());
   }
 
   @Test

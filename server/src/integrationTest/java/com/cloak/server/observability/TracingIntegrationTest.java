@@ -1,23 +1,15 @@
 package com.cloak.server.observability;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
-
 import com.cloak.server.domain.message.ConversationId;
+import com.cloak.server.support.IngestTrace;
 import com.cloak.server.support.IntegrationTestBase;
-import com.cloak.server.support.Telemetry;
 import com.cloak.server.support.Tokens;
-import io.micrometer.observation.Observation;
-import io.micrometer.observation.ObservationHandler;
 import io.micrometer.observation.ObservationRegistry;
-import io.micrometer.tracing.handler.TracingObservationHandler;
 import java.net.URI;
-import java.time.Duration;
 import java.util.Base64;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -73,7 +65,7 @@ class TracingIntegrationTest extends IntegrationTestBase {
 
     String b64 = Base64.getEncoder().encodeToString(new byte[] {4, 2, 4, 2});
     String conversationId = ConversationId.canonical(Tokens.subject(aliceToken), bobSub);
-    final AtomicReference<String> ownTraceId = captureIngestTraceId();
+    final IngestTrace ownTrace = IngestTrace.ofNextFrame(observations);
     String frame =
         "{\"messageId\":\"%s\","
             + "\"toSub\":\"%s\",\"toDeviceId\":1,\"fromDeviceId\":1,"
@@ -82,44 +74,11 @@ class TracingIntegrationTest extends IntegrationTestBase {
         new TextMessage(frame.formatted(UUID.randomUUID(), bobSub, conversationId, b64)));
     received.get(15, TimeUnit.SECONDS); // ensure the full path ran before asserting on the trace
 
-    // This message's trace, not whichever ingest trace Tempo lists first: other tests' rejected
-    // frames make traces with no Kafka hop. It must carry both the WS-ingest span and, over the
-    // outbound topic, the producer/consumer span. Spans arrive in batches, so wait for both.
-    await()
-        .atMost(Duration.ofSeconds(30))
-        .pollInterval(Duration.ofSeconds(1))
-        .untilAsserted(
-            () ->
-                assertThat(String.valueOf(Telemetry.getTraceById(ownTraceId.get())))
-                    .contains("cloak.ws.ingest", "cloak.messages.outbound"));
+    // One trace must carry the WS-ingest span and, over the outbound topic, the producer and
+    // consumer spans.
+    ownTrace.awaitDelivered();
 
     alice.close();
     bob.close();
-  }
-
-  /**
-   * The trace id of the next frame this server ingests: the one this test sends, as tests run one
-   * at a time. The handler stays registered with the shared context, and does nothing once it has
-   * one.
-   */
-  private AtomicReference<String> captureIngestTraceId() {
-    var traceId = new AtomicReference<String>();
-    observations
-        .observationConfig()
-        .observationHandler(
-            new ObservationHandler<Observation.Context>() {
-              @Override
-              public void onStop(Observation.Context context) {
-                TracingObservationHandler.TracingContext tracing =
-                    context.getRequired(TracingObservationHandler.TracingContext.class);
-                traceId.compareAndSet(null, tracing.getSpan().context().traceId());
-              }
-
-              @Override
-              public boolean supportsContext(Observation.Context context) {
-                return "cloak.ws.ingest".equals(context.getName());
-              }
-            });
-    return traceId;
   }
 }
