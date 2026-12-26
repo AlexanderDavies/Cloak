@@ -13,7 +13,7 @@ fallback, push notifications and receipts.
 | 1 | Onboarding and device keys | A new user registers on the branded page and their device publishes its public bundle | `changes/archive/2026-06-20-slice-1-onboarding-keys` | ✅ |
 | 2 | First real encrypted message (PQXDH) | Two users exchange a genuinely end-to-end encrypted message; the server sees only ciphertext | `changes/archive/2026-06-27-slice-2-x3dh` | ✅ |
 | 3 | Double Ratchet conversation and history | Ratcheted back-and-forth; history restored offline on relaunch; missed messages caught up | `changes/archive/2026-07-29-slice-3-double-ratchet-history` | ✅ |
-| 4 | Offline delivery | Messages to an offline recipient are delivered in order on reconnect, effectively once. Includes, from the app lock: a dropped chat connection comes back by itself, a failed message can be sent again, quick first messages to a new contact leave in order, a failed connection's advice is not hidden by a failed send, and a live copy of a message a sync already stored is skipped without an error. Builds on the server's receipts (H9). Also, from H9's reviews: the conversation list marks a chat whose last message failed, and a message that arrived for a chat just left is fetched when the chat is opened again | | ⬜ |
+| 4 | Offline delivery | Messages to an offline recipient are delivered in order on reconnect, effectively once. Includes, from the app lock: a dropped chat connection comes back by itself, a failed message can be sent again, quick first messages to a new contact leave in order, and a live copy of a message a sync already stored is skipped without an error. Builds on the server's receipts (H9). Also, from H9's reviews: the conversation list marks a chat whose last message failed, and a message that arrived for a chat just left is fetched when the chat is opened again | | ⬜ |
 | 5 | Multi-device and self-sync | Sending fans out to every device of both users | | ⬜ |
 | 6 | Long-poll fallback | With WebSocket blocked, messaging still works without drops or duplicates | | ⬜ |
 | 7 | Push notifications (APNs) | A backgrounded device is woken, fetches and decrypts; no plaintext in the push | | ⬜ |
@@ -31,7 +31,7 @@ onto Keel's shape without changing behaviour; hardening (H) changes behaviour an
 |---|--------|--------|
 | R1 | app: layered SwiftPM packages with the layering check (ADR 0005), composition root, String Catalog and accessibility, UI tests, contract fixtures, test simulator, logging | ⬜ |
 | R2 | db: owner, app and monitor roles in `initdb/`, connection and migration timeouts; Postgres 18 (ADR 0006) | ✅ |
-| R3 | obs: Keel's Collector in front of otel-lgtm, receivers, SLOs, burn-rate alerts, runbooks; server resource attributes and semantic-convention metrics | ⬜ |
+| R3 | obs: Keel's Collector in front of otel-lgtm, receivers, SLOs, burn-rate alerts, runbooks; server resource attributes and semantic-convention metrics. Also, from H9's reviews: count rejected frames and closed chat connections, and give metric series an instance label (two servers would overwrite each other's) | ⬜ |
 | R4 | queue: topics as code and schemas in `queue/schemas/` with a `history-check` in CI; retention, per-topic DLQs, compatibility level; producers stop registering schemas and creating topics | ⬜ |
 | R5 | iam: runbooks, production settings, the `cloak-api` scope and roles | ⬜ |
 | R6 | server: entry class `CloakApplication` | ⬜ |
@@ -47,6 +47,7 @@ onto Keel's shape without changing behaviour; hardening (H) changes behaviour an
 
 ## Later / TBC
 
+- Before the first release: check on iOS 17 that a chat scrolls to a new changed-keys notice (`ChatScrollTests`; only newer iOS versions were tested), and try the app with VoiceOver and on a real iPhone
 - Group chat
 - On-device AI assistance (Gemma 3N or equivalent)
 - Media attachments (encrypted images and files)

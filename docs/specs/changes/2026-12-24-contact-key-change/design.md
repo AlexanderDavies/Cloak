@@ -1,7 +1,7 @@
 # Contact key changes — Design
 
 - **Status:** Approved 2026-12-25
-- **Version:** 1.3
+- **Version:** 1.4
 - **Date:** 2026-12-24
 - **Branch:** `feature/2026-12-24-contact-key-change`
 - **Roadmap feature:** H9, new; it comes before H5 (sign-out), which gives people new keys
@@ -84,7 +84,7 @@ Exact text:
 5. Bob's first sync skips messages for his old key and shows the one line about them.
 
 ## Contracts
-- `docs/contracts/slice3-message-envelope.md` — updated (1.2), compatible: yes
+- `docs/contracts/slice3-message-envelope.md` — updated (1.3), compatible: yes
 - `docs/contracts/slice3-message-history.md` — updated (1.1), compatible: yes
 
 ## Component detail
@@ -92,7 +92,7 @@ Exact text:
   while a message is still waiting shows its result when it comes; today `loadHistory` never refreshes a shown status.
   The 10 s run from the moment the frame is written; a message sent again gets a new 10 s.
 - **Receipt before publishing:** the server answers "accepted" after the message is stored and before Kafka, which can
-  block for 10 s.
+  block for 5 s (half the app's 10 s wait, because it blocks the thread that reads the connection's frames).
 - **Two writers:** receipts come from the inbound thread and deliveries from the Kafka thread, and a Spring session does
   not allow both at once. Sessions are wrapped for concurrent sending where they are registered, and both writers use
   the wrapped one.
@@ -164,3 +164,4 @@ It cannot read messages that way.
 | 2026-12-25 | 1.1 | Found while building. When the stored key and the session differ on this phone, the app recovers as it does after the server's refusal, with the same limit of one key fetch and one try per message; otherwise sending would stay blocked until the contact writes again. It gives a dishonest server nothing new, because it can already refuse any message. The false-notice limit is added to the threat model. The user was told while the build ran and had not answered when this was written; approved on 2026-12-26 (1.3). |
 | 2026-12-25 | 1.2 | Error table: a late message made with old keys, opened during a resend, can fail the message being sent. Found in review and kept: using the same bundle twice to close the gap could reuse a one-time prekey and make an accepted message impossible to open. No scenario changes. |
 | 2026-12-26 | 1.3 | The user approved amendment 1.1: the app also accepts a contact's new keys when it finds the mismatch itself. The envelope contract is 1.3, wording only. No behaviour or scenario changes. |
+| 2026-12-26 | 1.4 | From the final review: Kafka can block for 5 s, not 10. Known limit, kept: the key is checked when a message is stored, so one still in Kafka when the recipient reinstalls reaches the new install; with that chat open, it shows that a message couldn't be opened. It could not have been read either way. No scenario changes. |
