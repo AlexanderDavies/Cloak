@@ -72,12 +72,12 @@ struct GRDBDeviceKeyVault: DeviceKeyVault {
 
     func storedKeys() throws -> GeneratedDeviceKeys? {
         // A device that never stored keys has no key tables yet; any other read failure throws.
-        guard try database.read({ try $0.tableExists("local_identity") }),
+        guard try database.readUnlessClosed({ try $0.tableExists("local_identity") }),
               let (identity, registrationId) = try SignalKeyStore.loadLocalIdentity(database) else {
             return nil
         }
         // Signed and Kyber prekey ids are fixed at 1 today; the latest row is the current one.
-        let rows = try database.read { conn in
+        let rows = try database.readUnlessClosed { conn in
             (
                 try Data.fetchOne(conn, sql: "SELECT record FROM signed_prekey ORDER BY id DESC LIMIT 1"),
                 try Data.fetchOne(conn, sql: "SELECT record FROM kyber_prekey ORDER BY id DESC LIMIT 1")

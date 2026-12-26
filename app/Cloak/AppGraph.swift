@@ -32,8 +32,18 @@ struct MessagingGraph {
     let mySub: String
 }
 
-/// The running app's objects, built once (keel-ios:architecture). It outlives the scene and its views, because two
-/// sessions, or a second restore, would use a single-use renewal token twice.
+/// What a graph takes from outside the app: Keycloak, the Keychain, Face ID, the server and the data on this iPhone.
+struct AppEdges {
+    let tokenService: any TokenService
+    let signIns: any SignInStore
+    let authenticator: any DeviceAuthenticator
+    let publisher: any DeviceKeyPublisher
+    let data: any LocalDataErasing
+}
+
+/// The running app's objects (keel-ios:architecture), for as long as nobody signs out: ``AppStartup`` then replaces
+/// them all. They outlive the scene and its views, because two sessions, or a second restore, would use a single-use
+/// renewal token twice.
 @MainActor
 final class AppGraph {
     private static let log = Log.logger(category: "app")
@@ -47,31 +57,35 @@ final class AppGraph {
     /// Built when key setup finishes, and kept with the model's `ready` stage.
     private(set) var messaging: MessagingGraph?
 
-    private let store: LocalStore
+    let store: LocalStore
     private let baseURL: URL
     private let websocketURL: URL
     private let background = UIKitBackgroundTime(application: .shared)
+    private let data: any LocalDataErasing
+    private let onSignedOut: @MainActor () -> Void
+    private lazy var signingOut = SignOut(
+        data: data, session: session, endConnections: { [weak self] in self?.messaging?.connections.endAll() })
 
-    init(config: AppConfig, websocketURL: URL, store: LocalStore) {
+    /// - Parameter onSignedOut: called once, when the user has signed out and this graph is of no more use.
+    init(config: AppConfig, websocketURL: URL, store: LocalStore, edges: AppEdges,
+         onSignedOut: @escaping @MainActor () -> Void) {
         self.store = store
         self.websocketURL = websocketURL
+        self.onSignedOut = onSignedOut
+        data = edges.data
         baseURL = config.apiBaseURL
         auth = KeycloakAuthService(issuer: config.oidcIssuer, clientId: config.oidcClientID)
-        let authenticator = LocalDeviceAuthenticator()
-        let service = KeycloakTokenClient(
-            issuer: config.oidcIssuer, clientId: config.oidcClientID,
-            runner: URLSessionHTTPFormRunner(), now: { Date() })
-        let saved = KeychainSignInStore()
+        let authenticator = edges.authenticator
         session = SignInSession(
-            service: service, store: saved, background: background,
+            service: edges.tokenService, store: edges.signIns, background: background,
             canSave: { await authenticator.hasPasscode }, now: { Date() })
         let lock = AppLock(authenticator: authenticator)
         model = SessionModel(
-            session: session, service: service, store: saved, owners: store.owners,
+            session: session, service: edges.tokenService, store: edges.signIns, owners: store.owners,
             lock: lock, authenticator: authenticator)
         sceneCover = SceneCover(model: model, lock: lock, notifications: .default) { CoverWindowPresenter(scene: $0) }
         registration = DeviceRegistrationService(
-            publisher: HTTPDeviceKeyPublisher(baseURL: baseURL, runner: URLSessionHTTPRunner()),
+            publisher: edges.publisher,
             vault: GRDBDeviceKeyVault(database: store.database),
             state: store.registration,
             oneTimeCount: 100)
@@ -81,6 +95,12 @@ final class AppGraph {
     func start() {
         Task { [model] in await model.observeEndings() }
         Task { [model] in await model.launch() }
+    }
+
+    /// Deletes everything stored on this iPhone and ends this sign-in. Throws only when nothing could be deleted; the
+    /// user is then still signed in. Calling it again after a sign-out, or during one, does nothing.
+    func signOut() async throws {
+        if try await signingOut.run() { onSignedOut() }
     }
 
     /// Reloads the key store that setup persisted and builds the messaging graph on it, or shows the key error.

@@ -135,6 +135,32 @@ import Security
         }
     }
 
+    // MARK: - Reading a database that may be closed
+
+    @Test func readUnlessClosed_whileOpen_returnsTheValue() throws {
+        try withTemporaryLocation { location in
+            let queue = try EncryptedDatabase.open(in: location)
+            try queue.write { try $0.execute(sql: "CREATE TABLE msg(val TEXT); INSERT INTO msg VALUES ('hi')") }
+
+            #expect(try queue.readUnlessClosed { try String.fetchOne($0, sql: "SELECT val FROM msg") } == "hi")
+            #expect(try queue.readUnlessClosed { try $0.tableExists("msg") })
+        }
+    }
+
+    /// GRDB's own `read` crashes here.
+    @Test func readUnlessClosed_onceClosed_throws() throws {
+        try withTemporaryLocation { location in
+            let queue = try EncryptedDatabase.open(in: location)
+            try queue.write { try $0.execute(sql: "CREATE TABLE msg(val TEXT)") }
+            try queue.close()
+
+            #expect(throws: DatabaseError.self) {
+                try queue.readUnlessClosed { try String.fetchOne($0, sql: "SELECT val FROM msg") }
+            }
+            #expect(throws: DatabaseError.self) { try queue.readUnlessClosed { try $0.tableExists("msg") } }
+        }
+    }
+
     /// Runs `body` with a folder and a Keychain account of its own, and removes both afterwards.
     private func withTemporaryLocation(_ body: (DatabaseLocation) throws -> Void) throws {
         let location = DatabaseLocation(

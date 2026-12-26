@@ -49,7 +49,7 @@ struct GRDBMessageRepository: MessageRepository {
     }
 
     func contains(messageId: String) throws -> Bool {
-        try database.read { conn in try Self.isStored(messageId, in: conn) }
+        try database.readUnlessClosed { conn in try Self.isStored(messageId, in: conn) }
     }
 
     func updateStatus(messageId: String, status: MessageStatus) throws {
@@ -70,7 +70,7 @@ struct GRDBMessageRepository: MessageRepository {
     }
 
     func loadThread(conversationId: String) throws -> [StoredMessage] {
-        try database.read { conn in
+        try database.readUnlessClosed { conn in
             try Row.fetchAll(conn, sql:
                 "SELECT * FROM message WHERE conversation_id = ? ORDER BY sent_at, message_id",
                 arguments: [conversationId]).map(Self.decode)
@@ -78,7 +78,7 @@ struct GRDBMessageRepository: MessageRepository {
     }
 
     func latestPerConversation() throws -> [StoredMessage] {
-        try database.read { conn in
+        try database.readUnlessClosed { conn in
             try Row.fetchAll(conn, sql: """
                 SELECT * FROM (
                     SELECT m.*, ROW_NUMBER() OVER (
