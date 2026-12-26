@@ -165,7 +165,9 @@ throws `RenewalError`, so no HTTP or URL error reaches the screen.
 
 Key generation uses [LibSignalClient](https://github.com/signalapp/libsignal) (CocoaPods, prebuilt FFI
 binary). The on-device database is encrypted via GRDB/SQLCipher; the passphrase is a 32-byte random
-secret stored in the iOS Keychain (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`).
+secret stored in the iOS Keychain (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`). A database file whose key is
+no longer in the Keychain can never be read again, so the next launch deletes it and starts an empty one; any other
+Keychain failure deletes nothing and shows the storage error screen.
 
 Registration runs until the device is marked registered, then never again. Its identity key, signed prekey and
 Kyber prekey are generated once: if setup fails or the app is force-quit before the device is marked registered,

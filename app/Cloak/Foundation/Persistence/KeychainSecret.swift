@@ -16,9 +16,12 @@ enum KeychainSecret {
         return secret
     }
 
-    enum KeychainError: Error { case random, status(OSStatus) }
+    /// `undecodable`: the item exists, but its data is not a secret.
+    enum KeychainError: Error { case random, status(OSStatus), undecodable }
 
-    private static func load(account: String) throws -> String? {
+    /// The secret for `account`, or `nil` only when the Keychain has no such item. Every other answer throws, so a
+    /// caller can delete data on `nil`.
+    static func load(account: String) throws -> String? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrAccount as String: account,
@@ -28,7 +31,17 @@ enum KeychainSecret {
         let status = SecItemCopyMatching(query as CFDictionary, &item)
         if status == errSecItemNotFound { return nil }
         guard status == errSecSuccess, let data = item as? Data else { throw KeychainError.status(status) }
-        return String(data: data, encoding: .utf8)
+        guard let secret = String(data: data, encoding: .utf8) else { throw KeychainError.undecodable }
+        return secret
+    }
+
+    /// Deletes the secret for `account`; succeeds when there is none.
+    static func delete(account: String) throws {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrAccount as String: account]
+        let status = SecItemDelete(query as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else { throw KeychainError.status(status) }
     }
 
     private static func store(account: String, secret: String) throws {

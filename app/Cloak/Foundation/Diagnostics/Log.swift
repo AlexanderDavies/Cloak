@@ -55,6 +55,7 @@ enum Log {
         switch error {
         case .random: "case=random"
         case let .status(status): "status=\(status)"
+        case .undecodable: "case=undecodable"
         }
     }
 
