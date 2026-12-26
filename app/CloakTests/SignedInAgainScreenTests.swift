@@ -144,6 +144,6 @@ private struct SignedInScreens {
         ConversationListView(
             lookup: FixedLookup(result: .failure(.notFound)), connections: connections, crypto: ReadableCrypto(),
             keyChangeLog: NoKeyChanges(), repository: repository, mySub: "alice", backlogSync: sync,
-            tokens: app.session, signedInAgain: signedInAgain, settleDelay: settleDelay)
+            tokens: app.session, signedInAgain: signedInAgain, signOut: {}, settleDelay: settleDelay)
     }
 }

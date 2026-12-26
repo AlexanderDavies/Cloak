@@ -18,6 +18,7 @@ struct ConversationListView: View {
     let signedInAgain: Int
 
     @State private var model: ConversationListViewModel
+    @State private var signOutModel: SignOutViewModel
     @State private var path: [ConversationRoute] = []
 
     init(
@@ -30,6 +31,7 @@ struct ConversationListView: View {
         backlogSync: any BacklogSyncing,
         tokens: any AccessTokens,
         signedInAgain: Int,
+        signOut: @escaping () async throws -> Void,
         settleDelay: Duration = ConversationListViewModel.settleDelay
     ) {
         self.lookup = lookup
@@ -42,6 +44,7 @@ struct ConversationListView: View {
         self.signedInAgain = signedInAgain
         _model = State(initialValue: ConversationListViewModel(
             repository: repository, backlogSync: backlogSync, settleDelay: settleDelay))
+        _signOutModel = State(initialValue: SignOutViewModel(signOut: signOut))
     }
 
     var body: some View {
@@ -125,14 +128,48 @@ struct ConversationListView: View {
         .refreshable { await model.refresh() }
         .navigationTitle("Chats")
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
+            // One group, which keeps this order: the gear is the rightmost.
+            ToolbarItemGroup(placement: .primaryAction) {
                 Button {
                     path.append(.startConversation)
                 } label: {
                     Image(systemName: "square.and.pencil")
                 }
                 .accessibilityLabel("New conversation")
+                settingsMenu
             }
+        }
+        .alert(Text(SignOutViewModel.confirmationTitle), isPresented: $signOutModel.isConfirming) {
+            Button(role: .cancel) {} label: { Text(.cancel) }
+            Button(role: SettingsOption.signOut.role) {
+                Task { await signOutModel.confirm() }
+            } label: {
+                Text(SettingsOption.signOut.title)
+            }
+        } message: {
+            Text(SignOutViewModel.confirmationMessage)
+        }
+        .alert(Text(SignOutViewModel.failureTitle), isPresented: $signOutModel.hasFailed) {
+            Button {} label: { Text(.acknowledge) }
+        } message: {
+            Text(SignOutViewModel.failureMessage)
+        }
+    }
+
+    private var settingsMenu: some View {
+        Menu {
+            ForEach(SettingsOption.allCases) { option in
+                Button(role: option.role) { choose(option) } label: { Text(option.title) }
+            }
+        } label: {
+            Image(systemName: "gearshape")
+        }
+        .accessibilityLabel(Text(.settings))
+    }
+
+    private func choose(_ option: SettingsOption) {
+        switch option {
+        case .signOut: signOutModel.isConfirming = true
         }
     }
 
@@ -149,6 +186,12 @@ struct ConversationListView: View {
         }
         .multilineTextAlignment(.center)
     }
+}
+
+private extension LocalizedStringResource {
+    static let settings: LocalizedStringResource = "Settings"
+    static let cancel: LocalizedStringResource = "Cancel"
+    static let acknowledge: LocalizedStringResource = "OK"
 }
 
 // MARK: - ConversationRowView
