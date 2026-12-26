@@ -21,7 +21,7 @@ GRDB/SQLCipher, Swift Testing.
 
 | Input | Version | Commit |
 |-------|---------|--------|
-| `docs/specs/changes/2026-12-24-contact-key-change/design.md` | 1.2 | `ebf98f7e1b7a` |
+| `docs/specs/changes/2026-12-24-contact-key-change/design.md` | 1.3 | `9f80acbbfa1a` |
 | `docs/specs/changes/2026-12-24-contact-key-change/specs/messaging/spec.md` | — | `4f6fe8bb9ebf` |
 | `docs/specs/changes/2026-12-24-contact-key-change/specs/message-history/spec.md` | — | `1972058e18d4` |
 | `docs/specs/capabilities/messaging/spec.md` | — | `4e109746a86e` |
@@ -228,6 +228,9 @@ GRDB/SQLCipher, Swift Testing.
 | 2026-12-25 | measurement | From the final Postgres review (300,000 messages, 50,000 devices, local): the earlier-keys query takes 0.09 ms through V10 for a user with 40 messages, and about 89 ms with a full scan for one with 100,000 messages and no key change. Retention (H3) bounds it. |
 | 2026-12-25 | review | Final review, round 1 at 23e4847: code, Spring Boot, Postgres, iOS, Kafka and OTel approve; spec asks for the user's answer on design 1.1. Fixed in round 1: the lost "Reopen the conversation" advice, the port's name, a log line and dashboard series for refusals, Kafka's block limit below the receipt wait, `TracingIntegrationTest` finding its own trace, contract wording, the split fixture. |
 | 2026-12-25 | deferred | minor (deferred): counters for rejected frames and closed sessions (R3); a repeated `messageId` overwrites a stored message (older; H1); a failed last message is not marked on the list, and a frame left for the next sync does not ask for one (Feature 4). **Open, on the roadmap or R3.** |
+| 2026-12-26 | decision | The user approved design amendment 1.1 (the app also accepts a contact's new keys when it finds the mismatch itself) and the edits to `db/CLAUDE.md` and `obs/CLAUDE.md`. Design 1.3 records it. |
+| 2026-12-26 | review | Fix round 1: `0a29351` (app, 538 tests, 97.2% coverage), `cca24cb` (server and obs, 135 unit and 125 integration tests). |
+| 2026-12-26 | deferred | minor (deferred): metric series carry no instance label, so two server instances would overwrite each other in Prometheus (R3). The dashboard's refused series was not viewed in Grafana. **Open.** |
 | 2026-12-25 | acceptance | Seen and allowed by the design: a message sent while the server was frozen arrives although it shows as failed, and stays failed if the sender has left the chat. |
 | 2026-12-25 | acceptance | Not run: several messages refused together (the test types too slowly; covered by automated tests), VoiceOver, a real iPhone, messages stored before V8, iOS stopping the app while a message waits. |
 
