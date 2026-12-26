@@ -36,6 +36,6 @@ approved change spec, starting from keel-core's plan header template (used by `/
 | [`2026-12-21-sign-in-failure-text`](2026-12-21-sign-in-failure-text.md) | `changes/archive/2026-12-21-sign-in-failure-text` | ✅ |
 | [`2026-12-24-app-lock`](2026-12-24-app-lock.md) | `changes/archive/2026-12-24-app-lock` | ✅ |
 | [`2026-12-24-contact-key-change`](2026-12-24-contact-key-change.md) | `changes/archive/2026-12-24-contact-key-change` | ✅ |
-| [`2026-12-26-sign-out`](2026-12-26-sign-out.md) | `changes/2026-12-26-sign-out` | ⬜ |
+| [`2026-12-26-sign-out`](2026-12-26-sign-out.md) | `changes/2026-12-26-sign-out` | 🟨 |
 
 Status: ⬜ not started · 🟨 in progress · ✅ done (definition of done passed)
