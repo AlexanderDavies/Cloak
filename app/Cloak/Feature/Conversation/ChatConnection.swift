@@ -121,6 +121,13 @@ final class ChatConnection {
         if unfinished.isEmpty { end(with: .failure(CancellationError())) }
     }
 
+    /// Leaves the chat and ends the connection without waiting: what is still unfinished is stored as failed before
+    /// this returns. The open chat is not told of a failure.
+    func close() {
+        leave()
+        end(with: .failure(CancellationError()))
+    }
+
     /// Ignores a visit that is already over: a newer one may be using the connection.
     private func leave(visit number: Int) {
         if visit?.number == number { leave() }

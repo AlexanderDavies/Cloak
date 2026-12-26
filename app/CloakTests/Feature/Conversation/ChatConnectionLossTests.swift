@@ -230,6 +230,55 @@ extension ChatConnectionTests {
         await abandoned.value
     }
 
+    /// Signing out closes the database next, so the waiting message has to be stored as failed by the time this
+    /// returns.
+    @Test func endAll_closesOpenAndLeftConnections() async throws {
+        let unanswered = ScriptedTransport(receipt: nil)
+        let idle = ScriptedTransport()
+        let chat = try ConnectionScenario([unanswered, idle])
+        let carol = ResolvedRecipient(sub: "carol", deviceId: 1)
+        let left = chat.connection()
+        let leftVisit = Task { try await left.run() }
+        await unanswered.opened.wait(for: 1)
+        let send = try chat.send("m1", over: left)
+        await unanswered.writes.wait(for: 1)
+        left.leave()
+        await #expect(throws: CancellationError.self) { try await leftVisit.value }
+        let open = chat.connections.connection(for: carol)
+        let openVisit = Task { try await open.run() }
+        await idle.opened.wait(for: 1)
+
+        chat.connections.endAll()
+
+        #expect(left.hasEnded)
+        #expect(open.hasEnded)
+        #expect(try chat.storedStatuses() == [.failed])
+        await unanswered.disconnects.wait(for: 1)
+        await idle.disconnects.wait(for: 1)
+        #expect(chat.connection() !== left)
+        #expect(chat.connections.connection(for: carol) !== open)
+        await #expect(throws: CancellationError.self) { try await openVisit.value }
+        await send.value
+    }
+
+    /// The user asked for it, so the open chat has no failure to show.
+    @Test func close_doesNotReportAFailureToTheOpenChat() async throws {
+        let transport = ScriptedTransport()
+        let chat = try ConnectionScenario([transport])
+        let connection = chat.connection()
+        var failures = 0
+        connection.onFailure = { failures += 1 }
+        let visit = Task { try await connection.run() }
+        await transport.opened.wait(for: 1)
+
+        connection.close()
+
+        await #expect(throws: CancellationError.self) { try await visit.value }
+        #expect(failures == 0)
+        #expect(connection.hasEnded)
+        await transport.disconnects.wait(for: 1)
+    }
+
     @Test func messagesSentWhileConnecting_areWrittenOneAtATime() async throws {
         let transport = ScriptedTransport(holdsFirst: true, holdsFirstSend: true)
         let chat = try ConnectionScenario([transport])
