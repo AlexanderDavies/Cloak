@@ -43,7 +43,7 @@ onto Keel's shape without changing behaviour; hardening (H) changes behaviour an
 | H6 | iam, app: password policy, email verification (with a local mail catcher), OTP / WebAuthn | ⬜ |
 | H7 | server: close a chat connection when its access token expires, so ending a lost phone's sign-in also ends its open chat | ⬜ |
 | H8 | app, iam: app lock and a saved, self-renewing sign-in (`changes/archive/2026-12-24-app-lock`) | ✅ |
-| H9 | server, db, app: chats carry on after a contact's keys change, with a notice; the server confirms each message (`changes/2026-12-24-contact-key-change`). Comes before H5 | 🟨 |
+| H9 | server, db, app: chats carry on after a contact's keys change, with a notice; the server confirms each message (`changes/archive/2026-12-24-contact-key-change`). Comes before H5 | ✅ |
 
 ## Later / TBC
 
