@@ -24,9 +24,9 @@ actor FakeTokenService: TokenService {
         gated = false
     }
 
-    init(gated: Bool) {
+    init(gated: Bool, end: Result<Void, RenewalError>? = nil) {
         results = []
-        endAnswer = nil
+        endAnswer = end
         self.gated = gated
     }
 
