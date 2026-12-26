@@ -6,6 +6,9 @@ enum EncryptedDatabase {
     /// Opens (creating if needed) an encrypted DB at `path` using `passphrase` as the SQLCipher key.
     static func open(path: String, passphrase: String) throws -> DatabaseQueue {
         var config = Configuration()
+        // On by default, it cleans up on a memory warning and in the background, and in GRDB 6.24.1 that crashes on a
+        // closed queue. A sign-out closes the queue while other work can still hold it.
+        config.automaticMemoryManagement = false
         config.prepareDatabase { conn in
             try conn.usePassphrase(passphrase)
         }

@@ -2,6 +2,7 @@ import Testing
 import Foundation
 import GRDB
 import Security
+import UIKit
 @testable import Cloak
 
 @Suite struct EncryptedDatabaseTests {
@@ -157,6 +158,23 @@ import Security
             #expect(throws: DatabaseError.self) {
                 try queue.readUnlessClosed { try String.fetchOne($0, sql: "SELECT val FROM msg") }
             }
+            #expect(throws: DatabaseError.self) { try queue.readUnlessClosed { try $0.tableExists("msg") } }
+        }
+    }
+
+    /// Work that outlives a sign-out can still hold the closed queue when iOS sends these. By default GRDB cleans up
+    /// memory for both, which crashes on a closed queue.
+    @MainActor @Test func closedQueue_survivesAMemoryWarningAndTheBackground() throws {
+        try withTemporaryLocation { location in
+            let queue = try EncryptedDatabase.open(in: location)
+            try queue.close()
+
+            NotificationCenter.default.post(
+                name: UIApplication.didReceiveMemoryWarningNotification, object: UIApplication.shared)
+            NotificationCenter.default.post(
+                name: UIApplication.didEnterBackgroundNotification, object: UIApplication.shared)
+
+            // The clean-up would run on the queue, so this waits for it.
             #expect(throws: DatabaseError.self) { try queue.readUnlessClosed { try $0.tableExists("msg") } }
         }
     }
