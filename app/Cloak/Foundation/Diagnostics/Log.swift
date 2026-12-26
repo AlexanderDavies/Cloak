@@ -13,9 +13,9 @@ enum Log {
     }
 
     /// A safe label for a failure: the server's status, codes and `traceId`, an SQLite result code, a URL
-    /// error code, a Keychain status, a decoding, lookup, sign-in or renewal error's case, or else only the error's
-    /// type name. Never `localizedDescription`: a GRDB error's text carries its SQL and a decoding error's text
-    /// carries the path into the payload.
+    /// error code, a Keychain status, a decoding, lookup, sign-in or renewal error's case, a Cocoa error code (a file
+    /// error's), or else only the error's type name. Never `localizedDescription`: a GRDB error's text carries its SQL,
+    /// a decoding error's text the path into the payload and a file error's text the file's name.
     static func kind(of error: Error) -> String {
         switch error {
         case let error as HTTPStatusError:
@@ -35,6 +35,8 @@ enum Log {
             return "renewal case=\(error)"
         case let error as KeychainSecret.KeychainError:
             return "keychain \(keychainCase(error))"
+        case let error as CocoaError:
+            return "cocoa code=\(error.code.rawValue)"
         default:
             return "type=\(String(describing: type(of: error)))"
         }
