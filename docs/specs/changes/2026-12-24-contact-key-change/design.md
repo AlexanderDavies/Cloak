@@ -1,13 +1,13 @@
 # Contact key changes — Design
 
 - **Status:** Approved 2026-12-25
-- **Version:** 1.2
+- **Version:** 1.3
 - **Date:** 2026-12-24
 - **Branch:** `feature/2026-12-24-contact-key-change`
 - **Roadmap feature:** H9, new; it comes before H5 (sign-out), which gives people new keys
 - **Builds on:** `changes/archive/2026-07-29-slice-3-double-ratchet-history`, `changes/archive/2026-12-24-app-lock`
 - **Capabilities:** modified `messaging`, `message-history`
-- **Contracts:** `docs/contracts/slice3-message-envelope.md` (1.2, compatible), `docs/contracts/slice3-message-history.md`
+- **Contracts:** `docs/contracts/slice3-message-envelope.md` (1.3, compatible), `docs/contracts/slice3-message-history.md`
   (1.1, compatible)
 
 ## Why
@@ -161,5 +161,6 @@ It cannot read messages that way.
 
 | Date | Version | Change |
 |------|---------|--------|
-| 2026-12-25 | 1.1 | Found while building. When the stored key and the session differ on this phone, the app recovers as it does after the server's refusal, with the same limit of one key fetch and one try per message; otherwise sending would stay blocked until the contact writes again. It gives a dishonest server nothing new, because it can already refuse any message. The false-notice limit is added to the threat model. The user was told while the build ran and had not answered when this was written. |
+| 2026-12-25 | 1.1 | Found while building. When the stored key and the session differ on this phone, the app recovers as it does after the server's refusal, with the same limit of one key fetch and one try per message; otherwise sending would stay blocked until the contact writes again. It gives a dishonest server nothing new, because it can already refuse any message. The false-notice limit is added to the threat model. The user was told while the build ran and had not answered when this was written; approved on 2026-12-26 (1.3). |
 | 2026-12-25 | 1.2 | Error table: a late message made with old keys, opened during a resend, can fail the message being sent. Found in review and kept: using the same bundle twice to close the gap could reuse a one-time prekey and make an accepted message impossible to open. No scenario changes. |
+| 2026-12-26 | 1.3 | The user approved amendment 1.1: the app also accepts a contact's new keys when it finds the mismatch itself. The envelope contract is 1.3, wording only. No behaviour or scenario changes. |
