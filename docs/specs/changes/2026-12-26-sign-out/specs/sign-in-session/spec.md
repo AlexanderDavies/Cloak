@@ -84,4 +84,3 @@ Unless the user signs out, the app SHALL end the sign-in only when Keycloak reje
 #### Scenario: Keycloak outage stays signed in
 - **WHEN** a renewal fails because Keycloak is unreachable, times out, or answers 429 or a server error
 - **THEN** the request fails, the user stays signed in and the next request tries again
-
