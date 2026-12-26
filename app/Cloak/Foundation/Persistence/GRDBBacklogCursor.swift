@@ -40,7 +40,7 @@ struct GRDBBacklogCursor: BacklogCursorStore {
     /// counts as told. Decided only then: a first sync that stops part-way leaves a cursor too.
     private static func createToldTable(_ conn: Database) throws {
         guard try !conn.tableExists("earlier_messages_told") else { return }
-        // Kept until sign-out wipes it (roadmap H5).
+        // Kept until sign-out wipes it.
         try conn.execute(sql: """
             CREATE TABLE earlier_messages_told(id INTEGER PRIMARY KEY CHECK (id = 1));
             INSERT INTO earlier_messages_told(id) SELECT 1 FROM backlog_cursor;

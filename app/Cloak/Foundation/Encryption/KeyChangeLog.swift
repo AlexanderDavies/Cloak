@@ -25,14 +25,14 @@ struct KeyChangeLog: Sendable {
     /// Creates the tables and counts every key already stored in `peer_identity` as seen, so an install from before
     /// these tables existed records no change for the keys it has.
     func prepare(_ connection: Database) throws {
-        // Kept until sign-out wipes it (roadmap H5).
+        // Kept until sign-out wipes it.
         try connection.execute(sql: """
             CREATE TABLE IF NOT EXISTS seen_peer_identity(
                 name TEXT NOT NULL,
                 key  BLOB NOT NULL,
                 PRIMARY KEY (name, key))
             """)
-        // Kept until sign-out wipes it (roadmap H5).
+        // Kept until sign-out wipes it.
         try connection.execute(sql: """
             CREATE TABLE IF NOT EXISTS key_change(
                 id         TEXT   PRIMARY KEY,
