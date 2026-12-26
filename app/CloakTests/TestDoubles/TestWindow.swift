@@ -46,6 +46,27 @@ struct TestWindow {
         }
     }
 
+    /// The alert with this title, once it is fully on the screen.
+    func alert(_ title: String) async throws -> UIAlertController {
+        var shown: UIAlertController? {
+            let alert = window.rootViewController?.presentedViewController as? UIAlertController
+            return alert?.title == title && alert?.isBeingPresented == false ? alert : nil
+        }
+        try await untilDrawn("the alert \"\(title)\"") { shown != nil }
+        return try #require(shown)
+    }
+
+    /// Taps a button of `alert` and returns when the alert has gone. This is what UIKit calls for a tap; it has no
+    /// public name.
+    func tap(_ title: String, in alert: UIAlertController) async throws {
+        let dismiss = Selector(("_dismissWithAction:"))
+        try #require(alert.responds(to: dismiss))
+        alert.perform(dismiss, with: try #require(alert.actions.first { $0.title == title }))
+        try await untilDrawn("the screen without the alert") {
+            window.rootViewController?.presentedViewController !== alert
+        }
+    }
+
     /// The text on the screen from top to bottom, read from its pixels, once it has every one of `phrases`. Lines are
     /// joined with spaces, so where they wrap does not matter. After `readings` attempts it throws ``NotOnScreen``.
     func text(showing phrases: String..., readings: Int = 15) async throws -> String {

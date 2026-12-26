@@ -116,7 +116,8 @@ import UIKit
         model.show(.otherAccount)
 
         #expect(message(model) == "This iPhone has another account's messages. Sign in with that account. "
-            + "To use a different one, delete Cloak first, which removes the messages and keys on this iPhone.")
+            + "To use a different one, sign out of that account first or delete Cloak. "
+            + "Both remove the messages and keys on this iPhone.")
     }
 
     @Test func failedNotice_showsGenericFailure() {

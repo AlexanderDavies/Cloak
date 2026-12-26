@@ -63,17 +63,7 @@ import UIKit
     private func list(
         repository: WatchedRepository, outcome: BacklogSyncOutcome = .completed
     ) -> ConversationListView {
-        ConversationListView(
-            lookup: FixedLookup(result: .failure(.notFound)),
-            connections: ChatConnections(
-                services: ChatConnection.Services(
-                    mySub: "alice", myDeviceId: 1, repository: repository, bundleClient: UnreachableBundleClient(),
-                    establisher: FixedSessions(exists: true), crypto: ReadableCrypto(), tokens: FakeAccessTokens(),
-                    background: WatchedBackgroundTime()),
-                clock: ManualClock(), makeTransport: { ScriptedTransport() }),
-            crypto: ReadableCrypto(), keyChangeLog: NoKeyChanges(), repository: repository, mySub: "alice",
-            backlogSync: EarlierMessagesSync(outcome: outcome), tokens: FakeAccessTokens(), signedInAgain: 0,
-            settleDelay: .seconds(3600))
+        .onFakes(repository: repository, sync: EarlierMessagesSync(outcome: outcome))
     }
 }
 

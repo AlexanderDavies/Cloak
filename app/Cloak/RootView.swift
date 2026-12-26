@@ -66,7 +66,9 @@ struct RootView: View {
             mySub: messaging.mySub,
             backlogSync: messaging.backlogSync,
             tokens: graph.session,
-            signedInAgain: model.signedInAgainCount)
+            signedInAgain: model.signedInAgainCount,
+            // Weak, so that the screen does not keep a signed-out graph alive.
+            signOut: { [weak graph] in try await graph?.signOut() })
     }
 }
 

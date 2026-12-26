@@ -71,8 +71,8 @@ final class SignInViewModel {
             "Your sign-in has ended. Sign in again to carry on. Your messages are still on this iPhone."
         case .otherAccount:
             """
-            This iPhone has another account's messages. Sign in with that account. To use a different one, delete \
-            Cloak first, which removes the messages and keys on this iPhone.
+            This iPhone has another account's messages. Sign in with that account. To use a different one, sign out \
+            of that account first or delete Cloak. Both remove the messages and keys on this iPhone.
             """
         case .failed: message(for: SignInError.failed)
         }
