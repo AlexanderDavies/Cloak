@@ -1,6 +1,6 @@
 # message-history Specification
 
-- **Last changed by:** changes/archive/2026-12-24-contact-key-change
+- **Last changed by:** changes/archive/2026-12-26-sign-out
 
 ## Purpose
 A user's history: the server's stateless backlog of ciphertext addressed to a device, and the app's local encrypted history, which is authoritative once a message is decrypted (decrypt once).
@@ -43,7 +43,7 @@ A user's history: the server's stateless backlog of ciphertext addressed to a de
 - **THEN** the response says there were none for earlier keys
 
 ### Requirement: Backlog sync
-The app SHALL decrypt each backlog message once, persist it, and advance its cursor; it SHALL skip and count a message that cannot be decrypted, and stop without advancing when persisting fails. After the first completed sync on a new install it SHALL say, once, when messages for earlier keys were left out.
+The app SHALL decrypt each backlog message once, persist it, and advance its cursor; it SHALL skip and count a message that cannot be decrypted, and stop without advancing when persisting fails. After the first completed sync on a new install, or after a sign-out, it SHALL say, once, when messages for earlier keys were left out.
 
 #### Scenario: Backlog is decrypted, persisted and the cursor advanced
 - **WHEN** the backlog has new messages
@@ -66,7 +66,7 @@ The app SHALL decrypt each backlog message once, persist it, and advance its cur
 - **THEN** the conversation list tells the user how many
 
 #### Scenario: Earlier messages are explained once
-- **WHEN** the first completed sync on a new install reports messages for earlier keys
+- **WHEN** the first completed sync on a new install, or after a sign-out, reports messages for earlier keys
 - **THEN** the conversation list says messages from before the sign-in on this iPhone can't be shown
 - **AND** later launches do not say it again
 

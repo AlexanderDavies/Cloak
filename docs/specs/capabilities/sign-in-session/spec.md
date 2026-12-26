@@ -1,6 +1,6 @@
 # sign-in-session Specification
 
-- **Last changed by:** changes/archive/2026-12-24-app-lock
+- **Last changed by:** changes/archive/2026-12-26-sign-out
 
 ## Purpose
 Keeping the user signed in: the sign-in saved on the device, its restoration at launch, the renewal of short-lived access tokens, how a sign-in ends, and which account an iPhone belongs to. The Keycloak page and its failure messages belong to `onboarding`, unlocking to `app-lock`.
@@ -57,7 +57,7 @@ Every authenticated request and chat connection SHALL use an access token renewe
 - **THEN** that request fails and the user stays signed in
 
 ### Requirement: Ended sign-in
-The app SHALL end the sign-in only when Keycloak rejects its renewal. It SHALL then delete the saved sign-in and show the sign-in screen saying the sign-in has ended, and SHALL keep the device's messages and keys. It SHALL stay signed in when the network or Keycloak is unavailable.
+Unless the user signs out, the app SHALL end the sign-in only when Keycloak rejects its renewal. It SHALL then delete the saved sign-in and show the sign-in screen saying the sign-in has ended, and SHALL keep the device's messages and keys. It SHALL stay signed in when the network or Keycloak is unavailable.
 
 #### Scenario: Rejected renewal ends the sign-in
 - **WHEN** Keycloak rejects the renewal
@@ -99,3 +99,59 @@ The first account to sign in SHALL own the device's data. The app SHALL refuse a
 #### Scenario: Unreadable owner refuses the sign-in
 - **WHEN** the device's owner cannot be read
 - **THEN** no conversation shows and the storage error screen shows
+
+### Requirement: Sign-out
+The app SHALL let the signed-in user sign out from the conversation list's settings menu, after confirming. Signing out SHALL delete everything the app keeps on the iPhone (messages, keys, contacts' keys, owner and saved sign-in), SHALL work without the network, and SHALL end only this sign-in in Keycloak. The app SHALL NOT show the user as signed out while the data can still be read.
+
+#### Scenario: Sign Out is the last menu option
+- **WHEN** the user opens the settings menu at the top right of the conversation list
+- **THEN** its last option is Sign Out, in red
+
+#### Scenario: Sign-out asks first
+- **WHEN** the user taps Sign Out
+- **THEN** an alert says that the messages on this iPhone will be deleted and can't be recovered
+- **AND** cancelling it changes nothing
+
+#### Scenario: Confirmed sign-out deletes everything
+- **WHEN** the user confirms
+- **THEN** the sign-in screen shows
+- **AND** the database, its key and the saved sign-in are gone, and relaunching asks to sign in
+
+#### Scenario: Only this sign-in ends
+- **WHEN** the user signs out
+- **THEN** Keycloak is asked to end this one sign-in, and the account's other devices stay signed in
+
+#### Scenario: Offline sign-out still deletes everything
+- **WHEN** the user signs out and Keycloak cannot be reached
+- **THEN** everything on the iPhone is deleted and the sign-in screen shows
+
+#### Scenario: Renewal in progress is not saved
+- **GIVEN** the sign-in is being renewed
+- **WHEN** the user signs out
+- **THEN** the renewed sign-in is not saved, and it is the one Keycloak is asked to end
+
+#### Scenario: Late work cannot reach the next account
+- **GIVEN** a message or backlog sync is still being handled
+- **WHEN** the user signs out
+- **THEN** nothing it writes is stored
+
+#### Scenario: Failed deletion keeps the user signed in
+- **WHEN** the database key cannot be deleted
+- **THEN** an alert says that sign-out failed, and the messages and the sign-in are kept
+
+#### Scenario: Interrupted sign-out finishes at the next launch
+- **GIVEN** the app was closed after the database key was deleted
+- **WHEN** it launches
+- **THEN** the remaining data is deleted and the sign-in screen shows
+
+#### Scenario: Unreadable database key deletes nothing
+- **WHEN** the app launches and the Keychain cannot say whether the database key exists
+- **THEN** the database is kept and the storage error screen shows
+
+#### Scenario: Another account can sign in after sign-out
+- **WHEN** a different account signs in after a sign-out
+- **THEN** it becomes the owner, gets new keys and sees none of the earlier conversations
+
+#### Scenario: Same account starts afresh
+- **WHEN** the same account signs in after a sign-out
+- **THEN** it gets new keys and its conversation list starts empty

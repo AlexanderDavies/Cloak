@@ -39,12 +39,13 @@ onto Keel's shape without changing behaviour; hardening (H) changes behaviour an
 | H2 | server: 503 (not 401) while Keycloak is unreachable; key cache with outage tolerance and a rate-limited `kid` refetch (starting without Keycloak, and the wrong-`iss` and wrong-`aud` tests, are done) | ⬜ |
 | H3 | db, server: uuidv7 device keys, optimistic locking on `device`, message retention (with Feature 4); it also bounds the query that says whether a user has messages for earlier keys, which reads more rows as messages build up | ⬜ |
 | H4 | iam, app: Keel's redirect URI scheme (contract change) | ⬜ |
-| H5 | app: sign-out button that ends this phone's sign-in (Keycloak's logout endpoint; its revocation endpoint signs the user out on every phone) and wipes the device's data (messages, keys, owner, backlog cursor, and the tables of H9: `seen_peer_identity`, `key_change`, `earlier_messages_told`) (`changes/2026-12-26-sign-out`) | 🟦 |
+| H5 | app: sign-out button that ends this phone's sign-in (Keycloak's logout endpoint; its revocation endpoint signs the user out on every phone) and wipes the device's data (messages, keys, owner, backlog cursor, and the tables of H9: `seen_peer_identity`, `key_change`, `earlier_messages_told`) (`changes/archive/2026-12-26-sign-out`) | ✅ |
 | H6 | iam, app: password policy, email verification (with a local mail catcher), OTP / WebAuthn | ⬜ |
 | H7 | server: close a chat connection when its access token expires, so ending a lost phone's sign-in also ends its open chat | ⬜ |
 | H8 | app, iam: app lock and a saved, self-renewing sign-in (`changes/archive/2026-12-24-app-lock`) | ✅ |
 | H9 | server, db, app: chats carry on after a contact's keys change, with a notice; the server confirms each message (`changes/archive/2026-12-24-contact-key-change`). Comes before H5 | ✅ |
 | H10 | app, server: minimum app version (`X-App-Version`, 426); split from H5 | ⬜ |
+| H11 | app: sign-out follow-ups: name signing out in the contact's security-keys notice, and in the comments and `slice3-message-history.md` that name only a reinstall; a flow test from an unreadable database key to the storage error screen; delete the files off the main actor; VoiceOver by hand on the menu, the alert and the sign-in screen | ⬜ |
 
 ## Later / TBC
 
