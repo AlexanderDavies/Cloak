@@ -63,6 +63,13 @@ class DeliveryRetriesTest {
     assertThat(delayAfter(UNDECODABLE)).isEqualTo(STOP);
   }
 
+  /** It can hold the record's bytes, and the next failure may be hours away. */
+  @Test
+  void failure_isForgottenOnceTheDelayIsKnown() {
+    assertThat(delayAfter(DATABASE_DOWN)).isEqualTo(5000);
+    assertThat(record.nextBackOff()).as("no failure reported").isEqualTo(1000);
+  }
+
   private long delayAfter(Exception failure) {
     retries.failedDelivery(new ConsumerRecord<>("topic", 0, 0, null, null), failure, 1);
     return record.nextBackOff();

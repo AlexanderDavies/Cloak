@@ -1,9 +1,11 @@
 package com.cloak.server.common.config;
 
+import io.confluent.kafka.schemaregistry.avro.AvroSchema;
 import io.confluent.kafka.schemaregistry.client.rest.exceptions.RestClientException;
 import io.confluent.kafka.serializers.KafkaAvroDeserializer;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import org.apache.avro.Schema;
 import org.apache.kafka.common.errors.SerializationException;
 import org.apache.kafka.common.header.Header;
 import org.apache.kafka.common.header.Headers;
@@ -25,7 +27,8 @@ public class OriginalBytesAvroDeserializer extends KafkaAvroDeserializer {
       headers.remove(HEADER).add(HEADER, bytes);
     }
     if (bytes != null && bytes.length >= SCHEMA_PREFIX_LENGTH && bytes[0] == MAGIC_BYTE) {
-      lookUpSchema(topic, ByteBuffer.wrap(bytes, 1, Integer.BYTES).getInt());
+      Schema writer = lookUpSchema(topic, ByteBuffer.wrap(bytes, 1, Integer.BYTES).getInt());
+      checkLengths(writer, bytes);
     }
     return super.deserialize(topic, headers, bytes);
   }
@@ -35,11 +38,20 @@ public class OriginalBytesAvroDeserializer extends KafkaAvroDeserializer {
    * Decoding itself drops the HTTP status of some refusals (a 401 or 429 whose error code is the
    * bare status), and {@link DeliveryOutages} needs it.
    */
-  private void lookUpSchema(String topic, int schemaId) {
+  private Schema lookUpSchema(String topic, int schemaId) {
     try {
-      schemaRegistry.getSchemaBySubjectAndId(getSubjectName(topic, isKey, null, null), schemaId);
+      String subject = getSubjectName(topic, isKey, null, null);
+      return ((AvroSchema) schemaRegistry.getSchemaBySubjectAndId(subject, schemaId)).rawSchema();
     } catch (IOException | RestClientException e) {
       throw new SerializationException("Error retrieving Avro schema for id " + schemaId, e);
+    }
+  }
+
+  private static void checkLengths(Schema writer, byte[] bytes) {
+    try {
+      AvroLengths.check(writer, bytes, SCHEMA_PREFIX_LENGTH);
+    } catch (IOException e) {
+      throw new SerializationException("Record is cut short or garbled", e);
     }
   }
 
