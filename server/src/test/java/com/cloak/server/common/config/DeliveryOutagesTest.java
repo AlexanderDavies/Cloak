@@ -6,10 +6,15 @@ import io.confluent.kafka.schemaregistry.client.rest.exceptions.RestClientExcept
 import java.io.EOFException;
 import java.io.IOException;
 import java.net.SocketTimeoutException;
+import java.sql.SQLException;
 import java.util.stream.Stream;
 import org.apache.avro.AvroTypeException;
 import org.apache.avro.InvalidNumberEncodingException;
 import org.apache.kafka.common.errors.SerializationException;
+import org.hibernate.dialect.PostgreSQLDialect;
+import org.hibernate.exception.internal.SQLStateConversionDelegate;
+import org.hibernate.exception.internal.StandardSQLExceptionConverter;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -19,6 +24,7 @@ import org.springframework.dao.QueryTimeoutException;
 import org.springframework.dao.TransientDataAccessResourceException;
 import org.springframework.kafka.listener.ListenerExecutionFailedException;
 import org.springframework.kafka.support.serializer.DeserializationException;
+import org.springframework.orm.jpa.vendor.HibernateJpaDialect;
 import org.springframework.transaction.CannotCreateTransactionException;
 
 class DeliveryOutagesTest {
@@ -77,6 +83,45 @@ class DeliveryOutagesTest {
   void anyOtherRegistryRefusal_isNoOutage(int status) {
     assertThat(DeliveryOutages.isOutage(undecoded(new RestClientException("no", status, status))))
         .isFalse();
+  }
+
+  /** Too busy, shutting down, starting up, unreachable, or too slow (57014, statement_timeout). */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "08000", "08001", "08003", "08004", "08006", "53000", "53100", "53200", "53300", "53400",
+        "57014", "57P01", "57P02", "57P03", "57P05"
+      })
+  void databaseThatCannotAnswerNow_isAnOutage(String sqlState) {
+    assertThat(DeliveryOutages.isOutage(translated(sqlState))).isTrue();
+    assertThat(DeliveryOutages.isOutage(new IllegalStateException(sqlFailure(sqlState)))).isTrue();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"22001", "23502", "23505", "42501", "42601", "42P01", "57P04", "XX000"})
+  void statementTheDatabaseRefuses_isNoOutage(String sqlState) {
+    assertThat(DeliveryOutages.isOutage(translated(sqlState))).isFalse();
+  }
+
+  @Test
+  void databaseFailureWithoutState_isNoOutage() {
+    assertThat(DeliveryOutages.isOutage(new IllegalStateException(new SQLException("no state"))))
+        .isFalse();
+  }
+
+  /** What a repository throws: Hibernate's translation for Postgres, then Spring's. */
+  private static RuntimeException translated(String sqlState) {
+    var hibernate =
+        new StandardSQLExceptionConverter(
+            new PostgreSQLDialect().buildSQLExceptionConversionDelegate(),
+            new SQLStateConversionDelegate(() -> failure -> "constraint"));
+    return new HibernateJpaDialect()
+        .translateExceptionIfPossible(
+            hibernate.convert(sqlFailure(sqlState), "could not execute query", "SELECT 1"));
+  }
+
+  private static SQLException sqlFailure(String sqlState) {
+    return new SQLException("failed", sqlState);
   }
 
   private static Throwable nested(Throwable cause) {

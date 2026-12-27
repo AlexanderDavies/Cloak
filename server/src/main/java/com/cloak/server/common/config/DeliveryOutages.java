@@ -3,6 +3,7 @@ package com.cloak.server.common.config;
 import io.confluent.kafka.schemaregistry.client.rest.exceptions.RestClientException;
 import java.io.EOFException;
 import java.io.IOException;
+import java.sql.SQLException;
 import java.util.Set;
 import org.apache.avro.InvalidNumberEncodingException;
 import org.springframework.dao.DataAccessResourceFailureException;
@@ -15,6 +16,13 @@ public final class DeliveryOutages {
 
   /** Not signed in, not allowed, too slow, too many: about the caller or the load. */
   private static final Set<Integer> REFUSED_WHATEVER_THE_RECORD = Set.of(401, 403, 408, 429);
+
+  /**
+   * Postgres is cancelling a slow statement, shutting down, starting up, or ending an idle session.
+   * Classes 08 (no connection) and 53 (out of resources) count as a whole.
+   */
+  private static final Set<String> DATABASE_NOT_NOW =
+      Set.of("57014", "57P01", "57P02", "57P03", "57P05");
 
   private DeliveryOutages() {}
 
@@ -33,12 +41,21 @@ public final class DeliveryOutages {
       if (each instanceof DataAccessResourceFailureException
           || each instanceof TransientDataAccessException
           || each instanceof CannotCreateTransactionException
+          || (each instanceof SQLException answer && isDatabaseOutage(answer.getSQLState()))
           || (decoding && isRegistryOutage(each))) {
         return true;
       }
       decoding |= each instanceof DeserializationException;
     }
     return false;
+  }
+
+  /** Spring has no type of its own for most of these: they arrive as a JpaSystemException. */
+  private static boolean isDatabaseOutage(String sqlState) {
+    return sqlState != null
+        && (sqlState.startsWith("08")
+            || sqlState.startsWith("53")
+            || DATABASE_NOT_NOW.contains(sqlState));
   }
 
   private static boolean isRegistryOutage(Throwable cause) {

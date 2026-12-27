@@ -69,6 +69,7 @@ final class DeliveryRetries implements BackOff, RetryListener {
     @Override
     public long nextBackOff() {
       Exception failure = current.get();
+      current.remove(); // it can hold the record's bytes, and the next one may be hours away
       if (DeliveryOutages.isOutage(failure)) {
         return outageDelayMillis;
       }

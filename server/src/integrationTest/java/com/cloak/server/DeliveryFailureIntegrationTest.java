@@ -140,13 +140,28 @@ class DeliveryFailureIntegrationTest extends IntegrationTestBase {
   @Test
   @Tag("spec:messaging/undecodable-record-is-set-aside")
   void undecodableRecord_isSetAsideAtOnce_andTheNextIsDelivered() throws Exception {
-    publishRaw(UNDECODABLE);
+    assertSetAsideAtOnce(UNDECODABLE);
+  }
+
+  /** Its schema is known, but its first text claims to be 2 GB long. */
+  @Test
+  @Tag("spec:messaging/undecodable-record-is-set-aside")
+  void recordWithGarbledLength_isSetAsideAtOnce_andTheNextIsDelivered() throws Exception {
+    var garbled = new ByteArrayOutputStream();
+    garbled.write(encodedWithNewSchema(id), 0, 5); // the zero and the schema's id
+    EncoderFactory.get().directBinaryEncoder(garbled, null).writeLong(Integer.MAX_VALUE - 8);
+
+    assertSetAsideAtOnce(garbled.toByteArray());
+  }
+
+  private void assertSetAsideAtOnce(byte[] record) throws Exception {
+    publishRaw(record);
     publish(next);
 
     awaitDelivered(next);
     assertThat(DeadLetterTopic.records(GROUP, recipient)) // by key: the recipient's bytes
         .singleElement()
-        .satisfies(letter -> assertThat(letter.value()).isEqualTo(UNDECODABLE));
+        .satisfies(letter -> assertThat(letter.value()).isEqualTo(record));
   }
 
   @Test
