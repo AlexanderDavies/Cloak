@@ -1,6 +1,6 @@
 # Slice 3 — Message envelope (WebSocket)
 
-**Version:** 1.3
+**Version:** 1.4
 
 Supersedes `slice2-message-envelope.md`. The Slice 3 envelope adds a deterministic
 `conversationId` so the server can group messages into a conversation without ever
@@ -61,6 +61,15 @@ the recipient has no device, the server neither stores nor delivers the message 
 absent, the message is accepted unchecked. A value that is not base64 of 33 bytes makes the frame invalid. The delivery
 frame does not carry it.
 
+### Repeated messages and size (1.4)
+
+A client may send a message again with the same `messageId`. While the first copy is stored, the server keeps it, answers
+`accepted` and does not deliver it a second time, even if the ciphertext differs. If the stored copy was made for an
+identity key the recipient has since replaced, the new one takes its place. A `messageId` stored for another sender,
+recipient or recipient device is answered `rejected`.
+
+A frame may be up to 64 KB (65,536 bytes of UTF-8). A larger one closes the connection.
+
 ### `messageType` values
 
 | Value | Meaning |
@@ -93,6 +102,10 @@ as cleartext metadata. The server never decrypts `ciphertext` and has no visibil
 
 `conversationId` is forwarded unchanged from the (now-validated) inbound frame. `fromSub`
 is set server-side from the authenticated sender `sub`, unchanged from Slice 2.
+
+Delivery is **at least once** (1.4): the same message can arrive twice over `/ws`, or over `/ws` and `GET /v1/messages`. The
+client skips a `messageId` it has already stored, without decrypting it. Once a message is stored, the client confirms it
+(`feature4-saved-messages.md`).
 
 ## Receipt frame (server → sender, over `/ws`, 1.2)
 
@@ -180,3 +193,4 @@ Unchanged from Slice 2 — contact discovery remains outside this slice's scope 
 | 1.1 | A missing `toSub`, or one longer than 255 characters, is dropped (adoption fix now 10). |
 | 1.2 | `toIdentityKey` added (optional); receipt frame added. |
 | 1.3 | Wording only: when a frame gets no receipt, and that the server is released first. The fixture is split into the inbound frame and `slice3-message-delivery.json`. |
+| 1.4 | A repeated `messageId` is safe to send; frames of up to 64 KB; delivery stated as at least once. |

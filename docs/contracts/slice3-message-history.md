@@ -1,6 +1,6 @@
 # Slice 3 — Message history backlog (REST)
 
-**Version:** 1.2
+**Version:** 1.3
 
 Stateless keyset-paginated pull of a caller's routed messages, used to backfill local
 (SQLCipher) history after install, relaunch, or a gap in WebSocket connectivity. The server
@@ -43,7 +43,8 @@ Standard `WrappedResponse` envelope (`data` / `errors` / `traceId` — see
       }
     ],
     "hasMore": false,
-    "hasMessagesForEarlierKeys": false
+    "hasMessagesForEarlierKeys": false,
+    "messagesExpiredAt": null
   },
   "errors": null,
   "traceId": null
@@ -59,6 +60,14 @@ Messages made for an identity key the caller's device has since replaced are nev
 `hasMessagesForEarlierKeys` is `true` on every page while any are stored for the caller, whatever the cursor. Messages
 stored without a key (from before 1.1, or a frame without `toIdentityKey`) are returned as before. A client that finds the
 field missing reads it as `false`.
+
+### Deletion and expiry (1.3)
+
+A message is returned until the device confirms it (`feature4-saved-messages.md`) or until it is 30 days old.
+`messagesExpiredAt` is the time (ISO 8601, UTC) when the server last deleted an unconfirmed message that the caller's
+device could have opened, or `null`. It is the same on every page, and goes back to `null` when the device registers a new
+identity key. The client remembers the last value it told the user about. A client that finds the field missing reads it as
+`null`.
 
 ### Ordering and pagination
 
@@ -94,6 +103,7 @@ field missing reads it as `false`.
 | `cursor` | Opaque pagination token; required for the client to resume a keyset-paginated pull without exposing the underlying `(created_at, id)` as a raw, guessable primary key. |
 | `hasMore` | Lets the client know whether to keep pulling; carries no information about message content. |
 | `hasMessagesForEarlierKeys` | Lets the app explain missing history after a reinstall or a sign-out. Only the recipient sees it. |
+| `messagesExpiredAt` | Lets the app say that messages were lost. One time, with no sender or count. Only the recipient sees it. |
 
 No plaintext, no delivery/read receipts (deferred to Slice 8), no per-client server-side
 pull-state.
@@ -112,3 +122,4 @@ pull-state.
 | 1.0 | Slice 3. |
 | 1.1 | `hasMessagesForEarlierKeys` added; messages for replaced identity keys are left out. |
 | 1.2 | Wording only: a sign-out, like a reinstall, can leave messages for earlier keys. |
+| 1.3 | `messagesExpiredAt` added; confirmed and 30-day-old messages are no longer returned. |

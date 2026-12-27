@@ -1,5 +1,7 @@
 # Slice 1 — Device public key bundle (REST)
 
+**Version:** 1.1
+
 Published by a device on first run so other users can later start an encrypted session with it
 (Slice 2 / X3DH). The bundle is **public key material only** — private keys never leave the device.
 
@@ -30,6 +32,9 @@ The owner is taken from the validated JWT `sub` — **never** from the body.
 
 Idempotent: re-`PUT` replaces this device's bundle. **Response: `204 No Content`.**
 
+When two bundles for one device are published at the same moment, one is stored whole and the other is answered
+`409 CONFLICT` (1.1). The client may publish again.
+
 ## Validation (server)
 Structural + auth only — shape, base64 decodes, EC public keys = 33 bytes, Kyber public key =
 1568 bytes, signatures = 64 bytes, 1..100 one-time prekeys with unique ids. The signed-prekey
@@ -38,3 +43,10 @@ trust decision lives; the server stays content-blind.
 
 ## Cleartext justification (root CLAUDE.md principle 6)
 Every field is public key material or routing identity. No plaintext content, no private keys.
+
+## Changelog
+
+| Version | Change |
+|---|---|
+| 1.0 | Slice 1. |
+| 1.1 | 409 when two bundles for one device are published at the same moment. |
