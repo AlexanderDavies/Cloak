@@ -29,8 +29,9 @@ public class PublishOutboxUseCase {
   private static final int BATCH_SIZE = 100;
 
   /**
-   * Longer than a batch takes at worst: a send that blocks (10 s: 5 s for the cluster id, 5 s for
-   * metadata), then a delivery timeout (30 s). What a stopped server had claimed waits this long.
+   * Longer than a batch takes at worst: a send that blocks (13 s: 5 s for the cluster id, 5 s for
+   * metadata, 3 s for the schema), then a delivery timeout (30 s). What a stopped server had
+   * claimed waits this long.
    */
   private static final Duration LEASE = Duration.ofSeconds(60);
 

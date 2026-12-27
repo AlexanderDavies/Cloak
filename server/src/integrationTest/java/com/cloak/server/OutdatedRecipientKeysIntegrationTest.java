@@ -44,6 +44,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.common.serialization.ByteArrayDeserializer;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -410,7 +411,10 @@ class OutdatedRecipientKeysIntegrationTest extends IntegrationTestBase {
     }
   }
 
-  /** Ids published for this test's recipient, read until {@code lastId} has arrived. */
+  /**
+   * Ids published for this test's recipient, read until {@code lastId} has arrived. Decodes only
+   * those: other tests put undecodable records on the topic.
+   */
   private List<String> publishedIdsUpTo(String lastId) {
     var props =
         Map.<String, Object>of(
@@ -428,7 +432,7 @@ class OutdatedRecipientKeysIntegrationTest extends IntegrationTestBase {
     valueDeserializer.configure(props, false);
     var ids = new ArrayList<String>();
     try (var consumer =
-        new KafkaConsumer<String, Object>(props, new StringDeserializer(), valueDeserializer)) {
+        new KafkaConsumer<>(props, new StringDeserializer(), new ByteArrayDeserializer())) {
       consumer.subscribe(List.of("cloak.messages.outbound"));
       await()
           .atMost(Duration.ofSeconds(100)) // another context's publisher may hold a row for 60 s
@@ -439,7 +443,10 @@ class OutdatedRecipientKeysIntegrationTest extends IntegrationTestBase {
                     .forEach(
                         r -> {
                           if (recipient.equals(r.key())) {
-                            ids.add(((OutboundEnvelope) r.value()).getMessageId().toString());
+                            var envelope =
+                                (OutboundEnvelope)
+                                    valueDeserializer.deserialize(r.topic(), r.value());
+                            ids.add(envelope.getMessageId().toString());
                           }
                         });
                 return ids.contains(lastId);
