@@ -1,6 +1,6 @@
 # observability Specification
 
-- **Last changed by:** changes/archive/2026-06-11-observability-foundation
+- **Last changed by:** changes/archive/2026-12-26-reliable-delivery
 
 ## Purpose
 The server's metrics, traces and logs: exported over OTLP to the `obs` component, correlated by one trace id from the response envelope to the logs, and free of message content, ciphertext, tokens and personal data.
@@ -56,3 +56,14 @@ No metric, trace or log SHALL contain ciphertext, message content or a user's `s
 #### Scenario: No ciphertext or subject leaks
 - **WHEN** a message round trip has been observed
 - **THEN** no metric, span or log contains its ciphertext, and no metric label contains a `sub`
+
+### Requirement: Delivery health metrics
+The server SHALL export the age of the oldest message still to be published, and counts of failed publishes, dead-lettered records, confirmed messages and expired messages, none of them labelled with a user or message.
+
+#### Scenario: Stuck publishing shows as age
+- **WHEN** messages cannot be published
+- **THEN** the age of the oldest one grows, and returns to zero once all are published
+
+#### Scenario: Dead-lettered record is counted
+- **WHEN** a record is moved to `cloak.messages.dlq`
+- **THEN** the dead-letter count goes up
