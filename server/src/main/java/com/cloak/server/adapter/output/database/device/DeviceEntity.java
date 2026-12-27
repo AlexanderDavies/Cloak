@@ -4,10 +4,14 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
-/** JPA row for {@code device}: routing identity plus the Curve25519 identity public key. */
+/**
+ * JPA row for {@code device}: routing identity plus the Curve25519 identity public key. Rows are
+ * inserted with SQL ({@link DeviceKeyQueries#INSERT_DEVICE}) and updated here.
+ */
 @Entity
 @Table(name = "device")
 class DeviceEntity {
@@ -34,23 +38,13 @@ class DeviceEntity {
   @Column(name = "revoked_at")
   private OffsetDateTime revokedAt;
 
+  /** Raised by every registration; one that read an older version is refused. */
+  @Version
+  @Column(name = "version", nullable = false)
+  private Long version;
+
   /** JPA-required no-args constructor. */
   protected DeviceEntity() {}
-
-  /**
-   * Builds a new device row. Sets {@code algorithm} to {@code "CURVE25519"}; identity key must be
-   * supplied separately via {@link #setIdentityKey(byte[])}.
-   *
-   * @param id device UUID
-   * @param ownerSub authenticated owner subject (Keycloak {@code sub})
-   * @param deviceNumber libsignal device number (&gt;= 1)
-   */
-  DeviceEntity(UUID id, String ownerSub, int deviceNumber) {
-    this.id = id;
-    this.ownerSub = ownerSub;
-    this.deviceNumber = deviceNumber;
-    this.algorithm = "CURVE25519";
-  }
 
   /** Returns the device UUID. */
   UUID getId() {

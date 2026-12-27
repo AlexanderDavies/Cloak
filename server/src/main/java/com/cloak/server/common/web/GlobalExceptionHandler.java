@@ -1,5 +1,6 @@
 package com.cloak.server.common.web;
 
+import com.cloak.server.usecase.ConcurrentRegistrationException;
 import com.cloak.server.usecase.DependencyUnavailableException;
 import com.cloak.server.usecase.DeviceNotFoundException;
 import com.cloak.server.usecase.UpstreamRejectedException;
@@ -136,6 +137,19 @@ public class GlobalExceptionHandler {
     log.warn("Device not found for {}", request.getRequestURI());
     return ResponseEntity.status(HttpStatus.NOT_FOUND)
         .body(WrappedResponse.error(ApiError.of("NOT_FOUND", "Device not found.")));
+  }
+
+  /** Two bundles for one device at the same moment: this one was not stored — map to 409. */
+  @ExceptionHandler(ConcurrentRegistrationException.class)
+  public ResponseEntity<WrappedResponse<Void>> onConcurrentRegistration(
+      ConcurrentRegistrationException ex, HttpServletRequest request) {
+    log.warn("Concurrent registration of one device on {}", request.getRequestURI());
+    return ResponseEntity.status(HttpStatus.CONFLICT)
+        .body(
+            WrappedResponse.error(
+                ApiError.of(
+                    "CONFLICT",
+                    "Another registration of this device was in progress. Please try again.")));
   }
 
   /**

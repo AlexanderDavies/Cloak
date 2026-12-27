@@ -27,6 +27,19 @@ final class DeviceKeyQueries {
       """;
 
   /**
+   * Waits for another first registration of the device that is not committed yet, and returns no id
+   * if there is one in the end. Naming the constraint keeps that apart from every other violation:
+   * a key that another device has still fails.
+   */
+  static final String INSERT_DEVICE =
+      """
+      INSERT INTO device (owner_sub, device_number, public_key, algorithm, registration_id)
+      VALUES (:ownerSub, :deviceNumber, :identityKey, 'CURVE25519', :registrationId)
+      ON CONFLICT ON CONSTRAINT uq_device_owner_number DO NOTHING
+      RETURNING id
+      """;
+
+  /**
    * The messages that expired were for the key being replaced. It does not ask whether a time is
    * set: an expiry that has noted one and not committed yet would be missed, not waited for.
    */

@@ -2,6 +2,7 @@ package com.cloak.server.common.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.cloak.server.usecase.ConcurrentRegistrationException;
 import com.cloak.server.usecase.DependencyUnavailableException;
 import com.cloak.server.usecase.DeviceNotFoundException;
 import com.cloak.server.usecase.UpstreamRejectedException;
@@ -208,6 +209,21 @@ class GlobalExceptionHandlerTest {
     assertThat(error.message()).isEqualTo("Device not found.");
     // Sub must never appear in the wire response (privacy: root CLAUDE.md §0.6).
     assertThat(error.message()).doesNotContain("sub");
+  }
+
+  @Test
+  void concurrentRegistration_returns409_conflict() {
+    ConcurrentRegistrationException ex = new ConcurrentRegistrationException();
+
+    ResponseEntity<WrappedResponse<Void>> response = handler.onConcurrentRegistration(ex, request);
+
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+    assertThat(response.getBody().data()).isNull();
+    assertThat(response.getBody().errors())
+        .containsExactly(
+            ApiError.of(
+                "CONFLICT",
+                "Another registration of this device was in progress. Please try again."));
   }
 
   @Test

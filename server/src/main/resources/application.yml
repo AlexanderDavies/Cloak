@@ -100,6 +100,9 @@ spring:
     hikari:
       data-source-properties:
         options: "-c statement_timeout=5s -c lock_timeout=2s -c idle_in_transaction_session_timeout=10s"
+        # The detail of a constraint violation quotes the row's values (a sub, a key), and errors are logged.
+        # The constraint's name and the SQLState stay.
+        logServerErrorDetail: false
   flyway:
     enabled: true
     # The build copies ../db/migrations (the one copy of the schema) here, so the jar carries them.
