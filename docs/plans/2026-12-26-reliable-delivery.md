@@ -39,7 +39,7 @@ and delivers it. `POST /v1/messages/saved` and an hourly job delete messages, an
 |-----------------------|------|------|-----|
 | `messaging` / Published record is keyed by recipient | Task 2 | `MessagePublishIntegrationTest.publishedRecord_isKeyedByRecipient_withoutCiphertext` | `spec:messaging/published-record-is-keyed-by-recipient` |
 | `messaging` / Kafka outage delays live delivery only | Task 2 | `OutboxIntegrationTest.kafkaOutage_messageIsAccepted_andPublishedAfterwards` | `spec:messaging/kafka-outage-delays-live-delivery-only` |
-| `messaging` / Server stop before publishing | Task 2 | `OutboxIntegrationTest.rowLeftBehindByAStoppedServer_isPublished` | `spec:messaging/server-stop-before-publishing` |
+| `messaging` / Server stop before publishing | Task 2 | `OutboxIntegrationTest.rowLeftBehindByStoppedServer_isPublished` | `spec:messaging/server-stop-before-publishing` |
 | `messaging` / Recipient's open session receives the message | existing, Task 2 | `RoundTripIntegrationTest.aliceToBob_deliveredOverWebSocket_envelopeFieldsCorrect` | `spec:messaging/recipient-s-open-session-receives-the-message` |
 | `messaging` / Closed session is skipped | existing, Task 2 | `OutboundMessageConsumerTest.closedSession_isSkipped` | `spec:messaging/closed-session-is-skipped` |
 | `messaging` / Failing session does not block others | existing, Task 2 | `OutboundMessageConsumerTest.failingSession_doesNotAbortDeliveryToOthers` | `spec:messaging/failing-session-does-not-block-others` |
@@ -233,7 +233,7 @@ and delivers it. `POST /v1/messages/saved` and an hourly job delete messages, an
     - `kafkaOutage_messageIsAccepted_andPublishedAfterwards`: pause the broker container
       (`DockerClientFactory…pauseContainerCmd`, un-paused in `finally`), route; `ACCEPTED` within 1 s and the outbox row remains;
       after un-pausing, the record appears and the row goes.
-    - `rowLeftBehindByAStoppedServer_isPublished`: insert message and outbox row with SQL only, as if the server had stopped
+    - `rowLeftBehindByStoppedServer_isPublished`: insert message and outbox row with SQL only, as if the server had stopped
       before its wake-up; the record appears.
     - `expiredClaim_isTakenOver`: the same with `available_at` one second ahead, which is what a claim by a dead server leaves.
     - `oldestAge_growsWhileStuck_andReturnsToZero`.
