@@ -11,8 +11,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.function.BooleanSupplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.stereotype.Component;
 
 /**
@@ -27,8 +29,8 @@ public class PublishOutboxUseCase {
   private static final int BATCH_SIZE = 100;
 
   /**
-   * Longer than a batch takes at worst: a send that blocks (5 s), then a delivery timeout (30 s).
-   * What a stopped server had claimed waits this long.
+   * Longer than a batch takes at worst: a send that blocks (10 s: 5 s for the cluster id, 5 s for
+   * metadata), then a delivery timeout (30 s). What a stopped server had claimed waits this long.
    */
   private static final Duration LEASE = Duration.ofSeconds(60);
 
@@ -39,6 +41,9 @@ public class PublishOutboxUseCase {
   private final MessageOutboxPort outbox;
   private final MessagePublisherPort publisher;
   private final Counter failures;
+
+  /** As last refreshed: the thread that exports the metrics must never wait for the database. */
+  private volatile double oldestAgeSeconds;
 
   /**
    * Creates the use case.
@@ -55,7 +60,7 @@ public class PublishOutboxUseCase {
         Counter.builder("cloak.outbox.failures")
             .description("Count of failed attempts to publish a stored message.")
             .register(registry);
-    Gauge.builder("cloak.outbox.oldest.age", outbox, o -> o.oldestAge().toMillis() / 1000.0)
+    Gauge.builder("cloak.outbox.oldest.age", () -> oldestAgeSeconds)
         .description("Age of the oldest stored message still to be published.")
         .baseUnit("seconds")
         .register(registry);
@@ -64,12 +69,20 @@ public class PublishOutboxUseCase {
   /**
    * Publishes everything that is due, a batch at a time, in the order it was stored. Ends early
    * after a batch with a failure, whose entries are due again a little later.
+   *
+   * @param stopping asked before each batch: once true, no more are claimed
    */
-  public void publishPending() {
-    List<OutboxEntry> batch;
-    do {
-      batch = outbox.claim(BATCH_SIZE, LEASE);
-    } while (!batch.isEmpty() && publish(batch));
+  public void publishPending(BooleanSupplier stopping) {
+    boolean more = true;
+    while (more && !stopping.getAsBoolean()) {
+      List<OutboxEntry> batch = outbox.claim(BATCH_SIZE, LEASE);
+      more = !batch.isEmpty() && publish(batch);
+    }
+  }
+
+  /** Brings the exported age of the oldest entry up to date. */
+  public void refreshOldestAge() {
+    oldestAgeSeconds = outbox.oldestAge().toMillis() / 1000.0;
   }
 
   /** Whether every entry was published. */
@@ -83,7 +96,7 @@ public class PublishOutboxUseCase {
         sends.get(i).get();
         outbox.remove(id);
       } catch (ExecutionException e) {
-        failure = e.getCause().getClass().getName();
+        failure = NestedExceptionUtils.getMostSpecificCause(e).getClass().getName();
         failures.increment();
         outbox.retryAfter(id, RETRY_DELAY);
       } catch (InterruptedException e) {

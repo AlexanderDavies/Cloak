@@ -4,7 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
-import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 
@@ -30,6 +31,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.IllegalTransactionStateException;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -98,8 +100,8 @@ class OutboxIntegrationTest extends IntegrationTestBase {
   void oldestAge_growsWhileStuck_andReturnsToZero() {
     insertMessageAndRow("now() + interval '1 hour'", "now() - interval '10 minutes'");
 
+    await().atMost(Duration.ofSeconds(10)).until(() -> oldestAge() >= 600);
     double age = oldestAge();
-    assertThat(age).isGreaterThanOrEqualTo(600);
     await().atMost(Duration.ofSeconds(10)).until(() -> oldestAge() >= age + 1);
 
     jdbc.update("UPDATE message_outbox SET available_at = now() WHERE message_id = ?::uuid", id);
@@ -128,20 +130,90 @@ class OutboxIntegrationTest extends IntegrationTestBase {
         .isInstanceOf(IllegalTransactionStateException.class);
   }
 
+  /**
+   * The rows are due only once this test has them locked, and stay locked until it is over, so no
+   * publisher can take them. What the claims here take of other tests' rows is rolled back.
+   */
+  @Test
+  void claim_skipsLockedRows_givesIdOrder_andKeepsTheRowsFromTheNextClaim() {
+    var ids = List.of(randomId(), randomId(), randomId());
+    ids.forEach(each -> insertMessageAndRow(each, "now() + interval '3 seconds'", "now()"));
+    var elsewhere = new TransactionTemplate(tx.getTransactionManager());
+    elsewhere.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+
+    tx.executeWithoutResult(
+        holder -> {
+          holder.setRollbackOnly();
+          assertThat(lockNotYetDue(ids)).isEqualTo(3);
+          await().atMost(Duration.ofSeconds(8)).until(() -> due(ids) == 3);
+
+          elsewhere.executeWithoutResult(
+              other -> {
+                other.setRollbackOnly();
+                assertThat(claimedOf(ids)).as("locked by another transaction").isEmpty();
+              });
+
+          // Newest first, so that the table's own order is not the id order. now() is this
+          // transaction's start, when the rows were not due yet.
+          for (String each : ids.reversed()) {
+            jdbc.update(
+                "UPDATE message_outbox SET available_at = now() - interval '1 second'"
+                    + " WHERE message_id = ?::uuid",
+                each);
+          }
+          assertThat(claimedOf(ids)).as("free").containsExactlyElementsOf(ids);
+          assertThat(claimedOf(ids)).as("claimed before").isEmpty();
+        });
+
+    ids.forEach(each -> jdbc.update("DELETE FROM encrypted_message WHERE id = ?::uuid", each));
+  }
+
+  /** Those of {@code ids} that a claim takes, in the order it gives them. */
+  private List<String> claimedOf(List<String> ids) {
+    return outbox.claim(1000, Duration.ofSeconds(60)).stream()
+        .map(entry -> entry.messageId().value())
+        .filter(ids::contains)
+        .toList();
+  }
+
+  private int lockNotYetDue(List<String> ids) {
+    return jdbc.queryForList(
+            "SELECT id FROM message_outbox WHERE message_id = ANY (?::uuid[])"
+                + " AND available_at > clock_timestamp() FOR UPDATE",
+            (Object) ids.toArray(String[]::new))
+        .size();
+  }
+
+  private int due(List<String> ids) {
+    return jdbc.queryForObject(
+        "SELECT count(*) FROM message_outbox WHERE message_id = ANY (?::uuid[])"
+            + " AND available_at < clock_timestamp()",
+        Integer.class,
+        (Object) ids.toArray(String[]::new));
+  }
+
+  private static String randomId() {
+    return UUID.randomUUID().toString();
+  }
+
   private void insertMessageAndRow(String availableAt, String createdAt) {
+    insertMessageAndRow(id, availableAt, createdAt);
+  }
+
+  private void insertMessageAndRow(String messageId, String availableAt, String createdAt) {
     tx.executeWithoutResult(
         status -> {
           jdbc.update(
               "INSERT INTO encrypted_message (id, sender_sub, recipient_sub, ciphertext,"
                   + " conversation_id, sender_device_id, recipient_device_id, message_type)"
                   + " VALUES (?::uuid, 'outbox-sender', 'outbox-recipient', ?, ?, 1, 1, 2)",
-              id,
+              messageId,
               new byte[] {1},
               ConversationId.canonical("outbox-sender", "outbox-recipient"));
           jdbc.update(
               "INSERT INTO message_outbox (message_id, available_at, created_at)"
                   + " VALUES (?::uuid, %s, %s)".formatted(availableAt, createdAt),
-              id);
+              messageId);
         });
   }
 
@@ -185,12 +257,11 @@ class OutboxIntegrationTest extends IntegrationTestBase {
 
     @Test
     void liveMessage_isPublishedWithoutWaitingForThePoll() {
-      verify(publishOutbox, timeout(10_000).atLeastOnce()).publishPending(); // the poll at start
-      clearInvocations(publishOutbox);
+      verify(publishOutbox, never()).publishPending(any()); // no poll at the start either
 
       route(routeMessage, UUID.randomUUID().toString());
 
-      verify(publishOutbox, timeout(5_000).atLeastOnce()).publishPending();
+      verify(publishOutbox, timeout(5_000).atLeastOnce()).publishPending(any());
     }
   }
 }

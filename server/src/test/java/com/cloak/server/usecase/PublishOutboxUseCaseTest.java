@@ -17,9 +17,15 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentSkipListMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.LongStream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
+@ExtendWith(OutputCaptureExtension.class)
 class PublishOutboxUseCaseTest {
 
   private static final Duration RETRY_DELAY = Duration.ofSeconds(5);
@@ -128,8 +134,61 @@ class PublishOutboxUseCaseTest {
     assertThat(outbox.rows).containsOnlyKeys(1L);
   }
 
+  @Test
+  void stopping_endsTheRunAfterTheBatch() {
+    outbox.hold(150);
+    var stopping = new AtomicBoolean();
+    var useCase =
+        new PublishOutboxUseCase(
+            outbox,
+            entry -> {
+              stopping.set(true);
+              return CompletableFuture.completedFuture(null);
+            },
+            meters);
+
+    useCase.publishPending(stopping::get);
+
+    assertThat(outbox.rows).hasSize(50);
+    assertThat(outbox.leases).hasSize(1); // the rest was not claimed either
+  }
+
+  @Test
+  void failure_isLoggedByTheClassOfItsRootCause(CapturedOutput output) {
+    outbox.hold(1);
+    var cause = new TimeoutException("names bob");
+
+    publishPendingWith(
+        entry ->
+            CompletableFuture.failedFuture(
+                new IllegalStateException("wrapper", new IllegalArgumentException(cause))));
+
+    assertThat(output.getAll().lines().filter(line -> line.contains("trying again")))
+        .singleElement()
+        .asString()
+        .contains(TimeoutException.class.getName())
+        .doesNotContain("bob", "wrapper", IllegalStateException.class.getName());
+  }
+
+  // The metrics export thread reads it, and must not wait for a database that is down.
+  @Test
+  void ageGauge_readsTheLastRefresh_notTheOutbox() {
+    var useCase = new PublishOutboxUseCase(outbox, entry -> null, meters);
+    outbox.oldestAge = Duration.ofMillis(1500);
+
+    assertThat(age()).isZero();
+    useCase.refreshOldestAge();
+    outbox.oldestAge = Duration.ofSeconds(9);
+
+    assertThat(age()).isEqualTo(1.5);
+  }
+
+  private double age() {
+    return meters.get("cloak.outbox.oldest.age").gauge().value();
+  }
+
   private void publishPendingWith(MessagePublisherPort publisher) {
-    new PublishOutboxUseCase(outbox, publisher, meters).publishPending();
+    new PublishOutboxUseCase(outbox, publisher, meters).publishPending(() -> false);
   }
 
   private double failures() {
@@ -142,6 +201,7 @@ class PublishOutboxUseCaseTest {
     final ConcurrentSkipListMap<Long, OutboxEntry> rows = new ConcurrentSkipListMap<>();
     final Map<Long, Duration> retries = new ConcurrentHashMap<>();
     final List<Duration> leases = new ArrayList<>();
+    Duration oldestAge = Duration.ZERO;
     private long claimedUpTo;
 
     void hold(int count) {
@@ -178,7 +238,7 @@ class PublishOutboxUseCaseTest {
 
     @Override
     public Duration oldestAge() {
-      return Duration.ZERO;
+      return oldestAge;
     }
   }
 }
