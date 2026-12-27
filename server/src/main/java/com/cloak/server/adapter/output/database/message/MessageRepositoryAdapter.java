@@ -13,7 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Writes with {@link JdbcClient}, for the {@code ON CONFLICT} and row lock that make a repeated
- * message safe; reads one message back with JPA.
+ * message safe; reads one message with JPA.
  */
 @Repository
 class MessageRepositoryAdapter implements MessageRepositoryPort {
@@ -51,6 +51,11 @@ class MessageRepositoryAdapter implements MessageRepositoryPort {
   @Override
   public Optional<Message> find(MessageId id) {
     return jpa.findById(UUID.fromString(id.value())).map(mapper::toDomain);
+  }
+
+  @Override
+  public Optional<Message> findDeliverable(MessageId id) {
+    return jpa.findDeliverable(UUID.fromString(id.value())).map(mapper::toDomain);
   }
 
   private SaveOutcome repeatOf(StoredCopy stored, UUID id, Message message) {

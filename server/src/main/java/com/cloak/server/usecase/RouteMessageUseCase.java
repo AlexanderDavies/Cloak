@@ -5,7 +5,7 @@ import com.cloak.server.domain.message.ConversationId;
 import com.cloak.server.domain.message.Message;
 import com.cloak.server.domain.message.MessageId;
 import com.cloak.server.port.output.device.RecipientKeyLockPort;
-import com.cloak.server.port.output.message.MessagePublisherPort;
+import com.cloak.server.port.output.message.MessageOutboxPort;
 import com.cloak.server.port.output.message.MessageRepositoryPort;
 import com.cloak.server.port.output.message.SaveOutcome;
 import io.micrometer.core.instrument.Counter;
@@ -20,9 +20,9 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Persists then publishes a routed message (§5.2 persist-then-publish), unless it was encrypted for
- * a key the recipient has since replaced. A repeat of a stored message is accepted and not
- * published again.
+ * Stores a routed message together with an outbox row that has it published after the commit (§5.2
+ * persist-then-publish), unless it was encrypted for a key the recipient has since replaced. A
+ * repeat of a stored message is accepted and not published again.
  */
 @Component
 public class RouteMessageUseCase {
@@ -42,7 +42,7 @@ public class RouteMessageUseCase {
   private static final Logger log = LoggerFactory.getLogger(RouteMessageUseCase.class);
 
   private final MessageRepositoryPort repository;
-  private final MessagePublisherPort publisher;
+  private final MessageOutboxPort outbox;
   private final RecipientKeyLockPort recipientKeys;
   private final TransactionTemplate tx;
   // Business-event counters (§10.4). They carry no sub, key or ciphertext: counts only.
@@ -53,24 +53,24 @@ public class RouteMessageUseCase {
    * Creates the use case.
    *
    * @param repository persistence port (stores ciphertext byte-for-byte)
-   * @param publisher delivery-backbone port (Kafka)
+   * @param outbox messages to publish onto the delivery backbone
    * @param recipientKeys locks and returns the recipient's current identity key
-   * @param tx transaction template wrapping the key check and the persist step
+   * @param tx transaction template wrapping the key check, the persist step and the outbox row
    * @param registry meter registry for the routed and refused counters
    */
   public RouteMessageUseCase(
       MessageRepositoryPort repository,
-      MessagePublisherPort publisher,
+      MessageOutboxPort outbox,
       RecipientKeyLockPort recipientKeys,
       TransactionTemplate tx,
       MeterRegistry registry) {
     this.repository = repository;
-    this.publisher = publisher;
+    this.outbox = outbox;
     this.recipientKeys = recipientKeys;
     this.tx = tx;
     this.routed =
         Counter.builder("cloak.messages.routed")
-            .description("Count of messages persisted and published for delivery.")
+            .description("Count of messages persisted for delivery.")
             .register(registry);
     this.refused =
         Counter.builder("cloak.messages.refused")
@@ -79,10 +79,10 @@ public class RouteMessageUseCase {
   }
 
   /**
-   * Persists the message in a transaction, then tells the sender and publishes it for delivery
-   * after commit. A message naming an identity key other than the recipient's current one is
-   * neither stored nor published. A repeat of a stored message is answered as accepted, and neither
-   * published nor counted.
+   * Persists the message and its outbox row in a transaction, then tells the sender. Publishing
+   * happens on another thread, so the answer never waits for Kafka. A message naming an identity
+   * key other than the recipient's current one is neither stored nor published. A repeat of a
+   * stored message is answered as accepted, and neither published nor counted.
    *
    * @param cmd the routing command (sender already resolved from the authenticated principal)
    * @param receipt told the outcome exactly once; not at all if the frame is invalid, the message
@@ -143,7 +143,6 @@ public class RouteMessageUseCase {
     }
     send(receipt, message.id(), RouteOutcome.ACCEPTED); // stored: true whatever Kafka then does
     if (saved.get() == SaveOutcome.STORED) {
-      publisher.publish(message); // publish after commit (§5.2 persist-then-publish)
       routed.increment();
     }
   }
@@ -168,8 +167,15 @@ public class RouteMessageUseCase {
    */
   private Optional<SaveOutcome> storeUnlessKeyReplaced(Message message) {
     return tx.execute(
-        status ->
-            namesCurrentKey(message) ? Optional.of(repository.save(message)) : Optional.empty());
+        status -> namesCurrentKey(message) ? Optional.of(store(message)) : Optional.empty());
+  }
+
+  private SaveOutcome store(Message message) {
+    SaveOutcome outcome = repository.save(message);
+    if (outcome == SaveOutcome.STORED) {
+      outbox.add(message.id());
+    }
+    return outcome;
   }
 
   private boolean namesCurrentKey(Message message) {

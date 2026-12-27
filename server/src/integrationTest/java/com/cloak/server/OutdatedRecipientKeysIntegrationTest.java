@@ -4,6 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
 
 import com.cloak.server.adapter.output.kafka.message.OutboundEnvelope;
 import com.cloak.server.domain.device.DeviceKeyBundle;
@@ -15,7 +18,7 @@ import com.cloak.server.domain.message.Message;
 import com.cloak.server.domain.message.MessageId;
 import com.cloak.server.port.output.device.DeviceKeyRepositoryPort;
 import com.cloak.server.port.output.device.RecipientKeyLockPort;
-import com.cloak.server.port.output.message.MessagePublisherPort;
+import com.cloak.server.port.output.message.MessageOutboxPort;
 import com.cloak.server.port.output.message.MessageRepositoryPort;
 import com.cloak.server.port.output.message.SaveOutcome;
 import com.cloak.server.support.IntegrationTestBase;
@@ -60,7 +63,7 @@ class OutdatedRecipientKeysIntegrationTest extends IntegrationTestBase {
 
   @Autowired RouteMessageUseCase useCase;
   @Autowired MessageRepositoryPort repository;
-  @Autowired MessagePublisherPort publisher;
+  @Autowired MessageOutboxPort outbox;
   @Autowired DeviceKeyRepositoryPort devices;
   @Autowired RecipientKeyLockPort recipientKeys;
   @Autowired TransactionTemplate tx;
@@ -167,8 +170,13 @@ class OutdatedRecipientKeysIntegrationTest extends IntegrationTestBase {
           public Optional<Message> find(MessageId messageId) {
             return repository.find(messageId);
           }
+
+          @Override
+          public Optional<Message> findDeliverable(MessageId messageId) {
+            return repository.findDeliverable(messageId);
+          }
         };
-    var held = useCaseWith(heldRepository, publisher);
+    var held = useCaseWith(heldRepository, outbox);
     var outcomes = new ArrayList<RouteOutcome>();
 
     var routing = CompletableFuture.runAsync(() -> held.route(command(id, old), outcomes::add));
@@ -243,7 +251,8 @@ class OutdatedRecipientKeysIntegrationTest extends IntegrationTestBase {
   }
 
   @Test
-  void receipt_isSentBeforePublishing_andItsFailureDoesNotStopIt(CapturedOutput output) {
+  void receipt_isSentOnceMessageAndOutboxRowAreStored_andItsFailureIsOnlyLogged(
+      CapturedOutput output) {
     var steps = new ArrayList<String>();
     MessageRepositoryPort orderedStore =
         new MessageRepositoryPort() {
@@ -257,8 +266,22 @@ class OutdatedRecipientKeysIntegrationTest extends IntegrationTestBase {
           public Optional<Message> find(MessageId messageId) {
             return Optional.empty();
           }
+
+          @Override
+          public Optional<Message> findDeliverable(MessageId messageId) {
+            return Optional.empty();
+          }
         };
-    var fake = useCaseWith(orderedStore, message -> steps.add("publish"));
+    MessageOutboxPort orderedOutbox = mock(MessageOutboxPort.class);
+    doAnswer(
+            add ->
+                steps.add(
+                    TransactionSynchronizationManager.isActualTransactionActive()
+                        ? "outbox row"
+                        : "outbox row outside the transaction"))
+        .when(orderedOutbox)
+        .add(any());
+    var fake = useCaseWith(orderedStore, orderedOutbox);
     var receipts = new AtomicInteger();
     var id = UUID.randomUUID().toString();
 
@@ -276,7 +299,7 @@ class OutdatedRecipientKeysIntegrationTest extends IntegrationTestBase {
                     }))
         .doesNotThrowAnyException();
 
-    assertThat(steps).containsExactly("store", "receipt ACCEPTED", "publish");
+    assertThat(steps).containsExactly("store", "outbox row", "receipt ACCEPTED");
     assertThat(receipts).hasValue(1);
     assertThat(output.getAll().lines().filter(line -> line.contains("Receipt not sent")))
         .singleElement()
@@ -319,8 +342,8 @@ class OutdatedRecipientKeysIntegrationTest extends IntegrationTestBase {
   }
 
   private RouteMessageUseCase useCaseWith(
-      MessageRepositoryPort store, MessagePublisherPort publish) {
-    return new RouteMessageUseCase(store, publish, recipientKeys, tx, new SimpleMeterRegistry());
+      MessageRepositoryPort store, MessageOutboxPort outboxRows) {
+    return new RouteMessageUseCase(store, outboxRows, recipientKeys, tx, new SimpleMeterRegistry());
   }
 
   private RouteMessageCommand command(String id, byte[] recipientKey) {

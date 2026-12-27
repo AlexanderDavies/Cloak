@@ -1,8 +1,15 @@
 package com.cloak.server.support;
 
+import static org.awaitility.Awaitility.await;
+
 import dasniko.testcontainers.keycloak.KeycloakContainer;
 import jakarta.ws.rs.core.Response;
+import java.time.Duration;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import org.apache.kafka.clients.admin.Admin;
+import org.apache.kafka.clients.admin.AdminClientConfig;
 import org.keycloak.admin.client.Keycloak;
 import org.keycloak.representations.idm.CredentialRepresentation;
 import org.keycloak.representations.idm.UserRepresentation;
@@ -10,6 +17,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.Network;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -156,6 +164,34 @@ public abstract class IntegrationTestBase {
   /** Host-reachable Kafka bootstrap servers, for tests that consume directly off the broker. */
   protected static String kafkaBootstrapServers() {
     return KAFKA.getBootstrapServers();
+  }
+
+  /**
+   * Runs {@code test} with the shared broker frozen: connections stay open and nothing answers.
+   * Every context uses this broker, so it always runs on afterwards, and has answered again before
+   * this returns.
+   */
+  protected static void whileKafkaIsPaused(Runnable test) {
+    var docker = DockerClientFactory.instance().client();
+    docker.pauseContainerCmd(KAFKA.getContainerId()).exec();
+    try {
+      test.run();
+    } finally {
+      docker.unpauseContainerCmd(KAFKA.getContainerId()).exec();
+      awaitKafkaAnswers();
+    }
+  }
+
+  private static void awaitKafkaAnswers() {
+    try (var admin =
+        Admin.create(
+            Map.<String, Object>of(
+                AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, kafkaBootstrapServers()))) {
+      await()
+          .atMost(Duration.ofSeconds(60))
+          .ignoreExceptions()
+          .until(() -> !admin.describeCluster().nodes().get(5, TimeUnit.SECONDS).isEmpty());
+    }
   }
 
   @DynamicPropertySource

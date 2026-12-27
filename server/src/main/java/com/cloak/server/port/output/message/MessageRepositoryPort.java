@@ -24,4 +24,13 @@ public interface MessageRepositoryPort {
    * @return the message if present, otherwise empty
    */
   Optional<Message> find(MessageId id);
+
+  /**
+   * Looks up a message to deliver.
+   *
+   * @param id the message identity
+   * @return the message; empty when it is not stored, or names an identity key its device no longer
+   *     has, so that nobody could open it
+   */
+  Optional<Message> findDeliverable(MessageId id);
 }
