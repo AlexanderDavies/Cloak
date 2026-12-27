@@ -141,6 +141,46 @@ and delivers it. `POST /v1/messages/saved` and an hourly job delete messages, an
 | Date | Type | Note |
 |------|------|------|
 | 2026-12-27 | Ruling | Task 1: a repeat that names no key is accepted and never replaces the stored copy; step 3.4 applies only to a repeat naming the current key. Design 1.2 and the contract say so. |
+| 2026-12-27 | Ruling | the lock order of routing (device, message) and expiry (message, device) may differ only when a 30-day-old message is repeated while it expires; Task 5 locks the devices first or shows it cannot deadlock — cheap to settle there — if wrong, one repeat fails and the app sends it again. |
+| 2026-12-27 | Ruling | Task 1: review minors 1 to 3 go into fix round 1 — they are one-line changes in the same code, and minor 3 guards against a silent loss — costs nothing if wrong. |
+| 2026-12-27 | minor (deferred) | Task 1: running out of insert attempts in `save` is untested (needs four deletions in a row). |
+| 2026-12-27 | minor (deferred) | Task 1: the rollback when the replacement insert stores no row is untested; a temporary BEFORE INSERT trigger could force it. |
+| 2026-12-27 | Ruling | Task 2: test renamed to rowLeftBehindByStoppedServer_isPublished (Checkstyle); plan's coverage table follows — cosmetic. |
+| 2026-12-27 | Ruling | Task 2 concern "Schema Registry that hangs" goes to Task 3: set a timeout on the registry client there — it owns outages — at worst a duplicate until then. |
+| 2026-12-27 | minor (deferred) | Task 2: poll, claim and age gauge may export small traces of their own every second (not measured); check in Task 7's acceptance, filter if real. |
+| 2026-12-27 | Ruling | Task 2: review minors 1 to 5 go into fix round 1 with the Important one — small, same code, and they concern outages and shutdown — costs a longer round if wrong. The age is refreshed by the scheduled poll and the gauge reads the cached value. |
+| 2026-12-27 | minor (deferred) | Task 2: with producer metadata but a cluster id lookup that keeps failing, each send of a batch could block 5 s, past the 40 s estimate — duplicates at worst (untested, unlikely). |
+| 2026-12-27 | Ruling | Task 5 must keep a long expiry run from delaying the outbox poll (they may share one scheduler thread): check spring.task.scheduling.pool.size or virtual threads there. |
+| 2026-12-27 | minor (deferred) | Task 2: the 5 s admin limit also bounds topic creation at startup; a slow broker could leave an attempt unfinished until the next start (create-topics.sh creates them too). |
+| 2026-12-27 | minor (deferred) | Task 2: the age gauge keeps its last value while the database is down. |
+| 2026-12-27 | Ruling | Task 3: EOFException and Avro's InvalidNumberEncodingException are not outages although they are IOExceptions — a truncated record would otherwise block its partition for ever — if wrong, a record cut off by an outage is set aside and stays in the backlog. |
+| 2026-12-27 | Ruling | Task 3: cloak.messages.dlq gets segment.ms of 1 day (86400000), so 7 days' retention means about 8 days at most and not 14 — the record names a recipient — costs a few small segments. |
+| 2026-12-27 | Ruling | Task 3: registry answers 401, 403, 408 and 429 count as outages (wait), other 4xx such as 404 set the record aside — wrong credentials or throttling are not the record's fault, and would empty the topic into the dead letters — if wrong, live delivery waits, with warnings in the log, until the setting is fixed; the backlog still serves the messages. |
+| 2026-12-27 | Ruling | Task 3: review minors 3 (server-side SQLStates such as 53xxx and 57P01 count as outages) and 4 (ThreadLocal cleared) go into fix round 1 — 3 can wrongly set records aside in a long database outage, which the spec forbids. |
+| 2026-12-27 | minor (deferred) | Task 3: no pgjdbc socketTimeout, so a frozen database can hold the consumer past max.poll.interval.ms and delay a stop (redelivered, not lost); it is a setting for the whole server and predates the change. |
+| 2026-12-27 | minor (deferred) | Task 3: Hikari connection-timeout is the default 30 s, so a stop during a real database outage can take that long. |
+| 2026-12-27 | minor (deferred) | Task 3: the registry client 7.6.0 does not retry; an upgrade to 8.x needs max.retries 0 or the send budget breaks. |
+| 2026-12-27 | minor (deferred) | Task 3: topic settings are applied at start only; with Kafka down then, the old retention stays until the next start or create-topics.sh. |
+| 2026-12-27 | minor (deferred) | Task 3: AvroLengths has no depth limit for self-referencing schemas; neither envelope schema is recursive. |
+| 2026-12-27 | Ruling | Task 4: review minors 1 to 3 go into fix round 1 (fixed lock order, delivery after a repeat, several rows in one deletion) — small and in the same code. |
+| 2026-12-27 | Ruling | Task 4: a late confirmation of a copy since replaced for new keys would delete the new copy — no contract change; part 2 (app) must drop pending confirmations when the device's keys change. The server neither delivers nor lists copies for old keys, so only a confirmation in flight across a key change could do it — if wrong, one message a sender repeated in that moment is lost to the recipient. CARRY INTO PART 2'S DESIGN. |
+| 2026-12-27 | minor (deferred) | Task 4: message ingest (/ws) uses the lenient UUID.fromString too, so a malformed messageId is stored under another id than the one written; predates the change, Cloak's app always sends well-formed ids. |
+| 2026-12-27 | Ruling | Task 5: a batch is three statements in one transaction (devices locked first, in id order), not one — the single statement failed against a concurrent repeat — subject to the review. |
+| 2026-12-27 | Ruling | Task 5: approved, but minors 1 to 5 and 7 get one fix round — the job deletes for good, and a wrong setting could delete everything — costs one short round. |
+| 2026-12-27 | minor (deferred) | Task 5: a sender can wait up to 2 s behind an expiry batch that itself waits for another device; past the limit the frame gets no receipt and is sent again. |
+| 2026-12-27 | minor (deferred) | Task 5: if the 500 oldest due messages are all locked, newer due ones wait for the next run. |
+| 2026-12-27 | Ruling | Task 5: possible flake in MessageExpiryIntegrationTest.runEndsAfterItsBatch (stubbing a spy that the running job may be calling) is fixed in Task 7. |
+| 2026-12-27 | Ruling | Task 6: PESSIMISTIC_FORCE_INCREMENT in place of the optimistic mode, INSERT … ON CONFLICT for a new device, and logServerErrorDetail=false for the whole server are accepted, subject to the review — the first two give the 409 the spec asks for, the third keeps sub and key out of the log. |
+| 2026-12-27 | minor (deferred) | Task 6: two identical first bundles can still give 500 instead of 409 when both pass the named constraint's check inside one INSERT (read, not reproduced); nothing mixes, a repeat succeeds. |
+| 2026-12-27 | minor (deferred) | Task 6: fetching a bundle reads its keys in three statements without a device lock, so a registration in between can give the fetcher keys of two bundles; predates the change, stored keys stay whole. |
+| 2026-12-27 | minor (deferred) | Task 6: Postgres's own container log still writes DETAIL lines with key values on a violation (log_error_verbosity); predates the change. |
+| 2026-12-27 | Ruling | Task 6: two comment corrections (Flyway's connection is not covered by logServerErrorDetail; the version rises again on any changed device row) go into Task 7. |
+| 2026-12-27 | Ruling | Task 7: approved; its wording findings (1 to 7) are fixed before the final review, since stale docs mislead — finding 8 (Tomcat counts characters, the contract says bytes) stands: no frame within the contract is refused, and frames are ASCII. |
+| 2026-12-27 | Note | Task 7: app/README.md:161-166 says the live path skips a stored id, which is untrue until part 2: CARRY INTO PART 2. |
+| 2026-12-27 | Note | Task 7: needs the USER's approval: server/CLAUDE.md Project notes ("Kafka records carry ciphertext and identifiers only", use-case list) — ask before or with the PR. |
+| 2026-12-27 | Note | Task 7 step 7: ACCEPTANCE (today's app, temporary simulators, server at bf3ed20): chat both ways PASS; Kafka stopped, sent, "Sent" at once, 1 outbox row, arrived 5 s after Kafka started, outbox 0 PASS; 5,000 characters arrived PASS; next message on the same connection stored and sent PASS; saved endpoint 204/400/204/204 with right rows PASS; topic settings PASS; server log scan (subs, names, keys, ciphertext, words, tokens) 0 hits. |
+| 2026-12-27 | Note | FOUND: app bug, predates this branch: after a 5,000-character message, the next message freezes the recipient's chat (main thread 100% in LazyVStack layout, ChatThreadView scrollToEnd/scrollTo), also after a restart when the chat is opened. Frame was ~7,200 characters, so the old 8,192 limit let it through too. Evidence: freeze-sample.txt, B-now.png here. Needs its own fix (bug, app); tell the user. |
+| 2026-12-27 | Ruling | trace noise is real (about 2 root traces a second while idle: "task outboxPublisherJob.poll" and "connection") — filter it in this branch — it would bury real traces and cost storage. |
 
 ---
 
@@ -158,7 +198,7 @@ and delivers it. `POST /v1/messages/saved` and an hourly job delete messages, an
 **Interfaces:**
 - Produces: `enum SaveOutcome { STORED, ALREADY_STORED, ID_TAKEN }`; `SaveOutcome MessageRepositoryPort.save(Message)`.
 
-- [ ] **Step 1: Write the failing tests** in `RepeatedMessageIntegrationTest`, routing through `RouteMessageUseCase` with random
+- [x] **Step 1: Write the failing tests** in `RepeatedMessageIntegrationTest`, routing through `RouteMessageUseCase` with random
   `sub`s, tagged as in the coverage table:
   - `repeat_isAccepted_andTheFirstCopyIsKept`: route id X with ciphertext `{1}`, then X with `{2}`; both outcomes are
     `ACCEPTED`, the stored ciphertext is `{1}`, `created_at` is unchanged, and `cloak.messages.routed` rose by 1.
@@ -169,8 +209,8 @@ and delivers it. `POST /v1/messages/saved` and an hourly job delete messages, an
   - `anotherSendersId_isRejected_andTheMessageIsUnchanged`: over `/ws` as alice and bob, following
     `MessageReceiptIntegrationTest`; the second sender gets `rejected`, and the row is unchanged.
   - `sameSenderOtherRecipient_isRejected` and `sameSenderOtherDevice_isRejected`: `InvalidFrameException`, row unchanged.
-- [ ] **Step 2: Run them.** Expected: FAIL; today the stored ciphertext is overwritten.
-- [ ] **Step 3: Implement `save`** in one transaction (`@Transactional`, joining the caller's), with `JdbcClient`:
+- [x] **Step 2: Run them.** Expected: FAIL; today the stored ciphertext is overwritten.
+- [x] **Step 3: Implement `save`** in one transaction (`@Transactional`, joining the caller's), with `JdbcClient`:
   1. `INSERT … ON CONFLICT (id) DO NOTHING`; one row → `STORED`.
   2. Otherwise select the row `FOR UPDATE`. If it is gone (deleted meanwhile), go back to 1, at most 3 times, then throw
      `IllegalStateException` naming nothing.
@@ -178,11 +218,11 @@ and delivers it. `POST /v1/messages/saved` and an hourly job delete messages, an
   4. The stored `recipient_identity_key` is not null and is not the current `public_key` of that device → delete the row and
      insert the new one → `STORED`.
   5. Otherwise `ALREADY_STORED`.
-- [ ] **Step 4: Use it in `RouteMessageUseCase`:** `STORED` as today; `ALREADY_STORED` sends `ACCEPTED` and neither publishes nor
+- [x] **Step 4: Use it in `RouteMessageUseCase`:** `STORED` as today; `ALREADY_STORED` sends `ACCEPTED` and neither publishes nor
   counts; `ID_TAKEN` throws `InvalidFrameException("messageId belongs to another message")`, which the handler already answers
   with `rejected`.
-- [ ] **Step 5: Run** the new class, then `./gradlew check`. Expected: PASS.
-- [ ] **Step 6: Commit** `feat(server): a repeated message is stored and answered as one`.
+- [x] **Step 5: Run** the new class, then `./gradlew check`. Expected: PASS.
+- [x] **Step 6: Commit** `feat(server): a repeated message is stored and answered as one`.
 
 ### Task 2: Outbox, and delivery from the stored copy
 
@@ -220,13 +260,13 @@ and delivers it. `POST /v1/messages/saved` and an hourly job delete messages, an
   - `PublishOutboxUseCase.publishPending()`; metrics `cloak.outbox.oldest.age` (gauge, seconds) and `cloak.outbox.failures`
     (counter).
 
-- [ ] **Step 1: Write the failing use-case tests** (`PublishOutboxUseCaseTest`, fakes for both ports):
+- [x] **Step 1: Write the failing use-case tests** (`PublishOutboxUseCaseTest`, fakes for both ports):
   - `published_rowIsRemoved_onlyAfterTheAcknowledgement`: the row is still there until the future completes.
   - `failedPublish_rowIsKept_andTriedAgainAfter5Seconds`: `retryAfter(id, 5 s)` is called, and the failure counter rises.
   - `sendThatThrows_stopsTheBatch`: with 3 rows and the first `publish` throwing, the other two are not sent and all three get
     `retryAfter`; one call therefore never blocks for more than one `max.block.ms`.
   - `moreThanOneBatch_isPublishedInOrder`: 150 rows are published in id order.
-- [ ] **Step 2: Write the failing integration tests:**
+- [x] **Step 2: Write the failing integration tests:**
   - `MessagePublishIntegrationTest.publishedRecord_isKeyedByRecipient_withoutCiphertext`: route a message; the record's key is the
     recipient, its fields are the three above, and the raw record bytes do not contain the 32 random ciphertext bytes.
   - `OutboxIntegrationTest`, in a context with `max.block.ms`, `request.timeout.ms` = 1000 and `delivery.timeout.ms` = 2000:
@@ -244,11 +284,11 @@ and delivers it. `POST /v1/messages/saved` and an hourly job delete messages, an
   - `OutboundMessageConsumerTest`: the frame is built from the stored message, whose fields differ from the record's where the
     record still has them; `notDeliverable_sendsNothing`; `recordFromBeforeTheUpgrade_isStillRead` decodes bytes written with the
     old schema (kept as a test resource) using the new class.
-- [ ] **Step 3: Run them.** Expected: FAIL to compile, then FAIL.
-- [ ] **Step 4: Implement storing.** `RouteMessageUseCase(MessageRepositoryPort, MessageOutboxPort, RecipientKeyLockPort,
+- [x] **Step 3: Run them.** Expected: FAIL to compile, then FAIL.
+- [x] **Step 4: Implement storing.** `RouteMessageUseCase(MessageRepositoryPort, MessageOutboxPort, RecipientKeyLockPort,
   TransactionTemplate, MeterRegistry)` calls `add` in the transaction when the outcome is `STORED`. `add` requires a transaction
   (`MANDATORY`), stores the current W3C `traceparent` (null without a span) and publishes a Spring application event.
-- [ ] **Step 5: Implement publishing.**
+- [x] **Step 5: Implement publishing.**
   - `claim` is one statement: `UPDATE … SET available_at = now() + lease WHERE id IN (SELECT id … WHERE available_at <= now()
     ORDER BY id LIMIT … FOR UPDATE SKIP LOCKED) RETURNING …`, sorted by id afterwards. Batch 100, lease 60 s, which is longer than
     the 5 s block plus the 30 s delivery timeout.
@@ -258,12 +298,12 @@ and delivers it. `POST /v1/messages/saved` and an hourly job delete messages, an
     `@Scheduled(fixedDelayString = "${cloak.outbox.poll-delay:1s}")`. A wake-up while it runs makes it run once more. An
     exception is logged by class and does not end the thread; shutdown waits for the running batch.
   - The adapter opens its span under the stored `traceparent`, so `TracingIntegrationTest` stays one trace.
-- [ ] **Step 6: Implement delivery.** The consumer calls `findDeliverable` and builds the same frame as today from the `Message`.
+- [x] **Step 6: Implement delivery.** The consumer calls `findDeliverable` and builds the same frame as today from the `Message`.
   Not deliverable: a debug line with the message id. The Avro schema loses the other fields.
-- [ ] **Step 7: Run** the new classes, `TracingIntegrationTest`, `TelemetryPrivacyIntegrationTest` and `RoundTripIntegrationTest`, then
+- [x] **Step 7: Run** the new classes, `TracingIntegrationTest`, `TelemetryPrivacyIntegrationTest` and `RoundTripIntegrationTest`, then
   `./gradlew check`. Expected: PASS. `SendLogPrivacyIntegrationTest` needs another way to make a send fail, since the record is now
   small: a producer with a tiny `max.request.size`.
-- [ ] **Step 8: Commit** `feat(server,db): outbox, and live delivery from the stored message`.
+- [x] **Step 8: Commit** `feat(server,db): outbox, and live delivery from the stored message`.
 
 ### Task 3: Failed deliveries are set aside, outages are waited out
 
@@ -281,7 +321,7 @@ and delivers it. `POST /v1/messages/saved` and an hourly job delete messages, an
 - Consumes: `findDeliverable` from Task 2.
 - Produces: `static boolean DeliveryOutages.isOutage(Throwable)`; counter `cloak.messages.dead_lettered`.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - `DeliveryOutagesTest`: true for `DataAccessResourceFailureException`, `TransientDataAccessException`,
     `CannotCreateTransactionException`, and a `DeserializationException` caused by an `IOException` or by a registry
     `RestClientException` with status 5xx; false for a `DeserializationException` with any other cause (including registry 404) and for
@@ -294,17 +334,17 @@ and delivers it. `POST /v1/messages/saved` and an hourly job delete messages, an
     and no log line does).
   - `KafkaTopicSettingsIntegrationTest`: read with `AdminClient`, `cloak.messages.outbound` has `retention.ms` 3600000 and
     `segment.ms` 600000; `cloak.messages.dlq` has 1 partition and `retention.ms` 604800000; a topic that already exists is altered.
-- [ ] **Step 2: Run them.** Expected: FAIL; today a failing record is logged and skipped.
-- [ ] **Step 3: Implement.** `ErrorHandlingDeserializer` around the Avro one. `DefaultErrorHandler` with a back-off function:
+- [x] **Step 2: Run them.** Expected: FAIL; today a failing record is logged and skipped.
+- [x] **Step 3: Implement.** `ErrorHandlingDeserializer` around the Avro one. `DefaultErrorHandler` with a back-off function:
   outage → every 5 s without limit (a test property shortens it); undecodable → none; anything else → 3 tries in all, 1 s then 2 s
   apart. `DeserializationException` must be taken off Spring's not-retryable list, or an outage of the registry goes straight to
   the dead letters. `DeadLetterPublishingRecoverer` to `cloak.messages.dlq`, partition 0, original key and value bytes, without the
   exception's message and stack trace headers; a failed dead-letter send leaves the record to be tried again.
-- [ ] **Step 4: Topics.** Set the values above in `KafkaTopicsConfig`, with `spring.kafka.admin.modify-topic-configs: true`. In
+- [x] **Step 4: Topics.** Set the values above in `KafkaTopicsConfig`, with `spring.kafka.admin.modify-topic-configs: true`. In
   `create-topics.sh`, `create` takes them as `--config` and then applies them with `kafka-configs.sh --alter`, so existing topics get
   them too.
-- [ ] **Step 5: Run** `bash -n queue/create-topics.sh` and `./gradlew check`. Expected: PASS.
-- [ ] **Step 6: Commit** `feat(server,queue): dead letters, waiting out outages, and topic retention`.
+- [x] **Step 5: Run** `bash -n queue/create-topics.sh` and `./gradlew check`. Expected: PASS.
+- [x] **Step 6: Commit** `feat(server,queue): dead letters, waiting out outages, and topic retention`.
 
 ### Task 4: Saved messages are deleted
 
@@ -322,7 +362,7 @@ and delivers it. `POST /v1/messages/saved` and an hourly job delete messages, an
 - Produces: `POST /v1/messages/saved` (contract `feature4-saved-messages.md`); `int MessageRepositoryPort.deleteSaved(String
   recipientSub, int deviceId, List<UUID> ids)`; counter `cloak.messages.confirmed` (raised by the number deleted).
 
-- [ ] **Step 1: Write the failing tests**, one per scenario in the coverage table, using the two request fixtures. The malformed
+- [x] **Step 1: Write the failing tests**, one per scenario in the coverage table, using the two request fixtures. The malformed
   cases are parameterised: an id that is not a UUID beside a valid stored one, a null id, 0 ids, 201 ids, no `messageIds`, no `deviceId`,
   `deviceId` 0; each gives 400 `INVALID_REQUEST`, does not echo the bad value, and keeps the stored message. 200 ids succeed. Also:
   - `recordReadAgainAfterConfirmation_isNotDelivered`: confirm, then hand the record to the consumer again; the open session gets no
@@ -330,11 +370,11 @@ and delivers it. `POST /v1/messages/saved` and an hourly job delete messages, an
   - `confirmedBeforePublishing_removesTheOutboxRow_andPublishingGoesOn`: claim a row, confirm its message, then `remove` and
     `retryAfter` on it do not fail, and the next message is published.
   - `repeatAfterConfirmation_isAcceptedAndStoredAgain`.
-- [ ] **Step 2: Run them.** Expected: FAIL with 404.
-- [ ] **Step 3: Implement.** One `DELETE … WHERE recipient_sub = :me AND recipient_device_id = :device AND id = ANY(:ids)`. Ids arrive
+- [x] **Step 2: Run them.** Expected: FAIL with 404.
+- [x] **Step 3: Implement.** One `DELETE … WHERE recipient_sub = :me AND recipient_device_id = :device AND id = ANY(:ids)`. Ids arrive
   as strings, and are parsed in the request type, which throws `IllegalArgumentException` with a fixed text. Answer 204.
-- [ ] **Step 4: Run** `./gradlew check`. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(server): delete messages their device has saved`.
+- [x] **Step 4: Run** `./gradlew check`. Expected: PASS.
+- [x] **Step 5: Commit** `feat(server): delete messages their device has saved`.
 
 ### Task 5: Undelivered messages expire
 
@@ -355,19 +395,19 @@ and delivers it. `POST /v1/messages/saved` and an hourly job delete messages, an
   `int ExpireMessagesUseCase.expireAll()`; `Instant MessageHistoryQueryPort.messagesExpiredAt(String recipientSub)` (nullable);
   response field `messagesExpiredAt`; counter `cloak.messages.expired`.
 
-- [ ] **Step 1: Write the failing tests**, one per scenario in the coverage table, back-dating `created_at` with SQL (30 days and 1
+- [x] **Step 1: Write the failing tests**, one per scenario in the coverage table, back-dating `created_at` with SQL (30 days and 1
   minute; 29 days and 23 hours) and calling `expireAll()`. `backlog_givesTheTimeOfTheLatestExpiry` expires two messages in two runs, and
   covers one made for the current key and one that names no key. `newIdentityKey_clearsTheTime` also checks that publishing the same key
   again keeps the time. Also: `moreThanOneBatch_isDeletedInOneRun` (batch size 2 through a property, 5 rows),
   `outboxRowOfAnExpiredMessage_goesWithIt`, and `job_isScheduledHourly` (reads the `ScheduledTaskHolder`).
-- [ ] **Step 2: Run them.** Expected: FAIL to compile, then FAIL.
-- [ ] **Step 3: Implement.** One statement per batch: delete up to 500 rows picked by `created_at < now() - retention` in `created_at`
+- [x] **Step 2: Run them.** Expected: FAIL to compile, then FAIL.
+- [x] **Step 3: Implement.** One statement per batch: delete up to 500 rows picked by `created_at < now() - retention` in `created_at`
   order with `FOR UPDATE SKIP LOCKED`, then set `messages_expired_at = now()` on the devices of the deleted rows whose key is null or still
   the device's `public_key`. Repeat until a batch is not full. Settings: `cloak.messages.retention: 30d`,
   `cloak.messages.expiry-delay: 1h`, first run 1 minute after the start. Each run is timed, and counts what it deleted. The column is not
   mapped in `DeviceEntity`: JPA would write an old value back. The device adapter clears it with SQL when the identity key changes.
-- [ ] **Step 4: Run** `./gradlew check`. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(server,db): undelivered messages expire after 30 days`.
+- [x] **Step 4: Run** `./gradlew check`. Expected: PASS.
+- [x] **Step 5: Commit** `feat(server,db): undelivered messages expire after 30 days`.
 
 ### Task 6: Registrations at the same moment
 
@@ -383,20 +423,20 @@ and delivers it. `POST /v1/messages/saved` and an hourly job delete messages, an
 **Interfaces:**
 - Produces: 409 `CONFLICT` with the message "Another registration of this device was in progress. Please try again."
 
-- [ ] **Step 1: Write the failing tests**, where a second transaction holds the race open, as in
+- [x] **Step 1: Write the failing tests**, where a second transaction holds the race open, as in
   `OutdatedRecipientKeysIntegrationTest.registrationDuringRouting_waits_andTheMessageKeepsTheOldKey`:
   - `twoBundlesAtOnce_oneIsStoredWhole_theOtherGets409`: over HTTP, for a device that exists; identity key, signed, Kyber and one-time
     prekeys all come from the bundle answered with 204.
   - `twoFirstBundlesAtOnce_oneIsStored_theOtherGets409`.
   - `sameBundleAgain_raisesTheVersion`, and `newDevice_hasATimeOrderedId` (`UUID.version()` is 7).
   - `keyOfAnotherUsersDevice_isNotAnsweredAsAConflict`: the unique `public_key` still answers as it does today.
-- [ ] **Step 2: Run them.** Expected: FAIL.
-- [ ] **Step 3: Implement.** `@Version Long version` (a wrapper, so that Spring Data sees a new entity), raised on every registration
+- [x] **Step 2: Run them.** Expected: FAIL.
+- [x] **Step 3: Implement.** `@Version Long version` (a wrapper, so that Spring Data sees a new entity), raised on every registration
   (`OPTIMISTIC_FORCE_INCREMENT`), a version-7 id, and the device row flushed before any prekey is deleted, so the later registration waits on
   the row. An optimistic lock failure, or a violation of `uq_device_owner_number` and of no other constraint, becomes
   `ConcurrentRegistrationException`.
-- [ ] **Step 4: Run** `./gradlew check`. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(server,db): registrations at the same moment cannot mix`.
+- [x] **Step 4: Run** `./gradlew check`. Expected: PASS.
+- [x] **Step 5: Commit** `feat(server,db): registrations at the same moment cannot mix`.
 
 ### Task 7: Long messages, documentation and acceptance
 
@@ -411,15 +451,15 @@ and delivers it. `POST /v1/messages/saved` and an hourly job delete messages, an
   `encrypted_message`, the `message_outbox` row, the device's expiry time)
 - Test: create `LongMessageIntegrationTest.java`
 
-- [ ] **Step 1: Write the failing tests:** `frameOf64Kb_isDelivered_andTheConnectionStaysOpen` (exactly 65,536 characters, alice to bob, then a
+- [x] **Step 1: Write the failing tests:** `frameOf64Kb_isDelivered_andTheConnectionStaysOpen` (exactly 65,536 characters, alice to bob, then a
   short message on the same connection; the test client's own buffer has to be raised too) and `frameOver64Kb_closesTheConnection`.
-- [ ] **Step 2: Run them.** Expected: the first FAILS with close code 1009, which confirms the 8 KB limit. If it passes, record that in the
+- [x] **Step 2: Run them.** Expected: the first FAILS with close code 1009, which confirms the 8 KB limit. If it passes, record that in the
   living-plan log and keep the test.
-- [ ] **Step 3: Implement** with a `ServletServerContainerFactoryBean` bean, `maxTextMessageBufferSize` 65,536.
-- [ ] **Step 4: Documentation.** Update the files above. `ENCRYPTION.md`: the diagram from storing to delivery, and the table of what each
+- [x] **Step 3: Implement** with a `ServletServerContainerFactoryBean` bean, `maxTextMessageBufferSize` 65,536.
+- [x] **Step 4: Documentation.** Update the files above. `ENCRYPTION.md`: the diagram from storing to delivery, and the table of what each
   store holds (Kafka: no ciphertext). `product.md`: messages, backlog, and audit rows H1 and H3 marked done. Migrations V11 to V14 in
   `db/README.md`. The roadmap is updated at the archive step: feature 4 stays open for part 2.
-- [ ] **Step 5: Run** `./gradlew check` and `keel-specs coverage 2026-12-26-reliable-delivery`. Expected: both pass.
-- [ ] **Step 6: Commit** `feat(server): accept frames of 64 KB; docs for reliable delivery`.
-- [ ] **Step 7: Manual acceptance** (the controller, not the implementer): the design's steps on the alice and bob simulators, with
+- [x] **Step 5: Run** `./gradlew check` and `keel-specs coverage 2026-12-26-reliable-delivery`. Expected: both pass.
+- [x] **Step 6: Commit** `feat(server): accept frames of 64 KB; docs for reliable delivery`.
+- [x] **Step 7: Manual acceptance** (the controller, not the implementer): the design's steps on the alice and bob simulators, with
   containers and server started for this and stopped afterwards.
