@@ -86,8 +86,9 @@ private extension TestWindow {
     /// The navigation bar's right-hand buttons as VoiceOver finds them, from left to right.
     func trailingBarButtons(count: Int) async throws -> [(label: String, x: CGFloat)] {
         let bar = try await shown(UINavigationBar.self)
-        let automation = try AccessibilityAutomation()
-        defer { automation.restore() }
+        // SwiftUI gives its bar buttons their labels only while an assistive technology or UI automation runs.
+        let automation = try AccessibilitySwitch(turningOn: .automation)
+        defer { automation.turnOff() }
         func buttons() -> [(label: String, x: CGFloat)] {
             (bar.topItem?.trailingItemGroups ?? []).flatMap(\.barButtonItems)
                 .flatMap { $0.customView?.accessibilityElements ?? [] }
@@ -114,23 +115,4 @@ private extension TestWindow {
         first(UIButton.self)?.contextMenuInteraction?.dismissMenu()
         option.performWithSender(nil, target: nil)
     }
-}
-
-/// SwiftUI gives its bar buttons their labels only while an assistive technology or UI automation runs. This turns the
-/// latter on, which has no public switch.
-private struct AccessibilityAutomation {
-    private typealias Getter = @convention(c) () -> Int32
-    private typealias Setter = @convention(c) (Int32) -> Void
-    private let set: Setter
-    private let previous: Int32
-
-    init() throws {
-        let library = try #require(dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW))
-        let getter = unsafeBitCast(try #require(dlsym(library, "_AXSAutomationEnabled")), to: Getter.self)
-        set = unsafeBitCast(try #require(dlsym(library, "_AXSSetAutomationEnabled")), to: Setter.self)
-        previous = getter()
-        set(1)
-    }
-
-    func restore() { set(previous) }
 }

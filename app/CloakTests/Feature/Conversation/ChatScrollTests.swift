@@ -7,6 +7,8 @@ import UIKit
 @Suite(.serialized, .timeLimit(.minutes(1))) @MainActor struct ChatScrollTests {
     enum Row { case message, longMessage, keyChange }
 
+    fileprivate static let longText = String(repeating: "the quick brown fox jumps over the lazy dog ", count: 114)
+
     /// SwiftUI drops most of the scrolls asked for during another, not all, so one round could pass by luck.
     private static let rounds = 6
 
@@ -41,13 +43,15 @@ import UIKit
     /// With VoiceOver or another accessibility feature on, a lazy stack never ended the animated scroll past a row
     /// taller than the screen, and the app hung.
     @Test func accessibilityOn_messageAfterOneTallerThanScreen_comesIntoView() async throws {
-        let accessibility = try AccessibilitySwitch()
-        accessibility.turnOn()
-        defer { accessibility.restore() }
-        let watcher = HangWatcher()
+        let accessibility = try AccessibilitySwitch(turningOn: .application)
+        defer { accessibility.turnOff() }
+        let watcher = HangWatcher { accessibility.turnOff() }
         defer { watcher.stop() }
 
-        try await expectNewMessageInView(after: Array(repeating: .message, count: 5) + [.longMessage])
+        try await expectNewMessageInView(after: Array(repeating: .message, count: 5) + [.longMessage]) { window in
+            // Without its accessibility elements the list did not hang.
+            #expect(window.accessibilityLabels().contains { $0.hasPrefix(Self.longText) })
+        }
     }
 
     /// A lazy stack guesses the height of the rows it has not drawn, and one long message puts the guess far off.
@@ -55,12 +59,14 @@ import UIKit
         try await expectNewMessageInView(after: Array(repeating: .message, count: 40) + [.longMessage])
     }
 
-    private func expectNewMessageInView(after rows: [Row]) async throws {
+    private func expectNewMessageInView(
+        after rows: [Row], beforeIt check: (TestWindow) -> Void = { _ in }
+    ) async throws {
         let chat = try OpenChat(rows)
         defer { chat.window.close() }
         let list = try await chat.window.shown(UIScrollView.self)
         try await chat.window.untilDrawn("the opened chat at its end") { list.isLong && list.isAtEnd }
-        chat.window.readAccessibility()
+        check(chat.window)
         let height = list.contentSize.height
 
         try chat.add(.message)
@@ -108,7 +114,7 @@ private final class StoredRows: KeyChangeReading {
         case .message:
             try save("hello", at: time)
         case .longMessage:
-            try save(String(repeating: "the quick brown fox jumps over the lazy dog ", count: 114), at: time)
+            try save(ChatScrollTests.longText, at: time)
         case .keyChange:
             keyChanges.append(KeyChange(id: "change-\(count)", peerSub: "bob", noticedAt: time))
         }
