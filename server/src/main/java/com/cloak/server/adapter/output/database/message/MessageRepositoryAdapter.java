@@ -5,6 +5,7 @@ import com.cloak.server.domain.message.MessageId;
 import com.cloak.server.port.output.message.MessageRepositoryPort;
 import com.cloak.server.port.output.message.SaveOutcome;
 import java.sql.Types;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -56,6 +57,15 @@ class MessageRepositoryAdapter implements MessageRepositoryPort {
   @Override
   public Optional<Message> findDeliverable(MessageId id) {
     return jpa.findDeliverable(UUID.fromString(id.value())).map(mapper::toDomain);
+  }
+
+  @Override
+  public int deleteSaved(String recipientSub, int deviceId, List<UUID> ids) {
+    return jdbc.sql(MessageWriteQueries.DELETE_SAVED)
+        .param("recipientSub", recipientSub)
+        .param("deviceId", deviceId)
+        .param("ids", ids.toArray(UUID[]::new)) // an array: a list would be expanded into ?, ?, ?
+        .update();
   }
 
   private SaveOutcome repeatOf(StoredCopy stored, UUID id, Message message) {

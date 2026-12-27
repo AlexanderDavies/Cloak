@@ -176,6 +176,11 @@ class OutdatedRecipientKeysIntegrationTest extends IntegrationTestBase {
           public Optional<Message> findDeliverable(MessageId messageId) {
             return repository.findDeliverable(messageId);
           }
+
+          @Override
+          public int deleteSaved(String recipientSub, int deviceId, List<UUID> ids) {
+            return repository.deleteSaved(recipientSub, deviceId, ids);
+          }
         };
     var held = useCaseWith(heldRepository, outbox);
     var outcomes = new ArrayList<RouteOutcome>();
@@ -271,6 +276,11 @@ class OutdatedRecipientKeysIntegrationTest extends IntegrationTestBase {
           @Override
           public Optional<Message> findDeliverable(MessageId messageId) {
             return Optional.empty();
+          }
+
+          @Override
+          public int deleteSaved(String recipientSub, int deviceId, List<UUID> ids) {
+            return 0;
           }
         };
     MessageOutboxPort orderedOutbox = mock(MessageOutboxPort.class);
