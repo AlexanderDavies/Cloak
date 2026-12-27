@@ -39,6 +39,7 @@ public class WebSocketConfig implements WebSocketConfigurer {
    * Raises Tomcat's own limit of 8 KB, at which a text of a few thousand characters closes the
    * connection. Tomcat counts characters, not bytes: the same for the JSON and base64 that clients
    * send, which is ASCII. A larger frame closes the connection with code 1009.
+   * Tomcat allocates this buffer for each connection, about 128 KB of heap even when it is idle.
    */
   @Bean
   ServletServerContainerFactoryBean webSocketContainer() {

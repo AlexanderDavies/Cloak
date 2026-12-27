@@ -45,10 +45,10 @@ Kafka deletes whole segments only, so a record can outlive the time above by up 
 partitions alone and sets its retention and segments to the values above. The server does the same at start.
 
 **Dead letters:** a record that cannot be decoded is moved to `cloak.messages.dlq` at once, any other after three failed
-tries. While the database or the Schema Registry is down, records wait instead. A dead letter keeps the original key and
-value; its headers add where it came from and the class of the error. Its message stays in the server's database, so the
-recipient still gets it with the next backlog fetch.
+tries. While the database or the Schema Registry is down, records wait instead, for as long as Kafka keeps them: about
+1 hour. A dead letter keeps the original key and value; its headers add where it came from and the class of the error.
+Either way the message stays in the server's database, so the recipient still gets it with the next backlog fetch.
 
 ## Architecture & conventions
 
-See [`CLAUDE.md`](CLAUDE.md) for keying/ordering, delivery semantics (at-least-once, idempotent consumers), and privacy guardrails.
+See [`CLAUDE.md`](CLAUDE.md) for keying/ordering, delivery semantics (at-least-once: a message can be delivered twice), and privacy guardrails.
