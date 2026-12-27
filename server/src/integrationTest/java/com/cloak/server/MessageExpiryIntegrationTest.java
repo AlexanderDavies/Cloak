@@ -2,11 +2,7 @@ package com.cloak.server;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.Mockito.after;
 import static org.mockito.Mockito.clearInvocations;
-import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 
@@ -41,6 +37,8 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.LockSupport;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -58,6 +56,7 @@ import org.springframework.scheduling.config.ScheduledTask;
 import org.springframework.scheduling.config.ScheduledTaskHolder;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.client.RestTestClient;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -454,27 +453,29 @@ class MessageExpiryIntegrationTest extends IntegrationTestBase {
       })
   class WhileTheJobRuns {
 
-    private static final CountDownLatch RELEASE = new CountDownLatch(1);
+    private static final CountDownLatch STARTED = new CountDownLatch(1);
+    private static final CompletableFuture<Integer> RELEASE = new CompletableFuture<>();
 
-    @MockitoSpyBean MessageExpiryPort slowExpiry;
+    @TestBean MessageExpiryPort slowExpiry;
     @MockitoSpyBean MessageOutboxPort polledOutbox;
 
+    // Not a spy: the job may already be calling it while a test sets up its answer.
+    static MessageExpiryPort slowExpiry() {
+      return (retention, limit) -> {
+        STARTED.countDown();
+        return RELEASE.join();
+      };
+    }
+
     @Test
-    void outboxIsStillPolled() {
-      doAnswer(
-              call -> {
-                RELEASE.await();
-                return 0;
-              })
-          .when(slowExpiry)
-          .expireBatch(any(), anyInt());
+    void outboxIsStillPolled() throws Exception {
       try {
-        verify(slowExpiry, timeout(5_000).atLeastOnce()).expireBatch(any(), anyInt());
+        assertThat(STARTED.await(5, TimeUnit.SECONDS)).isTrue();
         clearInvocations(polledOutbox);
 
         verify(polledOutbox, timeout(5_000).atLeast(2)).oldestAge();
       } finally {
-        RELEASE.countDown();
+        RELEASE.complete(0);
       }
     }
   }
@@ -489,26 +490,33 @@ class MessageExpiryIntegrationTest extends IntegrationTestBase {
       })
   class WhenTheServerStops {
 
+    private static final AtomicInteger BATCHES = new AtomicInteger();
+
     @Autowired ConfigurableApplicationContext context;
-    @MockitoSpyBean MessageExpiryPort endlessExpiry;
+    @TestBean MessageExpiryPort endlessExpiry;
+
+    // Not a spy, for the same reason as above.
+    static MessageExpiryPort endlessExpiry() {
+      return (retention, limit) -> {
+        BATCHES.incrementAndGet();
+        LockSupport.parkNanos(Duration.ofMillis(20).toNanos());
+        return 1;
+      };
+    }
 
     @Test
     void runEndsAfterItsBatch() {
-      doAnswer(
-              call -> {
-                Thread.sleep(20);
-                return 1;
-              })
-          .when(endlessExpiry)
-          .expireBatch(any(), anyInt());
-      verify(endlessExpiry, timeout(5_000).atLeast(3)).expireBatch(any(), anyInt());
+      await().atMost(Duration.ofSeconds(5)).until(() -> BATCHES.get() >= 3);
 
       long start = System.nanoTime();
       context.stop(); // what closing does first, and waits 30 s for a job that goes on
 
       assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(15));
-      clearInvocations(endlessExpiry);
-      verify(endlessExpiry, after(500).never()).expireBatch(any(), anyInt());
+      int batches = BATCHES.get();
+      await()
+          .during(Duration.ofMillis(500))
+          .atMost(Duration.ofSeconds(2))
+          .until(() -> BATCHES.get() == batches);
     }
   }
 

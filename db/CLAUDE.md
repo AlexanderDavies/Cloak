@@ -46,11 +46,12 @@ Keep this table current as tables are added.
 
 | Table | Owner aggregate | Retention | Partitioned |
 |-------|-----------------|-----------|-------------|
-| `device` | Device (owner `sub`, identity key, registration id, device number) | Until the account or device is removed | No |
+| `device` | Device (owner `sub`, identity key, registration id, device number, time of its last message expiry) | Until the account or device is removed; the expiry time until a new identity key is registered | No |
 | `signed_prekey` | Device | Replaced on each bundle publish | No |
 | `one_time_prekey` | Device (consumed one per session start) | Replaced on each bundle publish; consumed rows kept | No |
 | `kyber_prekey` | Device (PQXDH last-resort Kyber prekey) | Replaced on each bundle publish | No |
-| `encrypted_message` | Message (ciphertext + routing fields) | No expiry yet (Slice 4 decides delivery retention) | No |
+| `encrypted_message` | Message (ciphertext + routing fields) | Until its device confirms it, or 30 days (hourly job in the server) | No |
+| `message_outbox` | Message (id of a message still to be published, trace context) | Until Kafka has confirmed the record, or with its message | No |
 
 ## Project notes
 

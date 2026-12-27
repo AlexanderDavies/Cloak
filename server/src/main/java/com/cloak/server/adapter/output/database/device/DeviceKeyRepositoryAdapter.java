@@ -94,7 +94,8 @@ class DeviceKeyRepositoryAdapter implements DeviceKeyRepositoryPort {
     try {
       // PESSIMISTIC_: raises the version now. OPTIMISTIC_FORCE_INCREMENT would do it at the commit,
       // too late to hold off a second bundle with the same identity key.
-      // A new identity key raises it once more below; only that it rises matters.
+      // Saving a changed identity key or registration id below raises it once more; only that it
+      // rises matters.
       entities.lock(device, LockModeType.PESSIMISTIC_FORCE_INCREMENT);
     } catch (OptimisticLockException e) {
       throw new ConcurrentRegistrationException();

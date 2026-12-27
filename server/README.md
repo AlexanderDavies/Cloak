@@ -1,6 +1,6 @@
 # Cloak — Server
 
-Spring Boot 4 backend. Authenticates requests by validating Keycloak-issued OIDC/OAuth 2.0 JWTs (it delegates login and credential management to Keycloak), manages WebSocket connections for real-time messaging, and routes encrypted message payloads between clients. Publishes delivery events to Kafka and persists encrypted history to PostgreSQL. The server never decrypts message content.
+Spring Boot 4 backend. Authenticates requests by validating Keycloak-issued OIDC/OAuth 2.0 JWTs (it delegates login and credential management to Keycloak), manages WebSocket connections for real-time messaging, and routes encrypted message payloads between clients. Stores each encrypted message in PostgreSQL until its device has saved it, and publishes a record naming it to Kafka for live delivery. The server never decrypts message content.
 
 ## Prerequisites
 
@@ -48,12 +48,26 @@ image after `check` and fails if it runs as root.
 Edit `src/main/resources/application.yml` for local overrides (port, database URL, Kafka broker address, etc.).
 
 The Kafka producer sends with `acks=all` and idempotence on; `send()` waits at most 5 s for metadata or buffer space
-(Kafka's default is 60 s; it runs on the thread that reads the connection's frames, and the app gives each message
-10 s for its receipt), and a record handed to the producer is given up on after 30 s, each request 10 s (default
-2 minutes). `KafkaProducerSettingsIntegrationTest` checks the template the publisher uses. A failed send is logged by
+(Kafka's default is 60 s; it runs on the outbox publisher's thread, never on one that reads a connection's frames), and
+a record handed to the producer is given up on after 30 s, each request 10 s (default 2 minutes). `KafkaProducerSettingsIntegrationTest` checks the template the publisher uses. A failed send is logged by
 topic and cause only, and Spring Kafka's DEBUG lines name a record by its topic, never its key or envelope
 (`SendLogPrivacyIntegrationTest`). Never turn on TRACE for `org.springframework.kafka.core` outside your own machine:
 its producer factory prints whole records there.
+
+Settings for stored messages and their delivery:
+
+| Setting | Default | Meaning |
+|---------|---------|---------|
+| `cloak.outbox.poll-delay` | `1s` | How often the publisher looks for messages still to be published |
+| `cloak.delivery.outage-retry-delay` | `5s` | How often a published record is tried again while the database or the Schema Registry is down |
+| `cloak.messages.backlog-settle-lag` | `3s` | `GET /v1/messages` withholds younger messages |
+| `cloak.messages.retention` | `30d` | Age at which an unconfirmed message is deleted. Write the unit: a bare number is milliseconds. Under 1 day the server does not start |
+| `cloak.messages.expiry-delay` | `1h` | Time between expiry runs |
+| `cloak.messages.expiry-initial-delay` | `1m` | Time from the start to the first run |
+| `cloak.messages.expiry-batch-size` | `500` | Messages deleted per transaction, at least 1 |
+
+The server creates `cloak.messages.outbound` and `cloak.messages.dlq` at start and sets their retention, also on topics
+that exist (`KafkaTopicsConfig`, kept in step with `../queue/create-topics.sh`).
 
 ## Observability
 
@@ -65,6 +79,15 @@ The server exports **metrics, traces, and logs over OTLP** to a local `grafana/o
   pool, and JVM stats.
 - **Routing:** the `cloak.message.route` timer and span include writing the sender's receipt. A refusal (the
   recipient's keys had changed) is logged at info with its message id and counted in `cloak_messages_refused_total`.
+- **Delivery health:** none of these has a label for a user or message, and none is on the dashboard yet.
+
+  | Metric | Meaning |
+  |--------|---------|
+  | `cloak.outbox.oldest.age` | Age in seconds of the oldest message still to be published; 0 when there is none. It grows while publishing is stuck |
+  | `cloak.outbox.failures` | Failed attempts to publish |
+  | `cloak.messages.dead_lettered` | Records moved to `cloak.messages.dlq` |
+  | `cloak.messages.confirmed` | Messages deleted because their device saved them |
+  | `cloak.messages.expired` | Messages deleted because no device saved them in time |
 - **Follow one request:** every response carries an `X-Trace-Id` header (and `traceId` in the body)
   that **is the OTel trace id** — paste it into Grafana → Explore → Tempo to see the full
   WS/HTTP → JDBC → Kafka trace, and the correlated Loki logs (filter `| trace_id="<id>"`).
@@ -132,7 +155,11 @@ Content-Type: application/json
 → 204 No Content     on success
 → 400 Bad Request    when key bytes have wrong length, duplicate one-time prekey ids, or missing fields
 → 401 Unauthorized   when the token is missing, expired, or fails audience validation
+→ 409 Conflict       (code CONFLICT) when another bundle for the device was published at the same moment
 ```
+
+Two bundles published at the same moment never mix: one is stored whole, the other gets the 409 and may be sent again
+(`ConcurrentRegistrationIntegrationTest`).
 
 The owner `sub` is taken from the validated JWT — the body never carries the caller's identity.
 
@@ -201,13 +228,25 @@ device's current key, or the recipient has no device, the message is neither sto
 message is never checked against one key and stored after its replacement. A value that is not base64 of 33 bytes
 drops the frame. A frame without the field is accepted unchecked (`OutdatedRecipientKeysIntegrationTest`).
 
-On receipt, the server persists the complete row (ciphertext byte-for-byte plus routing metadata)
-to PostgreSQL, then publishes an Avro envelope to `cloak.messages.outbound` keyed by the
-recipient's `sub`.
+A frame may be up to 64 KB (65,536 characters; frames are ASCII, so bytes too). A larger one closes the connection with
+code 1009 (`LongMessageIntegrationTest`).
+
+**Storing and publishing:** one transaction stores the message (ciphertext byte-for-byte plus routing metadata) and a
+row in `message_outbox`. After the commit a publisher on a thread of its own sends an Avro record to
+`cloak.messages.outbound`, keyed by the recipient's `sub`, and deletes the row once Kafka has confirmed the record. The
+record holds the message id, the recipient's `sub` and the device number, never the ciphertext. A poll every second
+picks up what is left: a failed send is tried again after 5 s, and what a stopped server was sending after at most 60 s.
+So with Kafka down messages are still stored and accepted, and live delivery catches up later. A record can be
+published twice, and none is lost (`OutboxIntegrationTest`).
+
+**Repeated messages:** a message with the id, sender and recipient device of a stored one is the same message. It is
+answered `accepted`, and the first copy stays and is not published again. Only when the stored copy was made for a key
+since replaced, and the repeat names the current one, does the repeat take its place. An id stored for another sender,
+recipient or device is answered `rejected` (`RepeatedMessageIntegrationTest`).
 
 **Receipt frame (server → sender):** `{ "type": "receipt", "messageId": …, "outcome": … }` answers a frame on the
 connection that sent it, never on the sender's other connections (`MessageReceiptIntegrationTest`). `messageId` is
-repeated as received. `accepted` is sent once the row is committed, before the publish to Kafka;
+repeated as received. `accepted` is sent once the message is committed and never waits for Kafka;
 `recipientKeysChanged` when `toIdentityKey` is out of date; `rejected` when the frame fails validation. A frame
 without a `messageId` gets none, and nor does one that closes the connection (a frame that cannot be parsed,
 ciphertext that is not base64, an id that is not a UUID) or one that could not be stored.
@@ -215,16 +254,30 @@ ciphertext that is not base64, an id that is not a UUID) or one that could not b
 Receipts and deliveries share each session through Spring's `ConcurrentWebSocketSessionDecorator` (send limit 10 s,
 buffer 512 KiB). The limits are checked only when a frame is sent while another write is under way; a session found over
 either is closed then. Any other failed send closes it too, because the failure may be of an earlier buffered frame,
-which is then gone (`SessionFrameSender`). The app does not reconnect by itself yet (Feature 4): it says the connection
-was lost, and the next backlog sync brings the message. A `messageId` is logged only if it is a UUID, also when a bad
+which is then gone (`SessionFrameSender`). The app does not reconnect by itself yet (Feature 4, part 2): it says the
+connection was lost, and the next backlog sync brings the message. A `messageId` is logged only if it is a UUID, also when a bad
 one closes the connection. A frame that cannot be read (one that cannot be parsed, or with ciphertext missing or not
 base64) closes the connection with a fixed message in the log and the trace, quoting nothing from it.
 
-**Delivery frame (server → recipient):** the consumer reads the Avro envelope and forwards
+**Delivery frame (server → recipient):** the consumer reads the message a record names from the database and sends
 `{ messageId, toSub, fromSub, toDeviceId, fromDeviceId, messageType, conversationId,
 ciphertext(base64) }` to every open WebSocket session of the recipient. `fromSub` is the
 server-stamped sender `sub` (not client-supplied); `conversationId` is forwarded unchanged from
-the validated inbound frame.
+the validated inbound frame. A message that is no longer stored, or was made for a key the recipient has since
+replaced, is not delivered. Delivery is at least once: a client skips an id it has already stored.
+
+**When delivery fails** (`DeliveryFailureIntegrationTest`):
+
+| Failure | What happens |
+|---------|--------------|
+| The database or the Schema Registry is down, or the registry refuses the server (401, 403, 408, 429) | The record is tried again every 5 s, without limit. It is not set aside |
+| The record cannot be decoded | It goes straight to `cloak.messages.dlq` |
+| Anything else | Three tries, 1 s and 2 s apart, then `cloak.messages.dlq` |
+| One of the recipient's connections fails | That connection is closed; the others still get the message, and the record is not repeated |
+
+A record that is set aside keeps its key and value unchanged. Its headers say where it came from and the class of the
+error, never the error's message, which can name people. The records after it go on, and its message stays in the
+backlog.
 
 **Auth model:** JWKS-validated Keycloak tokens (issuer `http://localhost:8081/realms/cloak`,
 audience `cloak-api`, RS256 only, `exp`/`nbf` with 60 s clock skew: `cloak.auth.clock-skew`,
@@ -242,8 +295,8 @@ via the seeded realm (`iam/realm/cloak-realm.json`).
 Stateless, keyset-paginated pull of the caller's message backlog — the backstop for a recipient
 that missed the live `/ws` delivery (thread closed, app not running). Not a re-readable archive:
 once a client decrypts a message the Double Ratchet advances and that ciphertext can never be
-decrypted again, so this endpoint only ever serves **not-yet-received** messages. See
-`docs/contracts/slice3-message-history.md`.
+decrypted again, so the device confirms what it has saved (`POST /v1/messages/saved`) and the server deletes it. Until
+then, or for 30 days, a message is returned. See `docs/contracts/slice3-message-history.md`.
 
 ```
 Authorization: Bearer <Keycloak access token>
@@ -259,7 +312,8 @@ regardless of what the caller requests.
 → 200 { "data": { "messages": [ { "messageId": "uuid", "fromSub": "<sub>", "fromDeviceId": 1,
                   "toDeviceId": 1, "messageType": 3, "conversationId": "<sha256 hex>",
                   "ciphertext": "<base64>", "cursor": "<opaque>" } ],
-                  "hasMore": false, "hasMessagesForEarlierKeys": false },
+                  "hasMore": false, "hasMessagesForEarlierKeys": false,
+                  "messagesExpiredAt": null },
         "errors": null, "traceId": "<id>" }
 ```
 
@@ -275,6 +329,31 @@ A message made for an identity key the caller's device has since replaced (the s
 key of the caller's device with that number, or there is no such device) is never returned: nobody can open it.
 `hasMessagesForEarlierKeys` is `true` on every page while any such message is stored, whatever the cursor and the settle
 window. A message stored without a key is returned as before (`EarlierKeysBacklogIntegrationTest`).
+
+**Expiry:** an hourly job deletes messages stored more than 30 days ago, on the database clock.
+`messagesExpiredAt` is the time of the latest such deletion of a message the caller's device could still have opened, or
+`null`. It is the same on every page, and a new identity key sets it back to `null`. Today's app confirms nothing yet
+(Feature 4, part 2), so messages it already has expire and are reported too (`MessageExpiryIntegrationTest`).
+
+### `POST /v1/messages/saved`
+
+A device says which messages it has saved, and the server deletes its copies. See
+`docs/contracts/feature4-saved-messages.md`.
+
+```
+Authorization: Bearer <Keycloak access token>
+Content-Type: application/json
+
+{ "deviceId": 1, "messageIds": [ "<uuid>", … ] }
+
+→ 204 No Content     whether or not there was anything to delete
+→ 400 Bad Request    (code INVALID_REQUEST) when deviceId is missing or below 1, or messageIds is not 1 to 200 UUIDs
+                     (code MALFORMED_REQUEST) when the body cannot be read
+→ 401 Unauthorized   when the token is missing, expired, or fails audience validation
+```
+
+Only copies addressed to the token's `sub` and to `deviceId` are deleted. Other ids are ignored, and the response does
+not say so, so repeating a request is safe. After a 400 nothing is deleted (`SavedMessagesIntegrationTest`).
 
 ## Local smoke test
 
@@ -294,10 +373,8 @@ Deps: `curl`, `jq`, `python3`; `roundtrip` also needs [`websocat`](https://githu
 `token`, or open a WebSocket request to `ws://localhost:8080/ws` with an `Authorization: Bearer`
 header.
 
-Two behaviours are intentional in this Phase 0 skeleton: the **recipient must be connected when the
-sender sends** (the session registry is in-memory — no offline replay yet; the message is still
-persisted and published, just not delivered live), and **`deviceId` must be `null`** (a non-null
-value hits the `device_id → device(id)` FK, and no devices are registered yet).
+The **recipient must be connected when the sender sends** to see the message live. Otherwise it waits in the database
+for `GET /v1/messages`.
 
 ## Architecture
 

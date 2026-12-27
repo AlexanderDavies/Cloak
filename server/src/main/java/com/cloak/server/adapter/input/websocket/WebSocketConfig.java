@@ -1,9 +1,11 @@
 package com.cloak.server.adapter.input.websocket;
 
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.socket.config.annotation.EnableWebSocket;
 import org.springframework.web.socket.config.annotation.WebSocketConfigurer;
 import org.springframework.web.socket.config.annotation.WebSocketHandlerRegistry;
+import org.springframework.web.socket.server.standard.ServletServerContainerFactoryBean;
 
 /**
  * Registers the inbound message handler at {@code /ws}. The HTTP upgrade is authenticated by the
@@ -13,6 +15,9 @@ import org.springframework.web.socket.config.annotation.WebSocketHandlerRegistry
 @Configuration
 @EnableWebSocket
 public class WebSocketConfig implements WebSocketConfigurer {
+
+  /** The largest frame a client may send: 64 KB (slice3-message-envelope 1.4). */
+  private static final int MAX_FRAME_LENGTH = 65_536;
 
   private final MessageWebSocketHandler handler;
 
@@ -28,5 +33,17 @@ public class WebSocketConfig implements WebSocketConfigurer {
   @Override
   public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
     registry.addHandler(handler, "/ws");
+  }
+
+  /**
+   * Raises Tomcat's own limit of 8 KB, at which a text of a few thousand characters closes the
+   * connection. Tomcat counts characters, not bytes: the same for the JSON and base64 that clients
+   * send, which is ASCII. A larger frame closes the connection with code 1009.
+   */
+  @Bean
+  ServletServerContainerFactoryBean webSocketContainer() {
+    var container = new ServletServerContainerFactoryBean();
+    container.setMaxTextMessageBufferSize(MAX_FRAME_LENGTH);
+    return container;
   }
 }
