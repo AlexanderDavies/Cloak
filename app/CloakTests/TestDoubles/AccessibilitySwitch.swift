@@ -1,23 +1,33 @@
 import Foundation
 import Testing
 
-/// Tells this process that an accessibility feature such as VoiceOver is on. There is no public way to do this.
-@MainActor
-struct AccessibilitySwitch {
-    private let isOn: @convention(c) () -> Int32
-    private let setOn: @convention(c) (Int32) -> Void
-    private let before: Int32
+/// Turns on what makes SwiftUI treat the app as used through VoiceOver or UI automation. There is no public switch.
+/// The setting belongs to the simulator, which stores it: suites that run meanwhile see it too, and it stays on until
+/// ``turnOff()``.
+struct AccessibilitySwitch: Sendable {
+    enum Setting {
+        case application, automation
 
-    init() throws {
-        let library = try #require(dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW))
-        let getter = try #require(dlsym(library, "_AXSApplicationAccessibilityEnabled"))
-        let setter = try #require(dlsym(library, "_AXSApplicationAccessibilitySetEnabled"))
-        isOn = unsafeBitCast(getter, to: (@convention(c) () -> Int32).self)
-        setOn = unsafeBitCast(setter, to: (@convention(c) (Int32) -> Void).self)
-        before = isOn()
+        fileprivate var symbols: (getter: String, setter: String) {
+            switch self {
+            case .application: ("_AXSApplicationAccessibilityEnabled", "_AXSApplicationAccessibilitySetEnabled")
+            case .automation: ("_AXSAutomationEnabled", "_AXSSetAutomationEnabled")
+            }
+        }
     }
 
-    func turnOn() { setOn(1) }
+    private typealias Getter = @convention(c) () -> Int32
+    private typealias Setter = @convention(c) (Int32) -> Void
+    private let set: Setter
 
-    func restore() { setOn(before) }
+    init(turningOn setting: Setting) throws {
+        let library = try #require(dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW))
+        let get = unsafeBitCast(try #require(dlsym(library, setting.symbols.getter)), to: Getter.self)
+        set = unsafeBitCast(try #require(dlsym(library, setting.symbols.setter)), to: Setter.self)
+        set(1)
+        try #require(get() != 0, "The accessibility setting did not turn on")
+    }
+
+    /// Not back to the value before: a run that crashed may have left it on.
+    func turnOff() { set(0) }
 }
