@@ -1,14 +1,14 @@
 # Reliable delivery (server) — Design
 
 - **Status:** Approved 2026-12-27
-- **Version:** 1.2
+- **Version:** 1.3
 - **Date:** 2026-12-26
 - **Branch:** `feature/2026-12-26-reliable-delivery`
 - **Roadmap feature:** 4 (Offline delivery), part 1 of 2, with H1 and H3
 - **Builds on:** `changes/archive/2026-07-29-slice-3-double-ratchet-history`, `changes/archive/2026-12-24-contact-key-change`
 - **Capabilities:** modified `messaging`, `message-history`, `device-keys`, `observability`
-- **Contracts:** `docs/contracts/feature4-saved-messages.md` (1.1, new), `docs/contracts/slice3-message-envelope.md` (1.4,
-  compatible), `docs/contracts/slice3-message-history.md` (1.3, compatible),
+- **Contracts:** `docs/contracts/feature4-saved-messages.md` (1.2, new), `docs/contracts/slice3-message-envelope.md` (1.5,
+  compatible), `docs/contracts/slice3-message-history.md` (1.4, compatible),
   `docs/contracts/slice1-device-key-bundle.md` (1.1, compatible)
 
 ## Why
@@ -165,3 +165,4 @@ the server.
 |------|---------|--------|
 | 2026-12-27 | 1.1 | Found while planning: the new endpoint's 400 code is `INVALID_REQUEST`, which the server already uses for bad input. No scenario changes. |
 | 2026-12-27 | 1.2 | Task 1's review: the text now says, as the scenario already did, that only a repeat naming the current key replaces a stored copy. The envelope contract says the same (still 1.4, not released). |
+| 2026-12-27 | 1.3 | Final review: the contract versions above. The saved-messages contract now says that a client drops confirmations it has not sent when its device's keys change; the other two are clearer, with nothing new in them. No scenario changes. |
