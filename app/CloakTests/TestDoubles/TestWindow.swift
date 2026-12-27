@@ -96,6 +96,16 @@ struct TestWindow {
         throw NotDrawn(what: what)
     }
 
+    /// Reads the screen as VoiceOver does. SwiftUI builds its accessibility elements only when something asks for them.
+    func readAccessibility() {
+        func read(_ element: NSObject) {
+            _ = element.accessibilityLabel
+            for child in element.accessibilityElements ?? [] { (child as? NSObject).map(read) }
+            for subview in (element as? UIView)?.subviews ?? [] { read(subview) }
+        }
+        read(window)
+    }
+
     private func image() -> UIImage {
         UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)

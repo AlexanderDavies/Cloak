@@ -116,7 +116,8 @@ conversation list:
    it decrypts a message (or fails to: the new key can be stored by then), when sending replaces the key, and after a
    backlog sync.
    The chat scrolls to its last row whenever rows are added. SwiftUI drops a scroll asked for during another, so rows
-   added meanwhile are scrolled to when that one has ended.
+   added meanwhile are scrolled to when that one has ended. Every row is drawn, not only the visible ones: a lazy stack
+   guesses heights, and a message taller than the screen made the scroll miss the end, or hang the app with VoiceOver on.
    Messages are grouped under centred day separators ("Today", "Yesterday", weekday, then date). Each
    bubble shows its time inside, on its own line beneath the text, right-aligned; the Sending/Sent mark + label joins it
    only on the latest outgoing message, and a Failed mark + label on every failed message.

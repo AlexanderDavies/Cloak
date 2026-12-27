@@ -39,7 +39,9 @@ struct ChatThreadView: View {
             for: model.bubbles, keyChanges: model.keyChanges, formatter: MessageDateFormatter())
         return ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 8) {
+                // Not lazy: a lazy stack guesses the height of the rows it has not drawn. After a message taller than
+                // the screen the scroll missed the end, and with VoiceOver on it never ended and the app hung.
+                VStack(alignment: .leading, spacing: 8) {
                     ForEach(items) { item in
                         switch item {
                         case .dayHeader(let id, let label):

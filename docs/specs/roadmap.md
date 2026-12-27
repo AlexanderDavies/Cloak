@@ -46,7 +46,8 @@ onto Keel's shape without changing behaviour; hardening (H) changes behaviour an
 | H9 | server, db, app: chats carry on after a contact's keys change, with a notice; the server confirms each message (`changes/archive/2026-12-24-contact-key-change`). Comes before H5 | ✅ |
 | H10 | app, server: minimum app version (`X-App-Version`, 426); split from H5 | ⬜ |
 | H11 | app: sign-out follow-ups (the wording of the contact's security-keys notice is done): a flow test from an unreadable database key to the storage error screen; delete the files off the main actor; VoiceOver by hand on the menu, the alert and the sign-in screen | ⬜ |
-| H12 | app: a very long message (5,000 characters) makes the recipient's chat hang when the next message arrives, and again each time that chat is opened, also after a restart (the layout of the message list never ends; `ChatThreadView`). Found in the hands-on test of Feature 4, part 1; it was there before. Do it before part 2 | ⬜ |
+| H12 | app: with VoiceOver or another accessibility feature on, a message after one taller than the screen made the chat hang; without one, a long chat did not scroll all the way to it. The chat now draws every row (`ChatScrollTests`) | ✅ |
+| H13 | app: long chats are slow, because the whole history is loaded and laid out: with 1,000 messages, on a simulator, opening takes about 0.7 s, a new message stalls the screen for 0.5 s and typing for 0.2 s. Load the history in pages | ⬜ |
 
 ## Later / TBC
 

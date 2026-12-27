@@ -5,7 +5,7 @@ import UIKit
 
 /// The chat follows its last row, also one added while the scroll to the row before is still moving.
 @Suite(.serialized, .timeLimit(.minutes(1))) @MainActor struct ChatScrollTests {
-    enum Row { case message, keyChange }
+    enum Row { case message, longMessage, keyChange }
 
     /// SwiftUI drops most of the scrolls asked for during another, not all, so one round could pass by luck.
     private static let rounds = 6
@@ -37,6 +37,36 @@ import UIKit
             }
         }
     }
+
+    /// With VoiceOver or another accessibility feature on, a lazy stack never ended the animated scroll past a row
+    /// taller than the screen, and the app hung.
+    @Test func accessibilityOn_messageAfterOneTallerThanScreen_comesIntoView() async throws {
+        let accessibility = try AccessibilitySwitch()
+        accessibility.turnOn()
+        defer { accessibility.restore() }
+        let watcher = HangWatcher()
+        defer { watcher.stop() }
+
+        try await expectNewMessageInView(after: Array(repeating: .message, count: 5) + [.longMessage])
+    }
+
+    /// A lazy stack guesses the height of the rows it has not drawn, and one long message puts the guess far off.
+    @Test func longChatWithMessageTallerThanScreen_newMessage_comesIntoView() async throws {
+        try await expectNewMessageInView(after: Array(repeating: .message, count: 40) + [.longMessage])
+    }
+
+    private func expectNewMessageInView(after rows: [Row]) async throws {
+        let chat = try OpenChat(rows)
+        defer { chat.window.close() }
+        let list = try await chat.window.shown(UIScrollView.self)
+        try await chat.window.untilDrawn("the opened chat at its end") { list.isLong && list.isAtEnd }
+        chat.window.readAccessibility()
+        let height = list.contentSize.height
+
+        try chat.add(.message)
+
+        try await chat.window.untilDrawn("the new message") { list.contentSize.height > height && list.isAtEnd }
+    }
 }
 
 /// A chat longer than the screen, open in a window.
@@ -46,9 +76,9 @@ private struct OpenChat {
     private let rows: StoredRows
     private let model: ChatThreadViewModel
 
-    init() throws {
+    init(_ stored: [ChatScrollTests.Row] = Array(repeating: .message, count: 40)) throws {
         rows = try StoredRows()
-        for _ in 1...40 { try rows.add(.message) }
+        for row in stored { try rows.add(row) }
         model = ChatThreadViewModel(
             recipient: ResolvedRecipient(sub: "bob", deviceId: 1), myDeviceId: 1, repository: rows.repository,
             mySub: "alice", bundleClient: UnreachableBundleClient(), establisher: FixedSessions(exists: true),
@@ -76,12 +106,18 @@ private final class StoredRows: KeyChangeReading {
         let time = Date(timeIntervalSince1970: Double(count))
         switch row {
         case .message:
-            try repository.save(StoredMessage(
-                messageId: "message-\(count)", conversationId: ConversationKey.of(["alice", "bob"]), peerSub: "bob",
-                isMine: true, sentAt: time, body: "hello", status: .sent))
+            try save("hello", at: time)
+        case .longMessage:
+            try save(String(repeating: "the quick brown fox jumps over the lazy dog ", count: 114), at: time)
         case .keyChange:
             keyChanges.append(KeyChange(id: "change-\(count)", peerSub: "bob", noticedAt: time))
         }
+    }
+
+    private func save(_ body: String, at time: Date) throws {
+        try repository.save(StoredMessage(
+            messageId: "message-\(count)", conversationId: ConversationKey.of(["alice", "bob"]), peerSub: "bob",
+            isMine: true, sentAt: time, body: body, status: .sent))
     }
 
     nonisolated func changes(peerSub: String) throws -> [KeyChange] { MainActor.assumeIsolated { keyChanges } }
