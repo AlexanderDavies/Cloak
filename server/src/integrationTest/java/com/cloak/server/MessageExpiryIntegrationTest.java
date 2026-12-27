@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.after;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.timeout;
@@ -48,6 +49,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -114,7 +116,7 @@ class MessageExpiryIntegrationTest extends IntegrationTestBase {
     final double countedBefore = meters.get("cloak.messages.expired").counter().count();
     final long runsBefore = runs();
 
-    int deleted = expireMessages.expireAll();
+    int deleted = expireAll();
 
     assertThat(stored(old)).isFalse();
     assertThat(deleted).isPositive();
@@ -128,7 +130,7 @@ class MessageExpiryIntegrationTest extends IntegrationTestBase {
   void newerMessage_isKept() throws Exception {
     String newer = seed(register(), NOT_YET);
 
-    expireMessages.expireAll();
+    expireAll();
 
     assertThat(ids(backlog(null, 50))).containsExactly(newer);
     assertThat(expiredAt()).isNull();
@@ -141,14 +143,14 @@ class MessageExpiryIntegrationTest extends IntegrationTestBase {
 
     seed(key, EXPIRED);
     final Instant beforeFirst = databaseTime();
-    expireMessages.expireAll();
+    expireAll();
     final Instant afterFirst = databaseTime();
     assertThat(expiredAt()).isBetween(beforeFirst, afterFirst);
 
     seed(null, EXPIRED);
     seed(key, NOT_YET);
     seed(key, NOT_YET);
-    expireMessages.expireAll();
+    expireAll();
     Instant latest = expiredAt();
     assertThat(latest).isBetween(afterFirst, databaseTime());
 
@@ -166,7 +168,7 @@ class MessageExpiryIntegrationTest extends IntegrationTestBase {
     register();
     String other = "other-" + UUID.randomUUID();
     seed(other, register(other), EXPIRED);
-    expireMessages.expireAll();
+    expireAll();
 
     JsonNode page = backlog(null, 50);
 
@@ -182,7 +184,7 @@ class MessageExpiryIntegrationTest extends IntegrationTestBase {
   void callerWithoutDevice_reportsNull() throws Exception {
     String old = seed(null, EXPIRED);
 
-    expireMessages.expireAll();
+    expireAll();
 
     assertThat(stored(old)).isFalse();
     assertThat(expiredAt()).isNull();
@@ -195,7 +197,7 @@ class MessageExpiryIntegrationTest extends IntegrationTestBase {
     register();
     String old = seed(earlier, EXPIRED);
 
-    expireMessages.expireAll();
+    expireAll();
 
     assertThat(stored(old)).isFalse();
     assertThat(expiredAt()).isNull();
@@ -206,7 +208,7 @@ class MessageExpiryIntegrationTest extends IntegrationTestBase {
   void newIdentityKey_clearsTheTime() throws Exception {
     byte[] key = register();
     seed(key, EXPIRED);
-    expireMessages.expireAll();
+    expireAll();
     Instant time = expiredAt();
     assertThat(time).isNotNull();
 
@@ -222,7 +224,7 @@ class MessageExpiryIntegrationTest extends IntegrationTestBase {
     byte[] key = register();
     List<String> old = IntStream.range(0, 5).mapToObj(i -> seed(key, EXPIRED)).toList();
 
-    expireMessages.expireAll();
+    expireAll();
 
     assertThat(old).noneMatch(this::stored);
   }
@@ -236,7 +238,7 @@ class MessageExpiryIntegrationTest extends IntegrationTestBase {
             + " VALUES (?::uuid, now() + interval '1 hour')",
         old);
 
-    expireMessages.expireAll();
+    expireAll();
 
     assertThat(
             jdbc.queryForObject(
@@ -257,7 +259,7 @@ class MessageExpiryIntegrationTest extends IntegrationTestBase {
         me);
     seed(key, EXPIRED);
 
-    expireMessages.expireAll();
+    expireAll();
 
     assertThat(expiredAt()).isEqualTo(later);
   }
@@ -273,8 +275,8 @@ class MessageExpiryIntegrationTest extends IntegrationTestBase {
                 })
             .toList();
 
-    var one = CompletableFuture.supplyAsync(expireMessages::expireAll);
-    var two = CompletableFuture.supplyAsync(expireMessages::expireAll);
+    var one = CompletableFuture.supplyAsync(this::expireAll);
+    var two = CompletableFuture.supplyAsync(this::expireAll);
 
     assertThat(one.get(30, TimeUnit.SECONDS) + two.get(30, TimeUnit.SECONDS)).isGreaterThan(11);
     assertThat(old).noneMatch(this::stored);
@@ -289,7 +291,7 @@ class MessageExpiryIntegrationTest extends IntegrationTestBase {
         tx.execute(
             status -> {
               register();
-              var waiting = CompletableFuture.supplyAsync(expireMessages::expireAll);
+              var waiting = CompletableFuture.supplyAsync(this::expireAll);
               awaitBlockedBy(backendPid());
               return waiting;
             });
@@ -354,12 +356,69 @@ class MessageExpiryIntegrationTest extends IntegrationTestBase {
         tx.execute(
             status -> {
               assertThat(recipientKeys.lockIdentityKey(me, 1)).isPresent();
-              expiring.completeAsync(expireMessages::expireAll);
+              expiring.completeAsync(this::expireAll);
               awaitBlockedBy(backendPid());
               return messages.save(message);
             });
     expiring.get(10, TimeUnit.SECONDS);
     return outcome;
+  }
+
+  /**
+   * Whoever keeps a message locked goes first: the run neither waits for it nor goes round for
+   * ever, and a message its device has confirmed is not one that was lost.
+   */
+  @Test
+  void confirmationDuringExpiry_goesFirst_andNothingIsNoted() throws Exception {
+    String id = seed(register(), EXPIRED);
+
+    tx.executeWithoutResult(
+        status -> {
+          assertThat(messages.deleteSaved(me, 1, List.of(UUID.fromString(id)))).isEqualTo(1);
+          assertThat(CompletableFuture.supplyAsync(this::expireAll))
+              .succeedsWithin(Duration.ofSeconds(2)); // the confirmation is not committed yet
+        });
+
+    assertThat(stored(id)).isFalse();
+    assertThat(expiredAt()).isNull();
+  }
+
+  @Test
+  void sameKeyRegisteredDuringExpiry_keepsTheTime() throws Exception {
+    byte[] key = register();
+    seed(key, EXPIRED);
+
+    whileOpen(() -> expiry.expireBatch(RETENTION, 500), () -> register(me, key));
+
+    assertThat(expiredAt()).isNotNull();
+  }
+
+  @Test
+  void expiryDuringRegistrationOfTheSameKey_notesTheTime() throws Exception {
+    byte[] key = register();
+    String old = seed(key, EXPIRED);
+
+    whileOpen(() -> register(me, key), this::expireAll);
+
+    assertThat(stored(old)).isFalse();
+    assertThat(expiredAt()).isNotNull();
+  }
+
+  /** Runs {@code second} while the transaction of {@code first} is open, and ends both. */
+  private void whileOpen(Runnable first, Runnable second) throws Exception {
+    CompletableFuture<Void> running =
+        tx.execute(
+            status -> {
+              first.run();
+              int pid = backendPid();
+              var overlapping = CompletableFuture.runAsync(second);
+              await()
+                  .pollInterval(Duration.ofMillis(50))
+                  .atMost(Duration.ofSeconds(4))
+                  .until(() -> overlapping.isDone() || isBlocking(pid));
+              return overlapping;
+            });
+    running.get(10, TimeUnit.SECONDS);
   }
 
   @Test
@@ -418,6 +477,43 @@ class MessageExpiryIntegrationTest extends IntegrationTestBase {
         RELEASE.countDown();
       }
     }
+  }
+
+  /** A context of its own, closed afterwards: its job always finds more to delete. */
+  @Nested
+  @DirtiesContext
+  @TestPropertySource(
+      properties = {
+        "cloak.messages.expiry-initial-delay=100ms",
+        "cloak.messages.expiry-delay=100ms"
+      })
+  class WhenTheServerStops {
+
+    @Autowired ConfigurableApplicationContext context;
+    @MockitoSpyBean MessageExpiryPort endlessExpiry;
+
+    @Test
+    void runEndsAfterItsBatch() {
+      doAnswer(
+              call -> {
+                Thread.sleep(20);
+                return 1;
+              })
+          .when(endlessExpiry)
+          .expireBatch(any(), anyInt());
+      verify(endlessExpiry, timeout(5_000).atLeast(3)).expireBatch(any(), anyInt());
+
+      long start = System.nanoTime();
+      context.stop(); // what closing does first, and waits 30 s for a job that goes on
+
+      assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(15));
+      clearInvocations(endlessExpiry);
+      verify(endlessExpiry, after(500).never()).expireBatch(any(), anyInt());
+    }
+  }
+
+  private int expireAll() {
+    return expireMessages.expireAll(() -> false);
   }
 
   private JsonNode backlog(String cursor, int limit) throws Exception {
@@ -537,13 +633,14 @@ class MessageExpiryIntegrationTest extends IntegrationTestBase {
     await()
         .pollInterval(Duration.ofMillis(50))
         .atMost(Duration.ofSeconds(4))
-        .until(
-            () ->
-                jdbc.queryForObject(
-                        "SELECT count(*) FROM pg_stat_activity"
-                            + " WHERE ? = ANY (pg_blocking_pids(pid))",
-                        Integer.class,
-                        pid)
-                    > 0);
+        .until(() -> isBlocking(pid));
+  }
+
+  private boolean isBlocking(int pid) {
+    return jdbc.queryForObject(
+            "SELECT count(*) FROM pg_stat_activity WHERE ? = ANY (pg_blocking_pids(pid))",
+            Integer.class,
+            pid)
+        > 0;
   }
 }

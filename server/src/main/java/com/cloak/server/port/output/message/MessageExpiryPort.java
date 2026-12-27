@@ -12,7 +12,8 @@ public interface MessageExpiryPort {
    *
    * @param retention how long a message is kept
    * @param limit the most messages to delete
-   * @return how many were deleted; fewer than {@code limit} when no more were due
+   * @return how many were deleted. Fewer than {@code limit} does not mean that no more are due: a
+   *     message that someone else is deleting or replacing is left out
    */
   int expireBatch(Duration retention, int limit);
 }

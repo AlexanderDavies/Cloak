@@ -18,7 +18,8 @@ cloak:
     # can never land behind a client's cursor (see MessageHistoryQueries).
     backlog-settle-lag: 3s
     # A message its device has not confirmed is deleted at this age, on the database clock. The job looks every
-    # expiry-delay, first shortly after the start, and deletes expiry-batch-size messages per transaction.
+    # expiry-delay, first shortly after the start, and deletes expiry-batch-size messages per transaction. The
+    # server does not start with a retention under 1 day (a number without a unit is milliseconds) or a batch under 1.
     retention: 30d
     expiry-delay: 1h
     expiry-initial-delay: 1m
@@ -37,6 +38,9 @@ spring:
   threads:
     virtual:
       enabled: true          # keel-spring-boot:tooling-and-release
+  task:
+    execution:
+      mode: force            # Boot's executor stays, for @Async and web requests, beside the jobs' (SchedulingConfig)
   kafka:
     # Record keys are plain strings (recipient sub); values are Avro via Confluent serdes
     # (keel-kafka:topics-and-schemas; queue/CLAUDE.md Project notes). The registry URL is overridden per-environment.

@@ -16,7 +16,9 @@ public class SchedulingConfig {
 
   /**
    * Replaces Boot's scheduler: with virtual threads on, that one runs all {@code fixedDelay} jobs
-   * on a single thread, and a long expiry would stop the outbox poll.
+   * on a single thread, and a long expiry would stop the outbox poll. This bean is an {@code
+   * Executor} too, for which Boot would leave out its {@code applicationTaskExecutor}: {@code
+   * spring.task.execution.mode} keeps that.
    */
   @Bean
   ThreadPoolTaskScheduler taskScheduler(ThreadPoolTaskSchedulerBuilder builder) {
