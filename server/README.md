@@ -91,6 +91,9 @@ The server exports **metrics, traces, and logs over OTLP** to a local `grafana/o
 - **Follow one request:** every response carries an `X-Trace-Id` header (and `traceId` in the body)
   that **is the OTel trace id** — paste it into Grafana → Explore → Tempo to see the full
   WS/HTTP → JDBC → Kafka trace, and the correlated Loki logs (filter `| trace_id="<id>"`).
+- **Not traced:** the outbox's own housekeeping (its poll, claims and age query), which would add two traces a second
+  to an idle server. A database call is traced, and timed as `jdbc.*`, only within something that is itself observed
+  (`ObservabilityConfig`, `IdleOutboxTracingIntegrationTest`).
 - **Privacy:** no ciphertext, message body, key or PII is ever exported; `sub` is never a metric label, nor in a
   message's trace or logs (asserted by `TelemetryPrivacyIntegrationTest`, on that message's own trace).
 - **Fail-open:** the OTLP exporters are non-blocking — if the stack is down the server keeps serving.
