@@ -240,10 +240,10 @@ class DeliveryFailureIntegrationTest extends IntegrationTestBase {
     assertThat(output.getAll())
         .contains(IllegalStateException.class.getName())
         .doesNotContain(recipient);
-    // The same control for the trace, which has a span of each try by then.
+    // The trace has a span of each try by then; the same control says that they hold the failure.
     assertThat(awaitTraceOfThreeTries(traceId))
-        .contains(IllegalStateException.class.getName())
-        .doesNotContain(recipient);
+        .doesNotContain(recipient)
+        .contains(IllegalStateException.class.getName());
   }
 
   private static String awaitTraceOfThreeTries(String traceId) {
