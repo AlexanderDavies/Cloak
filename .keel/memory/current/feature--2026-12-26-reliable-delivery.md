@@ -1,7 +1,8 @@
 # Current state
 
-- **Updated:** 2026-12-27T12:16
+- **Updated:** 2026-12-27T12:19
 - **Phase:** feature
 - **Active change:** 2026-12-26-reliable-delivery
-- **Current step:** spec approved
-- **Next step:** write the plan with superpowers:writing-plans and /keel-core:plan-inputs
+- **Current step:** plan written
+- **Next step:** user reviews the plan, then execute with superpowers:subagent-driven-development
+- **Execution ledger:** .superpowers/sdd/2026-12-26-reliable-delivery/progress.md
