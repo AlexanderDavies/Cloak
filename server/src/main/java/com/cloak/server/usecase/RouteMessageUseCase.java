@@ -7,10 +7,12 @@ import com.cloak.server.domain.message.MessageId;
 import com.cloak.server.port.output.device.RecipientKeyLockPort;
 import com.cloak.server.port.output.message.MessagePublisherPort;
 import com.cloak.server.port.output.message.MessageRepositoryPort;
+import com.cloak.server.port.output.message.SaveOutcome;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.observation.annotation.Observed;
 import java.util.Arrays;
+import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -19,7 +21,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Persists then publishes a routed message (§5.2 persist-then-publish), unless it was encrypted for
- * a key the recipient has since replaced.
+ * a key the recipient has since replaced. A repeat of a stored message is accepted and not
+ * published again.
  */
 @Component
 public class RouteMessageUseCase {
@@ -78,7 +81,8 @@ public class RouteMessageUseCase {
   /**
    * Persists the message in a transaction, then tells the sender and publishes it for delivery
    * after commit. A message naming an identity key other than the recipient's current one is
-   * neither stored nor published.
+   * neither stored nor published. A repeat of a stored message is answered as accepted, and neither
+   * published nor counted.
    *
    * @param cmd the routing command (sender already resolved from the authenticated principal)
    * @param receipt told the outcome exactly once; not at all if the frame is invalid, the message
@@ -87,7 +91,8 @@ public class RouteMessageUseCase {
    *     ConversationId#canonical(String, String)} for the sender/recipient pair, or if {@code
    *     cmd.messageType()} is not a supported libsignal type, or if {@code cmd.recipientSub()} is
    *     longer than 255 characters, or if {@code cmd.recipientIdentityKey()} is present and not 33
-   *     bytes — the frame is rejected before persistence or publication
+   *     bytes — the frame is rejected before persistence or publication; also if the message id
+   *     belongs to another message, which is left unchanged
    */
   @Observed(name = "cloak.message.route") // emits a use-case latency timer + a span (§10.4)
   public void route(RouteMessageCommand cmd, RouteReceipt receipt) {
@@ -125,16 +130,22 @@ public class RouteMessageUseCase {
             new Ciphertext(cmd.ciphertext()),
             namedKey);
     requireUuid(message.id());
-    if (!storeUnlessKeyReplaced(message)) {
+    Optional<SaveOutcome> saved = storeUnlessKeyReplaced(message);
+    if (saved.isEmpty()) {
       refused.increment();
       // The id only, a checked UUID by now: never a sub or a key.
       log.info("Refused message {}: recipient keys changed", message.id().value());
       send(receipt, message.id(), RouteOutcome.RECIPIENT_KEYS_CHANGED);
       return;
     }
+    if (saved.get() == SaveOutcome.ID_TAKEN) {
+      throw new InvalidFrameException("messageId belongs to another message");
+    }
     send(receipt, message.id(), RouteOutcome.ACCEPTED); // stored: true whatever Kafka then does
-    publisher.publish(message); // publish after commit (§5.2 persist-then-publish)
-    routed.increment();
+    if (saved.get() == SaveOutcome.STORED) {
+      publisher.publish(message); // publish after commit (§5.2 persist-then-publish)
+      routed.increment();
+    }
   }
 
   /**
@@ -151,17 +162,14 @@ public class RouteMessageUseCase {
     }
   }
 
-  /** The check and the insert share a transaction, so a registration cannot slip between them. */
-  private boolean storeUnlessKeyReplaced(Message message) {
-    return Boolean.TRUE.equals(
-        tx.execute(
-            status -> {
-              if (!namesCurrentKey(message)) {
-                return false;
-              }
-              repository.save(message);
-              return true;
-            }));
+  /**
+   * The check and the insert share a transaction, so a registration cannot slip between them. Empty
+   * when the message names a replaced key and so was not saved.
+   */
+  private Optional<SaveOutcome> storeUnlessKeyReplaced(Message message) {
+    return tx.execute(
+        status ->
+            namesCurrentKey(message) ? Optional.of(repository.save(message)) : Optional.empty());
   }
 
   private boolean namesCurrentKey(Message message) {

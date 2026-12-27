@@ -17,6 +17,7 @@ import com.cloak.server.port.output.device.DeviceKeyRepositoryPort;
 import com.cloak.server.port.output.device.RecipientKeyLockPort;
 import com.cloak.server.port.output.message.MessagePublisherPort;
 import com.cloak.server.port.output.message.MessageRepositoryPort;
+import com.cloak.server.port.output.message.SaveOutcome;
 import com.cloak.server.support.IntegrationTestBase;
 import com.cloak.server.usecase.InvalidFrameException;
 import com.cloak.server.usecase.RouteMessageCommand;
@@ -156,10 +157,10 @@ class OutdatedRecipientKeysIntegrationTest extends IntegrationTestBase {
     MessageRepositoryPort heldRepository =
         new MessageRepositoryPort() {
           @Override
-          public void save(Message message) {
+          public SaveOutcome save(Message message) {
             holderPid.complete(jdbc.queryForObject("select pg_backend_pid()", Integer.class));
             awaitUninterrupted(release);
-            repository.save(message);
+            return repository.save(message);
           }
 
           @Override
@@ -247,8 +248,9 @@ class OutdatedRecipientKeysIntegrationTest extends IntegrationTestBase {
     MessageRepositoryPort orderedStore =
         new MessageRepositoryPort() {
           @Override
-          public void save(Message message) {
+          public SaveOutcome save(Message message) {
             steps.add("store");
+            return SaveOutcome.STORED;
           }
 
           @Override
