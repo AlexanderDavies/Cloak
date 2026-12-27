@@ -264,13 +264,14 @@ base64) closes the connection with a fixed message in the log and the trace, quo
 ciphertext(base64) }` to every open WebSocket session of the recipient. `fromSub` is the
 server-stamped sender `sub` (not client-supplied); `conversationId` is forwarded unchanged from
 the validated inbound frame. A message that is no longer stored, or was made for a key the recipient has since
-replaced, is not delivered. Delivery is at least once: a client skips an id it has already stored.
+replaced, is not delivered. Delivery is at least once: a client has to skip an id it has already stored (the
+app: Feature 4, part 2).
 
 **When delivery fails** (`DeliveryFailureIntegrationTest`):
 
 | Failure | What happens |
 |---------|--------------|
-| The database or the Schema Registry is down, or the registry refuses the server (401, 403, 408, 429) | The record is tried again every 5 s, without limit. It is not set aside |
+| The database or the Schema Registry is down, or the registry refuses the server (401, 403, 408, 429) | The record is tried again every 5 s and not set aside, for as long as Kafka keeps it: about 1 hour. After that the backlog brings the message |
 | The record cannot be decoded | It goes straight to `cloak.messages.dlq` |
 | Anything else | Three tries, 1 s and 2 s apart, then `cloak.messages.dlq` |
 | One of the recipient's connections fails | That connection is closed; the others still get the message, and the record is not repeated |

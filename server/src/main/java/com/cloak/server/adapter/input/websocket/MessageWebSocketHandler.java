@@ -164,9 +164,9 @@ public class MessageWebSocketHandler extends TextWebSocketHandler {
                     outcome -> sendReceipt(session, ReceiptFrame.of(env.messageId(), outcome)));
               } catch (InvalidFrameException e) {
                 // Validation rejection only — the frame was never persisted or published, so this
-                // log line is true. Anything else (e.g. a malformed message id reaching JDBC, or a
-                // publisher fault after the row committed) propagates: it is an infrastructure
-                // failure, not a drop. Log routing context only, never the sub, ciphertext, or any
+                // log line is true. Anything else propagates and closes the connection: a message
+                // id that is missing or not a UUID, or the database failing while the message is
+                // checked or stored. Log routing context only, never the sub, ciphertext, or any
                 // message content (§0.6.4 privacy).
                 log.warn(
                     "Dropped inbound frame {}: {}",

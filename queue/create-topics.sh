@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Single source of truth for Cloak's Kafka topics. Idempotent — safe to re-run.
-# Topics are keyed by recipient userId (Keycloak `sub`) for fan-out to a user's
-# offline / multi-device endpoints. Runs commands inside the broker container so
-# no host-side Kafka CLI is required.
+# Creates Cloak's Kafka topics and sets their retention. Idempotent — safe to re-run.
+# The server also creates the outbound and dead-letter topics (KafkaTopicsConfig).
+# Topics are keyed by the recipient's Keycloak `sub`, which keeps one recipient's
+# records in order. Runs commands inside the broker container so no host-side
+# Kafka CLI is required.
 set -euo pipefail
 
 CONTAINER="${KAFKA_CONTAINER:-cloak-kafka}"

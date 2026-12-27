@@ -23,8 +23,8 @@ project is and what to do next.
 - **Transport:** WebSockets, with automatic fallback to long-polling
 - **Encryption:** End-to-end — encrypt/decrypt on device only (Signal X3DH/PQXDH + Double Ratchet via libsignal). For a from-first-principles walkthrough of the whole scheme, see **[`docs/ENCRYPTION.md`](docs/ENCRYPTION.md)**.
 - **Identity:** Keycloak — user accounts and authentication via OpenID Connect (OAuth 2.0); the server validates JWTs and never handles passwords
-- **Storage:** PostgreSQL — encrypted message history and public key registry
-- **Delivery:** Kafka — async fan-out to offline and multi-device recipients
+- **Storage:** PostgreSQL — public key registry, and encrypted messages until their device has saved them, at most 30 days
+- **Delivery:** Kafka — tells the server which stored messages to deliver live; recipients who were offline fetch theirs from PostgreSQL through the server
 - **Observability:** App-level metrics, traces, and logs exported over OTLP to an OpenTelemetry Collector seam (locally `grafana/otel-lgtm`); never any ciphertext or PII in a signal
 - **AI:** On-device inference (Gemma 3N or similar) — no message content leaves the device
 

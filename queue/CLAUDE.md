@@ -69,13 +69,16 @@ Keep this table current as topics and consumers are added.
   message from the database. The key is the recipient `sub`; headers carry trace context and, on a dead letter, where it
   came from and the error's class, never a `sub`. Nothing derived from plaintext in values, keys, headers,
   topic names or schemas, and no record values in logs.
-- **Partition by recipient `sub`:** per-recipient ordering; multi-device fan-out resolves devices downstream.
+- **Partition by recipient `sub`:** a recipient's records are read in the order they were published. That is normally
+  the order the messages were stored, but a newer message can overtake one whose send failed. Multi-device fan-out
+  resolves devices downstream.
 - **Retention:** outbound 1 hour in 10-minute segments, dead letters 7 days in daily segments, because records say who
   received a message and when. `create-topics.sh` and the server also set this on topics that exist.
 - **At-least-once:** the consumer skips a message that is no longer stored or was made for replaced keys; otherwise a
   second record delivers it again, and the client has to skip an id it has stored (the app: Feature 4, part 2). A record
   that fails three times goes to `cloak.messages.dlq`, one that cannot be decoded at once. While the database or the
-  Schema Registry is down it waits.
+  Schema Registry is down it waits, for as long as Kafka keeps it (about 1 hour); after that the backlog brings the
+  message.
 - **The server's producer** sends with `acks=all`, idempotence on, `max.block.ms` 5000, `delivery.timeout.ms`
   30000 and `request.timeout.ms` 10000. Its sends are awaited: an outbox row (`message_outbox`) is
   deleted only once Kafka has confirmed the record, and a failed send is tried again. A failure is logged by topic and
