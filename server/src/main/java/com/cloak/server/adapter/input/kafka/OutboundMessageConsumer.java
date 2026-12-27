@@ -3,10 +3,14 @@ package com.cloak.server.adapter.input.kafka;
 import com.cloak.server.adapter.input.websocket.SessionFrameSender;
 import com.cloak.server.adapter.input.websocket.WebSocketSessionRegistry;
 import com.cloak.server.adapter.output.kafka.message.OutboundEnvelope;
-import java.nio.ByteBuffer;
+import com.cloak.server.domain.message.Message;
+import com.cloak.server.domain.message.MessageId;
+import com.cloak.server.port.output.message.MessageRepositoryPort;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.TextMessage;
@@ -14,17 +18,21 @@ import org.springframework.web.socket.WebSocketSession;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Outbound delivery adapter. Consumes the Avro {@link OutboundEnvelope} off {@code
- * cloak.messages.outbound} (keyed by recipient {@code sub}), rebuilds the cleartext delivery
- * envelope JSON of {@code docs/contracts/slice2-message-envelope.md}, and fans it out — unchanged —
- * to every open WebSocket session the recipient currently holds.
+ * Outbound delivery adapter. Each record on {@code cloak.messages.outbound} names a stored message;
+ * this reads it, builds the cleartext delivery envelope JSON of {@code
+ * docs/contracts/slice3-message-envelope.md} from the stored copy, and fans it out to every open
+ * WebSocket session the recipient currently holds. A message that has since been deleted, or that
+ * nobody can open any more, is not delivered.
  *
- * <p>The {@code ciphertext} is opaque: it is only re-encoded as base64 and forwarded. It is never
+ * <p>The {@code ciphertext} is opaque: it is only encoded as base64 and forwarded. It is never
  * decoded for inspection, never logged, never decrypted (§0.6 privacy).
  */
 @Component
 public class OutboundMessageConsumer {
 
+  private static final Logger log = LoggerFactory.getLogger(OutboundMessageConsumer.class);
+
+  private final MessageRepositoryPort messages;
   private final WebSocketSessionRegistry registry;
   private final SessionFrameSender sender;
   private final JsonMapper jsonMapper;
@@ -32,47 +40,54 @@ public class OutboundMessageConsumer {
   /**
    * Creates the consumer.
    *
+   * @param messages the stored messages
    * @param registry the live WebSocket session registry used to address connected recipients
    * @param sender sends the delivery frames
    * @param jsonMapper the shared Jackson 3 mapper for building the delivery frame
    */
   public OutboundMessageConsumer(
-      WebSocketSessionRegistry registry, SessionFrameSender sender, JsonMapper jsonMapper) {
+      MessageRepositoryPort messages,
+      WebSocketSessionRegistry registry,
+      SessionFrameSender sender,
+      JsonMapper jsonMapper) {
+    this.messages = messages;
     this.registry = registry;
     this.sender = sender;
     this.jsonMapper = jsonMapper;
   }
 
   /**
-   * Consumes one outbound envelope and forwards the cleartext delivery frame to every open session
-   * of the recipient. The ciphertext is re-encoded as base64 and forwarded unchanged. Delivery is
-   * best-effort per session: a failing send is logged and its session closed (see {@link
-   * SessionFrameSender}) so it neither aborts delivery to the recipient's other sessions nor fails
-   * the Kafka record (which would redeliver duplicates to sessions already served).
+   * Delivers the stored copy of the message a record names. Delivery is best-effort per session: a
+   * failing send is logged and its session closed (see {@link SessionFrameSender}) so it neither
+   * aborts delivery to the recipient's other sessions nor fails the Kafka record (which would
+   * redeliver duplicates to sessions already served).
    *
-   * @param env the Avro envelope published by the router, keyed by recipient {@code sub}
+   * @param env the Avro envelope published from the outbox, keyed by recipient {@code sub}
    */
   @KafkaListener(topics = "cloak.messages.outbound", groupId = "cloak-server")
   public void onOutbound(OutboundEnvelope env) {
-    String toSub = env.getToSub().toString();
-    String messageId = env.getMessageId().toString();
-    ByteBuffer buf = env.getCiphertext();
-    byte[] ciphertext = new byte[buf.remaining()];
-    buf.duplicate().get(ciphertext); // duplicate() so the source buffer's position is untouched
+    var id = new MessageId(env.getMessageId().toString());
+    messages
+        .findDeliverable(id)
+        .ifPresentOrElse(
+            this::deliver, () -> log.debug("Message {} is no longer deliverable", id.value()));
+  }
 
+  private void deliver(Message message) {
+    String messageId = message.id().value();
     Map<String, Object> payload = new LinkedHashMap<>();
     payload.put("messageId", messageId);
-    payload.put("toSub", toSub);
-    payload.put("fromSub", env.getFromSub().toString());
-    payload.put("toDeviceId", env.getToDeviceId());
-    payload.put("fromDeviceId", env.getFromDeviceId());
-    payload.put("messageType", env.getMessageType());
-    payload.put("conversationId", env.getConversationId().toString());
-    // Opaque ciphertext re-encoded as base64 and forwarded unchanged — never decrypted/inspected.
-    payload.put("ciphertext", Base64.getEncoder().encodeToString(ciphertext));
+    payload.put("toSub", message.recipientSub());
+    payload.put("fromSub", message.senderSub());
+    payload.put("toDeviceId", message.recipientDeviceId());
+    payload.put("fromDeviceId", message.senderDeviceId());
+    payload.put("messageType", message.messageType());
+    payload.put("conversationId", message.conversationId());
+    // Opaque ciphertext encoded as base64 and forwarded unchanged — never decrypted/inspected.
+    payload.put("ciphertext", Base64.getEncoder().encodeToString(message.ciphertext().value()));
     TextMessage frame = new TextMessage(jsonMapper.writeValueAsString(payload));
 
-    for (WebSocketSession session : registry.sessionsFor(toSub)) {
+    for (WebSocketSession session : registry.sessionsFor(message.recipientSub())) {
       if (!session.isOpen()) {
         continue;
       }

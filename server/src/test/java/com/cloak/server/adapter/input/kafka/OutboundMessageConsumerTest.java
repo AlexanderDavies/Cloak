@@ -11,19 +11,33 @@ import static org.mockito.Mockito.when;
 import com.cloak.server.adapter.input.websocket.SessionFrameSender;
 import com.cloak.server.adapter.input.websocket.WebSocketSessionRegistry;
 import com.cloak.server.adapter.output.kafka.message.OutboundEnvelope;
+import com.cloak.server.domain.message.Ciphertext;
+import com.cloak.server.domain.message.Message;
+import com.cloak.server.domain.message.MessageId;
+import com.cloak.server.port.output.message.MessageRepositoryPort;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
+import org.apache.avro.Schema;
+import org.apache.avro.generic.GenericData;
+import org.apache.avro.generic.GenericDatumWriter;
+import org.apache.avro.io.DecoderFactory;
+import org.apache.avro.io.EncoderFactory;
+import org.apache.avro.specific.SpecificDatumReader;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
@@ -36,25 +50,45 @@ class OutboundMessageConsumerTest {
   private static final Path DELIVERY_FIXTURE =
       Path.of("../docs/contracts/fixtures/slice3-message-delivery.json");
 
+  /** The record's schema before it lost everything but the message id and its recipient. */
+  private static final String OLD_SCHEMA = "avro/outbound-envelope-before-the-outbox.avsc";
+
+  private static final String ID = "11111111-1111-1111-1111-111111111111";
+
+  private final MessageRepositoryPort messages = mock(MessageRepositoryPort.class);
   private final WebSocketSessionRegistry registry = mock(WebSocketSessionRegistry.class);
   private final OutboundMessageConsumer consumer =
-      new OutboundMessageConsumer(registry, new SessionFrameSender(), JsonMapper.builder().build());
+      new OutboundMessageConsumer(
+          messages, registry, new SessionFrameSender(), JsonMapper.builder().build());
 
+  @BeforeEach
+  void messageIsStored() {
+    when(messages.findDeliverable(new MessageId(ID)))
+        .thenReturn(
+            Optional.of(
+                Message.create(
+                    new MessageId(ID),
+                    "alice-sub",
+                    "bob-sub",
+                    "a".repeat(64),
+                    2,
+                    1,
+                    3,
+                    new Ciphertext(new byte[] {1, 2, 3}),
+                    new byte[33])));
+  }
+
+  /** Names the stored message; its other fields differ from that, so a frame shows its source. */
   private OutboundEnvelope envelope() {
     return OutboundEnvelope.newBuilder()
-        .setMessageId("11111111-1111-1111-1111-111111111111")
-        .setToSub("bob-sub")
-        .setFromSub("alice-sub")
-        .setToDeviceId(1)
-        .setFromDeviceId(1)
-        .setMessageType(3)
-        .setConversationId("a".repeat(64))
-        .setCiphertext(ByteBuffer.wrap(new byte[] {1, 2, 3}))
+        .setMessageId(ID)
+        .setToSub("record-sub")
+        .setToDeviceId(9)
         .build();
   }
 
   @Test
-  void openSession_receivesDeliveryFrameWithRoutingFields() throws Exception {
+  void openSession_receivesFrameBuiltFromTheStoredMessage() throws Exception {
     WebSocketSession session = mock(WebSocketSession.class);
     when(session.isOpen()).thenReturn(true);
     when(registry.sessionsFor("bob-sub")).thenReturn(Set.of(session));
@@ -68,12 +102,53 @@ class OutboundMessageConsumerTest {
     assertThat(frame.get("toSub").asString()).isEqualTo("bob-sub");
     assertThat(frame.get("fromSub").asString()).isEqualTo("alice-sub");
     assertThat(frame.get("toDeviceId").asInt()).isEqualTo(1);
-    assertThat(frame.get("fromDeviceId").asInt()).isEqualTo(1);
+    assertThat(frame.get("fromDeviceId").asInt()).isEqualTo(2);
     assertThat(frame.get("messageType").asInt()).isEqualTo(3);
     assertThat(frame.get("conversationId").asString()).isEqualTo("a".repeat(64));
+    assertThat(frame.get("ciphertext").asString()).isEqualTo("AQID");
     // These fields and no others: the recipient's key, for one, is not the recipient's to receive.
     var contract = JsonMapper.builder().build().readTree(Files.readString(DELIVERY_FIXTURE));
     assertThat(frame.propertyNames()).containsExactlyInAnyOrderElementsOf(contract.propertyNames());
+  }
+
+  @Test
+  void notDeliverable_sendsNothing() throws Exception {
+    WebSocketSession session = openSession();
+    recipientHas(session);
+    when(registry.sessionsFor("record-sub")).thenReturn(Set.of(session));
+    when(messages.findDeliverable(new MessageId(ID))).thenReturn(Optional.empty());
+
+    consumer.onOutbound(envelope());
+
+    verify(session, never()).sendMessage(any());
+  }
+
+  @Test
+  void recordFromBeforeTheUpgrade_isStillRead() throws Exception {
+    var before = new Schema.Parser().parse(new ClassPathResource(OLD_SCHEMA).getInputStream());
+    var old = new GenericData.Record(before);
+    old.put("messageId", ID);
+    old.put("toSub", "bob-sub");
+    old.put("fromSub", "alice-sub");
+    old.put("toDeviceId", 1);
+    old.put("fromDeviceId", 2);
+    old.put("messageType", 3);
+    old.put("conversationId", "a".repeat(64));
+    old.put("ciphertext", ByteBuffer.wrap(new byte[] {1, 2, 3}));
+    var bytes = new ByteArrayOutputStream();
+    new GenericDatumWriter<>(before)
+        .write(old, EncoderFactory.get().directBinaryEncoder(bytes, null));
+
+    var read =
+        new SpecificDatumReader<OutboundEnvelope>(before, OutboundEnvelope.getClassSchema())
+            .read(null, DecoderFactory.get().binaryDecoder(bytes.toByteArray(), null));
+
+    assertThat(read.getToSub().toString()).isEqualTo("bob-sub");
+    assertThat(read.getToDeviceId()).isEqualTo(1);
+    WebSocketSession session = openSession();
+    recipientHas(session);
+    consumer.onOutbound(read);
+    verify(session).sendMessage(any(TextMessage.class));
   }
 
   @Test

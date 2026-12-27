@@ -17,6 +17,10 @@ cloak:
     # GET /v1/messages withholds rows younger than this, so a row whose transaction committed late
     # can never land behind a client's cursor (see MessageHistoryQueries).
     backlog-settle-lag: 3s
+  outbox:
+    # A stored message is published right after its commit. The poll picks up what that missed: a failed
+    # publish, or rows a stopped server left behind.
+    poll-delay: 1s
 spring:
   application:
     name: server
@@ -32,9 +36,9 @@ spring:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: io.confluent.kafka.serializers.KafkaAvroSerializer
       # Durable and bounded (keel-kafka:producers-and-consumers §1): all in-sync replicas acknowledge, sends are
-      # idempotent; send() waits at most 5 s for metadata or buffer space (default 60 s): it runs on the thread
-      # that reads the connection's frames, and the app gives each message 10 s for its receipt. A record handed
-      # to the producer is given up on after 30 s, each request 10 s (default 2 minutes).
+      # idempotent; send() waits at most 5 s for metadata or buffer space (default 60 s). A record handed to the
+      # producer is given up on after 30 s, each request 10 s (default 2 minutes). Together they must stay below
+      # the 60 s for which the outbox publisher claims its rows (PublishOutboxUseCase).
       acks: all
       properties:
         enable.idempotence: true

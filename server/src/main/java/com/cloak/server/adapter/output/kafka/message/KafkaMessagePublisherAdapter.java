@@ -1,16 +1,20 @@
 package com.cloak.server.adapter.output.kafka.message;
 
-import com.cloak.server.domain.message.Message;
+import com.cloak.server.port.output.message.MessageOutboxPort.OutboxEntry;
 import com.cloak.server.port.output.message.MessagePublisherPort;
-import java.nio.ByteBuffer;
+import io.micrometer.tracing.Span;
+import io.micrometer.tracing.Tracer;
+import io.micrometer.tracing.propagation.Propagator;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Component;
 
 /**
- * Publishes a {@link Message} as an Avro {@link OutboundEnvelope} on {@code
+ * Publishes an {@link OutboxEntry} as an Avro {@link OutboundEnvelope} on {@code
  * cloak.messages.outbound}, keyed by the recipient {@code sub} (fan-out / per-recipient ordering,
- * {@code queue/CLAUDE.md}, Project notes). The {@code ciphertext} is opaque bytes — never
- * inspected, never logged.
+ * {@code queue/CLAUDE.md}, Project notes). The record names the message and never carries its
+ * ciphertext.
  */
 @Component
 class KafkaMessagePublisherAdapter implements MessagePublisherPort {
@@ -18,24 +22,37 @@ class KafkaMessagePublisherAdapter implements MessagePublisherPort {
   static final String TOPIC = "cloak.messages.outbound";
 
   private final KafkaTemplate<String, OutboundEnvelope> kafka;
+  private final Tracer tracer;
+  private final Propagator propagator;
 
-  KafkaMessagePublisherAdapter(KafkaTemplate<String, OutboundEnvelope> kafka) {
+  KafkaMessagePublisherAdapter(
+      KafkaTemplate<String, OutboundEnvelope> kafka, Tracer tracer, Propagator propagator) {
     this.kafka = kafka;
+    this.tracer = tracer;
+    this.propagator = propagator;
   }
 
   @Override
-  public void publish(Message m) {
-    var env =
+  public CompletableFuture<Void> publish(OutboxEntry entry) {
+    var envelope =
         OutboundEnvelope.newBuilder()
-            .setMessageId(m.id().value())
-            .setToSub(m.recipientSub())
-            .setFromSub(m.senderSub())
-            .setToDeviceId(m.recipientDeviceId())
-            .setFromDeviceId(m.senderDeviceId())
-            .setMessageType(m.messageType())
-            .setConversationId(m.conversationId())
-            .setCiphertext(ByteBuffer.wrap(m.ciphertext().value()))
+            .setMessageId(entry.messageId().value())
+            .setToSub(entry.recipientSub())
+            .setToDeviceId(entry.recipientDeviceId())
             .build();
-    kafka.send(TOPIC, m.recipientSub(), env);
+    // Continues the trace the message was stored under: the template's own span, and so the
+    // consumer's, become its children.
+    Span span = spanUnder(entry.traceparent());
+    try (var scope = tracer.withSpan(span)) {
+      return kafka.send(TOPIC, entry.recipientSub(), envelope).thenAccept(sent -> {});
+    } finally {
+      span.end();
+    }
+  }
+
+  private Span spanUnder(String traceparent) {
+    Map<String, String> headers =
+        traceparent == null ? Map.of() : Map.of("traceparent", traceparent);
+    return propagator.extract(headers, Map::get).name("cloak.outbox.publish").start();
   }
 }
