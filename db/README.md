@@ -1,6 +1,6 @@
 # Cloak — Database
 
-PostgreSQL 18, run as a Docker container. System of record for **encrypted message history** and the **public-key / device registry**. Stores ciphertext only — the database never holds plaintext. Identity lives in Keycloak (`../iam/`); users are referenced by their Keycloak `sub`.
+PostgreSQL 18, run as a Docker container. System of record for **encrypted messages, until their device has saved them,** and the **public-key / device registry**. Stores ciphertext only — the database never holds plaintext. Identity lives in Keycloak (`../iam/`); users are referenced by their Keycloak `sub`.
 
 ## Prerequisites
 
@@ -49,10 +49,15 @@ Flyway SQL lives in `migrations/`, named `V{n}__{description}.sql`. It is the si
 | `V8` | `encrypted_message` gains `recipient_identity_key` (nullable): the recipient's public identity key the sender says the ciphertext was made for, 33 bytes when present (`CHECK` added `NOT VALID`) |
 | `V9` | Validates V8's check against existing rows (reads and writes go on during the scan) |
 | `V10` | Partial index on `encrypted_message (recipient_sub, recipient_identity_key)` where a key is named, for the backlog's `hasMessagesForEarlierKeys`. Built `CONCURRENTLY`, so it runs outside a transaction and reads and writes go on |
+| `V11` | `message_outbox`: messages stored but not yet confirmed by Kafka. A row holds the message id, a trace context and times, and goes once published or with its message (`ON DELETE CASCADE`) |
+| `V12` | `device.messages_expired_at` (nullable): when the server last deleted an undelivered message the device could still have opened |
+| `V13` | Index on `encrypted_message (created_at)`, for the hourly expiry. Built `CONCURRENTLY`, like V10 |
+| `V14` | `device.version`, so that two registrations of one device at the same moment cannot mix; new devices get a `uuidv7()` id, existing ids stay |
 
-**A failed V10** (a transaction older than the build held it past the 5s `lock_timeout`) leaves a failed row in
+**A failed V10 or V13** (a transaction older than the build held it past the 5s `lock_timeout`) leaves a failed row in
 `flyway_schema_history`, on which the next `migrate` stops, and can leave an `INVALID` index, which `IF NOT EXISTS`
-would skip. End the long transaction (`pg_stat_activity`), then from `db/`:
+would skip. End the long transaction (`pg_stat_activity`), then from `db/`, with the index of the migration that failed
+(V10: `idx_message_recipient_key`, V13: `idx_message_created_at`):
 
 ```bash
 docker compose exec postgres psql -U cloak_owner -d cloak -c 'DROP INDEX CONCURRENTLY IF EXISTS idx_message_recipient_key;'

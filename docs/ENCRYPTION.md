@@ -459,8 +459,8 @@ future sealed-sender hardening.)
 
 Tying the crypto to Cloak's actual infrastructure. The key point: **the ciphertext is
 opaque from the moment it leaves the sender's libsignal until the recipient's libsignal
-decrypts it.** Every hop in between — WebSocket, server, Postgres, Kafka — handles only
-opaque bytes plus routing metadata.
+decrypts it.** The hops in between — WebSocket, server, Postgres — handle only opaque bytes
+plus routing metadata, and Kafka does not even get the bytes: its record only names the message.
 
 ```mermaid
 sequenceDiagram
@@ -477,13 +477,30 @@ sequenceDiagram
     A->>WS1: envelope {messageId, toSub, toDeviceId, fromDeviceId, messageType, conversationId, toIdentityKey, ciphertext}
     Note over WS1: sender identity (fromSub) taken from the JWT, not the frame
     WS1->>UC: route(command)
-    UC->>PG: compare toIdentityKey with Bob's current key; if it matches, persist ciphertext byte-for-byte (encrypted_message)
-    WS1-->>A: receipt {messageId, outcome}, before Kafka
-    UC->>K: publish Avro OutboundEnvelope, keyed by recipient sub
-    K->>WS2: consumer delivers to Bob's open session(s)
-    WS2-->>B: delivery frame (adds server-stamped fromSub)
-    Note over B: libsignal decrypt (path chosen by messageType) → plaintext
+    UC->>PG: if toIdentityKey is Bob's current key, store in one transaction<br/>ciphertext byte-for-byte (encrypted_message) + a row to publish it (message_outbox)
+    WS1-->>A: receipt {messageId, outcome}, never waits for Kafka
+    PG->>K: outbox publisher sends {messageId, toSub, toDeviceId}, keyed by recipient sub (no ciphertext)
+    K-->>PG: confirmed: the outbox row is deleted
+    K->>WS2: consumer learns which message to deliver
+    PG->>WS2: reads the stored message
+    WS2-->>B: delivery frame to Bob's open session(s) (adds server-stamped fromSub)
+    Note over B: libsignal decrypt (path chosen by messageType) → plaintext, saved in SQLCipher
+    B->>PG: POST /v1/messages/saved: the server deletes its copy (the app calls it from Feature 4, part 2)
 ```
+
+If Bob is offline, the message waits in Postgres and his app fetches it later with `GET /v1/messages`. Once he has decrypted a
+message, its key is used up (§7), so the server's copy helps nobody and only records who wrote to whom. That
+is why it is deleted as soon as his device confirms it, and after 30 days in any case.
+
+**What each store holds, and for how long:**
+
+| Store | Holds | Kept |
+|-------|-------|------|
+| Postgres `encrypted_message` | Ciphertext and routing fields | Until the recipient's device confirms it, at most 30 days |
+| Postgres `message_outbox` | The id of a message still to be published, and its trace context | Until Kafka has confirmed the record, normally at once |
+| Kafka `cloak.messages.outbound` | Message id, recipient `sub`, device number. **No ciphertext** | About 1 hour |
+| Kafka `cloak.messages.dlq` | The same, for records that could not be decoded or delivered | About 7 days |
+| Bob's device (SQLCipher) | The decrypted message, encrypted at rest | Until he signs out or deletes the app |
 
 What the server **does** see (all justified as the minimum needed to route): `messageId`,
 sender & recipient `sub`, device numbers, `messageType`, `conversationId` and the recipient's public
@@ -549,11 +566,12 @@ persist/route). Schema via Flyway migrations in `db/migrations`:
 
 | Table | Holds | Notes |
 |-------|-------|-------|
-| `device` | `owner_sub`, identity public key, `registration_id`, `device_number` | One row per user device; owner is the authenticated `sub` |
+| `device` | `owner_sub`, identity public key, `registration_id`, `device_number`, `messages_expired_at` | One row per user device; owner is the authenticated `sub`. The last field is one time, with no sender or count: when a message the device could still have opened last expired |
 | `signed_prekey` | Signed prekey **public** key + identity signature | One per device, replaced on re-publish |
 | `one_time_prekey` | One-time prekey **public** keys + `consumed_at` | A pool; one consumed per fetch |
 | `kyber_prekey` | Kyber prekey **public** key + identity signature | One per device (last-resort); Flyway `V3` |
-| `encrypted_message` | `messageId`, sender/recipient `sub`, **ciphertext** | Opaque bytes, stored byte-for-byte; never decrypted |
+| `encrypted_message` | `messageId`, sender/recipient `sub`, **ciphertext** | Opaque bytes, stored byte-for-byte; never decrypted. Deleted once the device has saved it, or after 30 days |
+| `message_outbox` | `messageId`, trace context | A message still to be published to Kafka; no `sub`, key or ciphertext |
 
 **The one-time prekey consumption problem.** Because each one-time prekey must be handed
 out **exactly once**, the fetch endpoint claims one atomically:
@@ -620,7 +638,9 @@ flowchart TB
 | Recipient lookup, bundle fetch (atomic OTP claim), X3DH session, first real encrypted message | Slice 2 | ✅ Done |
 | Last-resort Kyber prekey (PQXDH) end-to-end | PQXDH amendment (within Slice 2) | ✅ Done |
 | Double Ratchet, persisted/restored history, out-of-order tolerance | Slice 3 | ✅ Done |
-| Offline delivery, multi-device fan-out | Slices 4–5 | ⬜ Upcoming |
+| Offline delivery, server: outbox, dead letters, deletion once saved or after 30 days | Slice 4, part 1 | ✅ Done |
+| Offline delivery, app: resending, reconnecting, confirming saved messages | Slice 4, part 2 | ⬜ Upcoming |
+| Multi-device fan-out | Slice 5 | ⬜ Upcoming |
 | One-time Kyber prekeys, prekey replenishment, key rotation, revocation | Slice 9 | ⬜ Upcoming |
 
 See `docs/specs/changes/archive/` for the per-slice designs, and the contract artifacts in

@@ -49,27 +49,34 @@ Keep this table current as topics and consumers are added.
 
 | Topic | Producer | Consumers (group) | Key |
 |-------|----------|-------------------|-----|
-| `cloak.messages.outbound` | server (`KafkaMessagePublisherAdapter`, after persisting) | server (`cloak-server`, `OutboundMessageConsumer`) | recipient `sub` |
+| `cloak.messages.outbound` | server (`KafkaMessagePublisherAdapter`, from the outbox) | server (`cloak-server`, `OutboundMessageConsumer`) | recipient `sub` |
 | `cloak.messages.receipts` | — (Slice 8) | — | recipient `sub` |
-| `cloak.messages.dlq` | — (failed deliveries, Slice 4) | — | original key |
+| `cloak.messages.dlq` | server (`DeadLetterRecoverer`, records it could not decode or deliver) | — | original key |
 
 ## Project notes
 
 - **Adopted, not scaffolded.** Topics are created by `create-topics.sh` (12 partitions for message topics, 1 for the
   DLQ, replication 1 locally), not Keel's `topics.sh`; the Avro schemas live in `server/src/main/avro/`, not
   `queue/schemas/`. The Schema Registry is on host port **8085** (8081 is Keycloak). Until roadmap R4 moves topics and
-  schemas to code with a schema-history check, the server also creates its topic at startup and registers schemas on its first send.
+  schemas to code with a schema-history check, the server also creates the outbound and dead-letter topics
+  at startup (`KafkaTopicsConfig`, same settings) and registers schemas on its first send.
 - **Where Keel's block above does not hold yet:** `topics.sh`, `schemas/`, `lib/topics-lib.sh`, `runbooks/` and the
   `setup` / `ready` services do not exist, so its topic and schema commands fail; `create-topics.sh` (run by
-  `./dev.sh up`) is the source of topics. Consumers do not yet dedupe on message id or dead-letter (roadmap H1).
-  Ports 9092 and 8085 bind `127.0.0.1` only (CI runs `scripts/check-loopback-ports.py`).
-- **Ciphertext only.** Record values are Avro envelopes whose `ciphertext` is opaque bytes. Keys and headers carry
-  only what delivery needs (recipient `sub`, message id); nothing derived from plaintext in values, keys, headers,
+  `./dev.sh up`) is the source of topics. Dead letters go to one shared
+  `cloak.messages.dlq`, not `<topic>.dlq`. Ports 9092 and 8085 bind `127.0.0.1` only (CI runs
+  `scripts/check-loopback-ports.py`).
+- **No ciphertext.** A record names a stored message: message id, recipient `sub`, device number. The consumer reads the
+  message from the database. The key is the recipient `sub`; headers carry trace context and, on a dead letter, where it
+  came from and the error's class, never a `sub`. Nothing derived from plaintext in values, keys, headers,
   topic names or schemas, and no record values in logs.
 - **Partition by recipient `sub`:** per-recipient ordering; multi-device fan-out resolves devices downstream.
-- **At-least-once (target, roadmap H1):** consumers dedupe on message id; failures go to `cloak.messages.dlq` once
-  retries are exhausted (Slice 4), never dropped. Today a record that fails is logged and skipped.
+- **Retention:** outbound 1 hour in 10-minute segments, dead letters 7 days in daily segments, because records say who
+  received a message and when. `create-topics.sh` and the server also set this on topics that exist.
+- **At-least-once:** the consumer skips a message that is no longer stored or was made for replaced keys; otherwise a
+  second record delivers it again, and the client has to skip an id it has stored (the app: Feature 4, part 2). A record
+  that fails three times goes to `cloak.messages.dlq`, one that cannot be decoded at once. While the database or the
+  Schema Registry is down it waits.
 - **The server's producer** sends with `acks=all`, idempotence on, `max.block.ms` 5000, `delivery.timeout.ms`
-  30000 and `request.timeout.ms` 10000. Its sends are not yet awaited (roadmap H1, against
-  `keel-kafka:producers-and-consumers` §1 "Failed sends surface"): a send that fails is logged by topic and cause,
-  never its key or value.
+  30000 and `request.timeout.ms` 10000. Its sends are awaited: an outbox row (`message_outbox`) is
+  deleted only once Kafka has confirmed the record, and a failed send is tried again. A failure is logged by topic and
+  cause, never its key or value.
