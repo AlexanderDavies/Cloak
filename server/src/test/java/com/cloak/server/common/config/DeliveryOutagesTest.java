@@ -12,6 +12,7 @@ import org.apache.avro.InvalidNumberEncodingException;
 import org.apache.kafka.common.errors.SerializationException;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.QueryTimeoutException;
@@ -44,7 +45,6 @@ class DeliveryOutagesTest {
         undecoded(null),
         undecoded(new SerializationException("Unknown magic byte!")),
         undecoded(new AvroTypeException("Found string")),
-        undecoded(new RestClientException("Schema not found", 404, 40403)),
         // How Avro reports a record cut short or garbled: IOExceptions that no wait can cure.
         undecoded(new EOFException()),
         undecoded(new InvalidNumberEncodingException("Invalid int encoding")));
@@ -62,6 +62,21 @@ class DeliveryOutagesTest {
   void anythingElse_isNoOutage(Throwable fault) {
     assertThat(DeliveryOutages.isOutage(fault)).isFalse();
     assertThat(DeliveryOutages.isOutage(nested(fault))).isFalse();
+  }
+
+  /** These answers are about the caller or the load, not about the record. */
+  @ParameterizedTest
+  @ValueSource(ints = {401, 403, 408, 429, 500, 502, 503, 504})
+  void registryAnswerThatSaysNothingOfTheRecord_isAnOutage(int status) {
+    assertThat(DeliveryOutages.isOutage(undecoded(new RestClientException("no", status, status))))
+        .isTrue();
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {400, 404, 405, 406, 409, 410, 422})
+  void anyOtherRegistryRefusal_isNoOutage(int status) {
+    assertThat(DeliveryOutages.isOutage(undecoded(new RestClientException("no", status, status))))
+        .isFalse();
   }
 
   private static Throwable nested(Throwable cause) {

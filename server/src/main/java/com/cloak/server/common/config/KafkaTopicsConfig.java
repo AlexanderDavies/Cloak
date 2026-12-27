@@ -34,6 +34,7 @@ public class KafkaTopicsConfig {
         .partitions(1)
         .replicas(1)
         .config(TopicConfig.RETENTION_MS_CONFIG, millis(Duration.ofDays(7)))
+        .config(TopicConfig.SEGMENT_MS_CONFIG, millis(Duration.ofDays(1)))
         .build();
   }
 

@@ -48,8 +48,8 @@ create() {
 create cloak.messages.outbound "$PARTITIONS" retention.ms=3600000 segment.ms=600000
 # Delivery / read receipts flowing back toward senders.
 create cloak.messages.receipts "$PARTITIONS"
-# Records that could not be decoded or delivered. Kept for 7 days.
-create cloak.messages.dlq 1 retention.ms=604800000
+# Records that could not be decoded or delivered. Kept for 7 days, in daily segments.
+create cloak.messages.dlq 1 retention.ms=604800000 segment.ms=86400000
 
 echo "topics:"
 topics_cli --list | sed 's/^/  /'
