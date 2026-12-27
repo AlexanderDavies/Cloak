@@ -28,9 +28,9 @@ and delivers it. `POST /v1/messages/saved` and an hourly job delete messages, an
 | `docs/specs/capabilities/message-history/spec.md` | — | `47f8c3ff0791` |
 | `docs/specs/capabilities/device-keys/spec.md` | — | `47f8c3ff0791` |
 | `docs/specs/capabilities/observability/spec.md` | — | `47f8c3ff0791` |
-| `docs/contracts/feature4-saved-messages.md` | 1.1 | `47f8c3ff0791` |
-| `docs/contracts/slice3-message-envelope.md` | 1.4 | `47f8c3ff0791` |
-| `docs/contracts/slice3-message-history.md` | 1.3 | `47f8c3ff0791` |
+| `docs/contracts/feature4-saved-messages.md` | 1.2 | `cccfe40bb4df` |
+| `docs/contracts/slice3-message-envelope.md` | 1.5 | `cccfe40bb4df` |
+| `docs/contracts/slice3-message-history.md` | 1.4 | `cccfe40bb4df` |
 | `docs/contracts/slice1-device-key-bundle.md` | 1.1 | `47f8c3ff0791` |
 
 ## Scenario coverage
@@ -45,7 +45,7 @@ and delivers it. `POST /v1/messages/saved` and an hourly job delete messages, an
 | `messaging` / Failing session does not block others | existing, Task 2 | `OutboundMessageConsumerTest.failingSession_doesNotAbortDeliveryToOthers` | `spec:messaging/failing-session-does-not-block-others` |
 | `messaging` / Saved message is not delivered again | Task 4 | `SavedMessagesIntegrationTest.recordReadAgainAfterConfirmation_isNotDelivered` | `spec:messaging/saved-message-is-not-delivered-again` |
 | `messaging` / Message for replaced keys is not delivered | Task 2 | `DeliverableMessageIntegrationTest.messageForReplacedKeys_isNotDeliverable` | `spec:messaging/message-for-replaced-keys-is-not-delivered` |
-| `messaging` / Outage delays delivery | Task 3 | `DeliveryFailureIntegrationTest.databaseOutage_recordIsDeliveredAfterwards_notSetAside` | `spec:messaging/outage-delays-delivery` |
+| `messaging` / Outage delays delivery | Task 3, final review | `DatabaseOutageIntegrationTest.databaseOutage_recordIsDeliveredAfterwards_notSetAside` | `spec:messaging/outage-delays-delivery` |
 | `messaging` / Failing record is set aside | Task 3 | `DeliveryFailureIntegrationTest.recordFailingEveryTry_isSetAside_andTheNextIsDelivered` | `spec:messaging/failing-record-is-set-aside` |
 | `messaging` / Undecodable record is set aside | Task 3 | `DeliveryFailureIntegrationTest.undecodableRecord_isSetAsideAtOnce_andTheNextIsDelivered` | `spec:messaging/undecodable-record-is-set-aside` |
 | `messaging` / Repeated message is accepted once | Task 1 | `RepeatedMessageIntegrationTest.repeat_isAccepted_andTheFirstCopyIsKept` | `spec:messaging/repeated-message-is-accepted-once` |
@@ -134,7 +134,7 @@ and delivers it. `POST /v1/messages/saved` and an hourly job delete messages, an
 4. Alice's repeat arrives after Bob confirmed and the copy is gone: it must be accepted, not rejected. Task 4:
    `repeatAfterConfirmation_isAcceptedAndStoredAgain`.
 5. A dead-lettered record must not name people in its headers or in the log. Task 3:
-   `recordSetAside_namesNobodyInHeadersOrLog`.
+   `recordSetAside_namesNobodyInHeadersLogOrTrace`.
 
 ## Living-plan log
 
@@ -181,6 +181,7 @@ and delivers it. `POST /v1/messages/saved` and an hourly job delete messages, an
 | 2026-12-27 | Note | Task 7 step 7: ACCEPTANCE (today's app, temporary simulators, server at bf3ed20): chat both ways PASS; Kafka stopped, sent, "Sent" at once, 1 outbox row, arrived 5 s after Kafka started, outbox 0 PASS; 5,000 characters arrived PASS; next message on the same connection stored and sent PASS; saved endpoint 204/400/204/204 with right rows PASS; topic settings PASS; server log scan (subs, names, keys, ciphertext, words, tokens) 0 hits. |
 | 2026-12-27 | Note | FOUND: app bug, predates this branch: after a 5,000-character message, the next message freezes the recipient's chat (main thread 100% in LazyVStack layout, ChatThreadView scrollToEnd/scrollTo), also after a restart when the chat is opened. Frame was ~7,200 characters, so the old 8,192 limit let it through too. Evidence: freeze-sample.txt, B-now.png here. Needs its own fix (bug, app); tell the user. |
 | 2026-12-27 | Ruling | trace noise is real (about 2 root traces a second while idle: "task outboxPublisherJob.poll" and "connection") — filter it in this branch — it would bury real traces and cost storage. |
+| 2026-12-27 | Change | Final review, fix round 1: server connections give up on a silent database after 10 s (`socketTimeout`); the database outage is tested by stopping and freezing a real Postgres; repeats and replacements are checked on the topic; `created_at` is the time of the insert (`clock_timestamp()`); V11 allows one outbox row per message; the age gauge is NaN while unknown. This settles the points deferred above on `socketTimeout` and on the age gauge. Contracts: saved messages 1.2 (drop unsent confirmations when the keys change), envelope 1.5 and history 1.4 (wording), pins refreshed. |
 
 ---
 
@@ -330,7 +331,7 @@ and delivers it. `POST /v1/messages/saved` and an hourly job delete messages, an
     `recordFailingEveryTry_isSetAside_andTheNextIsDelivered` (`IllegalStateException` for one id: exactly 3 calls);
     `undecodableRecord_isSetAsideAtOnce_andTheNextIsDelivered` (bytes `{9, 9, 9}`; the dead letter has the same key and value bytes);
     `databaseOutage_recordIsDeliveredAfterwards_notSetAside` (`DataAccessResourceFailureException` for the first 5 calls);
-    `recordSetAside_isCounted`; `recordSetAside_namesNobodyInHeadersOrLog` (the exception's message holds the `sub`; no header value
+    `recordSetAside_isCounted`; `recordSetAside_namesNobodyInHeadersLogOrTrace` (the exception's message holds the `sub`; no header value
     and no log line does).
   - `KafkaTopicSettingsIntegrationTest`: read with `AdminClient`, `cloak.messages.outbound` has `retention.ms` 3600000 and
     `segment.ms` 600000; `cloak.messages.dlq` has 1 partition and `retention.ms` 604800000; a topic that already exists is altered.
