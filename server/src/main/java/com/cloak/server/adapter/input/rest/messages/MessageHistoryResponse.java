@@ -2,6 +2,7 @@ package com.cloak.server.adapter.input.rest.messages;
 
 import com.cloak.server.port.output.message.MessageHistoryQueryPort.HistoryRow;
 import com.cloak.server.usecase.FetchMessageHistoryUseCase.Page;
+import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
 
@@ -10,10 +11,14 @@ import java.util.List;
  * base64-encoded; every field is routing metadata or opaque ciphertext, never plaintext (root
  * CLAUDE.md §0.6; field-by-field justification in {@code
  * docs/contracts/slice3-message-history.md}). There is no {@code toSub} field — the recipient is
- * always the authenticated caller.
+ * always the authenticated caller. {@code messagesExpiredAt} is there on every page, and null when
+ * no message expired.
  */
 public record MessageHistoryResponse(
-    List<Item> messages, boolean hasMore, boolean hasMessagesForEarlierKeys) {
+    List<Item> messages,
+    boolean hasMore,
+    boolean hasMessagesForEarlierKeys,
+    Instant messagesExpiredAt) {
 
   /**
    * One routed message: routing metadata, base64-encoded ciphertext, and its resumable cursor.
@@ -42,7 +47,8 @@ public record MessageHistoryResponse(
   public static MessageHistoryResponse from(Page page) {
     var encoder = Base64.getEncoder();
     List<Item> items = page.rows().stream().map(row -> toItem(row, encoder)).toList();
-    return new MessageHistoryResponse(items, page.hasMore(), page.hasMessagesForEarlierKeys());
+    return new MessageHistoryResponse(
+        items, page.hasMore(), page.hasMessagesForEarlierKeys(), page.messagesExpiredAt());
   }
 
   private static Item toItem(HistoryRow row, Base64.Encoder encoder) {

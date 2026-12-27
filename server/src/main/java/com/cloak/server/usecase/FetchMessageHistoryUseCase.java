@@ -3,6 +3,7 @@ package com.cloak.server.usecase;
 import com.cloak.server.domain.message.MessageCursor;
 import com.cloak.server.port.output.message.MessageHistoryQueryPort;
 import io.micrometer.observation.annotation.Observed;
+import java.time.Instant;
 import java.util.List;
 import org.springframework.stereotype.Component;
 
@@ -32,23 +33,29 @@ public class FetchMessageHistoryUseCase {
    *     beginning
    * @param limit the requested page size; non-positive or absent falls back to {@link
    *     #DEFAULT_LIMIT}, and every value is capped at {@link #MAX_LIMIT}
-   * @return the page of rows, whether another page is available, and whether any messages for
-   *     earlier keys were left out
+   * @return the page of rows, whether another page is available, whether any messages for earlier
+   *     keys were left out, and when a message last expired
    * @throws IllegalArgumentException if {@code cursorToken} is non-blank but malformed
    */
   @Observed(name = "cloak.messages.history")
   public Page fetch(String recipientSub, String cursorToken, Integer limit) {
     int capped = Math.min(limit == null || limit <= 0 ? DEFAULT_LIMIT : limit, MAX_LIMIT);
     var rows = query.page(recipientSub, MessageCursor.decode(cursorToken), capped);
-    return new Page(rows, rows.size() == capped, query.hasMessagesForEarlierKeys(recipientSub));
+    return new Page(
+        rows,
+        rows.size() == capped,
+        query.hasMessagesForEarlierKeys(recipientSub),
+        query.messagesExpiredAt(recipientSub));
   }
 
   /**
-   * One page of backlog rows, whether another page is available, and whether the caller has
-   * messages that no page will return because they were made for keys since replaced.
+   * One page of backlog rows, whether another page is available, whether the caller has messages
+   * that no page will return because they were made for keys since replaced, and when a message
+   * they could have opened last expired (null when none did).
    */
   public record Page(
       List<MessageHistoryQueryPort.HistoryRow> rows,
       boolean hasMore,
-      boolean hasMessagesForEarlierKeys) {}
+      boolean hasMessagesForEarlierKeys,
+      Instant messagesExpiredAt) {}
 }

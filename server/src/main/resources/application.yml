@@ -17,6 +17,12 @@ cloak:
     # GET /v1/messages withholds rows younger than this, so a row whose transaction committed late
     # can never land behind a client's cursor (see MessageHistoryQueries).
     backlog-settle-lag: 3s
+    # A message its device has not confirmed is deleted at this age, on the database clock. The job looks every
+    # expiry-delay, first shortly after the start, and deletes expiry-batch-size messages per transaction.
+    retention: 30d
+    expiry-delay: 1h
+    expiry-initial-delay: 1m
+    expiry-batch-size: 500
   outbox:
     # A stored message is published right after its commit. The poll picks up what that missed: a failed
     # publish, or rows a stopped server left behind. It also refreshes the exported age of the oldest one.

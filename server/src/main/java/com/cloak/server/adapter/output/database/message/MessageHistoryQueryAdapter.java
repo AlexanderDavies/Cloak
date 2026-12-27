@@ -68,4 +68,14 @@ class MessageHistoryQueryAdapter implements MessageHistoryQueryPort {
         .query(Boolean.class)
         .single();
   }
+
+  @Override
+  public Instant messagesExpiredAt(String recipientSub) {
+    return jdbc.sql(MessageHistoryQueries.LAST_EXPIRY)
+        .param("me", recipientSub)
+        .query((rs, n) -> rs.getObject("last_expiry", OffsetDateTime.class))
+        .optional()
+        .map(OffsetDateTime::toInstant)
+        .orElse(null);
+  }
 }

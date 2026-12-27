@@ -3,12 +3,15 @@ package com.cloak.server.adapter.output.database.device;
 import com.cloak.server.domain.device.DeviceKeyBundle;
 import com.cloak.server.port.output.device.DeviceKeyRepositoryPort;
 import java.util.UUID;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
  * JPA adapter implementing {@link DeviceKeyRepositoryPort}. Upserts the device row by {@code
- * (ownerSub, deviceNumber)} and replaces all prekeys on every call.
+ * (ownerSub, deviceNumber)} and replaces all prekeys on every call. The time of the last message
+ * expiry is cleared with SQL: {@link DeviceEntity} leaves it out, or JPA would write an old value
+ * back.
  */
 @Repository
 class DeviceKeyRepositoryAdapter implements DeviceKeyRepositoryPort {
@@ -16,16 +19,19 @@ class DeviceKeyRepositoryAdapter implements DeviceKeyRepositoryPort {
   private final SpringDataSignedPreKeyRepository signed;
   private final SpringDataKyberPreKeyRepository kyber;
   private final SpringDataOneTimePreKeyRepository oneTime;
+  private final JdbcClient jdbc;
 
   DeviceKeyRepositoryAdapter(
       SpringDataDeviceRepository devices,
       SpringDataSignedPreKeyRepository signed,
       SpringDataKyberPreKeyRepository kyber,
-      SpringDataOneTimePreKeyRepository oneTime) {
+      SpringDataOneTimePreKeyRepository oneTime,
+      JdbcClient jdbc) {
     this.devices = devices;
     this.signed = signed;
     this.kyber = kyber;
     this.oneTime = oneTime;
+    this.jdbc = jdbc;
   }
 
   @Override
@@ -35,6 +41,11 @@ class DeviceKeyRepositoryAdapter implements DeviceKeyRepositoryPort {
         devices
             .findByOwnerSubAndDeviceNumber(ownerSub, bundle.deviceNumber())
             .orElseGet(() -> new DeviceEntity(UUID.randomUUID(), ownerSub, bundle.deviceNumber()));
+    // Before JPA writes the new key: afterwards the statement would find no difference.
+    jdbc.sql(DeviceKeyQueries.CLEAR_EXPIRY_ON_NEW_KEY)
+        .param("id", device.getId())
+        .param("identityKey", bundle.identityKey())
+        .update();
     device.setIdentityKey(bundle.identityKey());
     device.setRegistrationId(bundle.registrationId());
     devices.save(device);
