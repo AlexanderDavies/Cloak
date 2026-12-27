@@ -23,8 +23,8 @@ import org.springframework.transaction.event.TransactionalEventListener;
 @Component
 class OutboxPublisherJob implements SmartLifecycle {
 
-  /** Enough for a batch whose send blocks (5 s) and whose deliveries time out (30 s). */
-  private static final long STOP_TIMEOUT_SECONDS = 40;
+  /** Enough for a batch whose send blocks (10 s) and whose deliveries time out (30 s). */
+  private static final long STOP_TIMEOUT_SECONDS = 45;
 
   private static final Logger log = LoggerFactory.getLogger(OutboxPublisherJob.class);
 
@@ -32,6 +32,9 @@ class OutboxPublisherJob implements SmartLifecycle {
 
   /** Whether a run is queued that has not begun. One is enough: it finds every entry there is. */
   private final AtomicBoolean queued = new AtomicBoolean();
+
+  /** Tells the running batch to be the last. */
+  private volatile boolean stopping;
 
   /** Null while stopped. */
   private volatile ExecutorService publisher;
@@ -46,9 +49,20 @@ class OutboxPublisherJob implements SmartLifecycle {
     wake();
   }
 
-  @Scheduled(fixedDelayString = "${cloak.outbox.poll-delay:1s}")
+  /**
+   * Wakes the publisher, then refreshes the exported age here, not on the publisher's thread: a
+   * publisher that is stuck is what the age has to show.
+   */
+  @Scheduled(
+      initialDelayString = "${cloak.outbox.poll-delay:1s}",
+      fixedDelayString = "${cloak.outbox.poll-delay:1s}")
   void poll() {
     wake();
+    try {
+      publishOutboxUseCase.refreshOldestAge();
+    } catch (RuntimeException e) {
+      log.warn("Age of the oldest stored message not refreshed: {}", e.getClass().getName());
+    }
   }
 
   private void wake() {
@@ -66,7 +80,7 @@ class OutboxPublisherJob implements SmartLifecycle {
   private void run() {
     queued.set(false); // before the run: an entry added from here on needs another
     try {
-      publishOutboxUseCase.publishPending();
+      publishOutboxUseCase.publishPending(() -> stopping);
     } catch (RuntimeException e) {
       // The class only: a message can quote the statement or the record. The next poll tries again.
       log.error("Publishing stored messages stopped: {}", e.getClass().getName());
@@ -76,6 +90,7 @@ class OutboxPublisherJob implements SmartLifecycle {
   @Override
   public synchronized void start() {
     if (publisher == null) {
+      stopping = false;
       queued.set(false);
       publisher =
           Executors.newSingleThreadExecutor(Thread.ofVirtual().name("outbox-publisher").factory());
@@ -88,6 +103,7 @@ class OutboxPublisherJob implements SmartLifecycle {
     if (publisher == null) {
       return;
     }
+    stopping = true;
     publisher.shutdown();
     try {
       if (!publisher.awaitTermination(STOP_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {

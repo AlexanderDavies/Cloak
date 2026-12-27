@@ -19,7 +19,7 @@ cloak:
     backlog-settle-lag: 3s
   outbox:
     # A stored message is published right after its commit. The poll picks up what that missed: a failed
-    # publish, or rows a stopped server left behind.
+    # publish, or rows a stopped server left behind. It also refreshes the exported age of the oldest one.
     poll-delay: 1s
 spring:
   application:
@@ -37,14 +37,24 @@ spring:
       value-serializer: io.confluent.kafka.serializers.KafkaAvroSerializer
       # Durable and bounded (keel-kafka:producers-and-consumers §1): all in-sync replicas acknowledge, sends are
       # idempotent; send() waits at most 5 s for metadata or buffer space (default 60 s). A record handed to the
-      # producer is given up on after 30 s, each request 10 s (default 2 minutes). Together they must stay below
-      # the 60 s for which the outbox publisher claims its rows (PublishOutboxUseCase).
+      # producer is given up on after 30 s, each request 10 s (default 2 minutes). Together with the admin client's
+      # 5 s below, they must stay under the 60 s for which the outbox publisher claims its rows
+      # (PublishOutboxUseCase) and the 45 s its shutdown waits (OutboxPublisherJob).
       acks: all
       properties:
         enable.idempotence: true
         max.block.ms: 5000
         delivery.timeout.ms: 30000
         request.timeout.ms: 10000
+    # Before each send, until it has it once, the template asks the admin client for the cluster id (for the
+    # producer span). max.block.ms does not bound that: by default a send blocks for 65 s when the server starts
+    # while Kafka is down. The operation timeout ends the wait for the answer, the client's own two the wait for
+    # the pending call when the client is closed. Creating the topics at start has the same 5 s.
+    admin:
+      operation-timeout: 5s
+      properties:
+        default.api.timeout.ms: 5000
+        request.timeout.ms: 5000
     consumer:
       group-id: cloak-server
       auto-offset-reset: earliest

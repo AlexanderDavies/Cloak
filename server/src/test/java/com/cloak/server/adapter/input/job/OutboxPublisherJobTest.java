@@ -2,14 +2,19 @@ package com.cloak.server.adapter.input.job;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 import com.cloak.server.usecase.PublishOutboxUseCase;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -36,7 +41,7 @@ class OutboxPublisherJobTest {
               return null;
             })
         .when(useCase)
-        .publishPending();
+        .publishPending(any());
     job.start();
   }
 
@@ -69,7 +74,7 @@ class OutboxPublisherJobTest {
               throw new IllegalStateException("names bob-sub");
             })
         .when(useCase)
-        .publishPending();
+        .publishPending(any());
 
     job.poll();
     awaitStart();
@@ -96,6 +101,55 @@ class OutboxPublisherJobTest {
     assertThat(job.isRunning()).isFalse();
     assertThatCode(job::poll).doesNotThrowAnyException();
     assertThat(started.tryAcquire(200, TimeUnit.MILLISECONDS)).isFalse();
+  }
+
+  @Test
+  void stop_tellsTheRunningBatchToBeTheLast() throws Exception {
+    var toldToStop = new CompletableFuture<Boolean>();
+    doAnswer(
+            run -> {
+              BooleanSupplier stopping = run.getArgument(0);
+              assertThat(stopping.getAsBoolean()).isFalse();
+              started.release();
+              finish.acquire();
+              toldToStop.complete(stopping.getAsBoolean());
+              return null;
+            })
+        .when(useCase)
+        .publishPending(any());
+    job.poll();
+    awaitStart();
+
+    var stopping = CompletableFuture.runAsync(job::stop);
+    assertThat(stopping).failsWithin(200, TimeUnit.MILLISECONDS);
+    finish.release(100);
+
+    stopping.get(5, TimeUnit.SECONDS);
+    assertThat(toldToStop).isCompletedWithValue(true);
+  }
+
+  // A stuck publisher is what the age is there to show.
+  @Test
+  void poll_refreshesTheAge_whileThePublisherIsStuck() throws Exception {
+    job.poll();
+    awaitStart();
+
+    job.poll();
+
+    verify(useCase, times(2)).refreshOldestAge();
+  }
+
+  @Test
+  void failingRefresh_doesNotEndTheSchedule_orStopTheWakeUp(CapturedOutput output)
+      throws Exception {
+    doThrow(new IllegalStateException("names bob-sub")).when(useCase).refreshOldestAge();
+
+    assertThatCode(job::poll).doesNotThrowAnyException();
+
+    awaitStart();
+    assertThat(output.getAll())
+        .contains(IllegalStateException.class.getName())
+        .doesNotContain("bob-sub");
   }
 
   // Spring stops and starts the beans of a paused context.

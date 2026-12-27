@@ -431,7 +431,7 @@ class OutdatedRecipientKeysIntegrationTest extends IntegrationTestBase {
         new KafkaConsumer<String, Object>(props, new StringDeserializer(), valueDeserializer)) {
       consumer.subscribe(List.of("cloak.messages.outbound"));
       await()
-          .atMost(Duration.ofSeconds(30))
+          .atMost(Duration.ofSeconds(100)) // another context's publisher may hold a row for 60 s
           .until(
               () -> {
                 consumer

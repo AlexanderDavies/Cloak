@@ -12,9 +12,13 @@ import io.confluent.kafka.serializers.KafkaAvroDeserializer;
 import io.confluent.kafka.serializers.KafkaAvroDeserializerConfig;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import org.apache.avro.Schema;
+import org.apache.kafka.clients.admin.Admin;
+import org.apache.kafka.clients.admin.AdminClientConfig;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -55,6 +59,19 @@ class MessagePublishIntegrationTest extends IntegrationTestBase {
     assertThat(envelope.getMessageId().toString()).isEqualTo(id);
     assertThat(envelope.getToSub().toString()).isEqualTo(recipient);
     assertThat(envelope.getToDeviceId()).isEqualTo(1);
+  }
+
+  /** A topic the broker made up itself would have one partition. */
+  @Test
+  void outboundTopic_isCreatedByTheServerAtStart() throws Exception {
+    try (var admin =
+        Admin.create(
+            Map.<String, Object>of(
+                AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, kafkaBootstrapServers()))) {
+      var topic = admin.describeTopics(List.of("cloak.messages.outbound")).allTopicNames();
+      assertThat(topic.get(10, TimeUnit.SECONDS).get("cloak.messages.outbound").partitions())
+          .hasSize(12);
+    }
   }
 
   /** One character per byte, so that text containment is byte containment. */
