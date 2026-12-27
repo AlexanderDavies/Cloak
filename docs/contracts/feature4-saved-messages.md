@@ -1,6 +1,6 @@
 # Saved messages (REST)
 
-- **Version:** 1.0
+- **Version:** 1.1
 - **Specified by:** docs/specs/capabilities/message-history/spec.md (change: docs/specs/changes/2026-12-26-reliable-delivery/)
 - **Feature:** 4
 - **Status:** draft
@@ -34,7 +34,7 @@ response does not say so.
 
 | Status | Code | When |
 |--------|------|------|
-| 400 | `VALIDATION_ERROR` | A field is missing or out of range, or an id is not a UUID. Nothing is deleted |
+| 400 | `INVALID_REQUEST` | A field is missing or out of range, or an id is not a UUID. Nothing is deleted |
 | 400 | `MALFORMED_REQUEST` | The body cannot be read |
 | 401 | `UNAUTHORIZED` | Missing or invalid token |
 
@@ -55,3 +55,4 @@ response does not say so.
 | Date | Version | Change | Compatible? |
 |------|---------|--------|-------------|
 | 2026-12-26 | 1.0 | Initial version | — |
+| 2026-12-27 | 1.1 | The 400 code is `INVALID_REQUEST`, as for `PUT /v1/keys`; nothing was built on 1.0 | — |
