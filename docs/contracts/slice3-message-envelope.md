@@ -65,7 +65,7 @@ frame does not carry it.
 
 A client may send a message again with the same `messageId`. While the first copy is stored, the server keeps it, answers
 `accepted` and does not deliver it a second time, even if the ciphertext differs. If the stored copy was made for an
-identity key the recipient has since replaced, the new one takes its place. A `messageId` stored for another sender,
+identity key the recipient has since replaced, a new one that names the current key in `toIdentityKey` takes its place. A `messageId` stored for another sender,
 recipient or recipient device is answered `rejected`.
 
 A frame may be up to 64 KB (65,536 bytes of UTF-8). A larger one closes the connection.

@@ -54,7 +54,7 @@ The server SHALL deliver the stored copy of each published message to every open
 
 ## ADDED Requirements
 ### Requirement: Repeated messages
-The server SHALL treat a message with the id, sender and recipient device of a stored one as the same message: it SHALL keep the stored copy, answer "accepted" and not publish it again. It SHALL replace the stored copy when that was made for an identity key the recipient has since replaced. It SHALL reject a message whose id is stored for another sender, recipient or recipient device.
+The server SHALL treat a message with the id, sender and recipient device of a stored one as the same message: it SHALL keep the stored copy, answer "accepted" and not publish it again. It SHALL replace the stored copy when that was made for an identity key the recipient has since replaced and the new one names the current key. It SHALL reject a message whose id is stored for another sender, recipient or recipient device.
 
 #### Scenario: Repeated message is accepted once
 - **WHEN** a client sends a stored message again with the same id
