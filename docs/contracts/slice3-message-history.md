@@ -1,6 +1,6 @@
 # Slice 3 — Message history backlog (REST)
 
-**Version:** 1.3
+**Version:** 1.4
 
 Stateless keyset-paginated pull of a caller's routed messages, used to backfill local
 (SQLCipher) history after install, relaunch, or a gap in WebSocket connectivity. The server
@@ -64,10 +64,17 @@ field missing reads it as `false`.
 ### Deletion and expiry (1.3)
 
 A message is returned until the device confirms it (`feature4-saved-messages.md`) or until it is 30 days old.
-`messagesExpiredAt` is the time (ISO 8601, UTC) when the server last deleted an unconfirmed message that the caller's
+`messagesExpiredAt` is the time when the server last deleted an unconfirmed message that the caller's
 device could have opened, or `null`. It is the same on every page, and goes back to `null` when the device registers a new
 identity key. The client remembers the last value it told the user about. A client that finds the field missing reads it as
 `null`.
+
+The time is an ISO 8601 instant in UTC, precise to the microsecond. Its seconds have a fraction of 3 or 6 digits, or none
+when that would be zero, so a client has to accept each form:
+
+```json
+"messagesExpiredAt": "2026-12-27T03:04:05.678901Z"
+```
 
 ### Ordering and pagination
 
@@ -84,7 +91,7 @@ identity key. The client remembers the last value it told the user about. A clie
   messages arriving after it, which only affects pages requested later in the keyset order).
   The server tracks no per-client "last delivered" pointer for this endpoint.
 - **Settle window:** rows younger than `cloak.messages.backlog-settle-lag` (default 3s, measured on
-  the database clock) are withheld. `created_at` is the inserting transaction's start time, so a
+  the database clock) are withheld. `created_at` is the time of the insert, not of the commit, so a
   row can commit stamped behind a cursor already handed out; waiting out the window guarantees it
   never lands behind one. Clients should pull once more shortly after the window (the iOS list does,
   ~4s after its first pull), since live delivery only reaches devices connected at routing time.
@@ -123,3 +130,4 @@ pull-state.
 | 1.1 | `hasMessagesForEarlierKeys` added; messages for replaced identity keys are left out. |
 | 1.2 | Wording only: a sign-out, like a reinstall, can leave messages for earlier keys. |
 | 1.3 | `messagesExpiredAt` added; confirmed and 30-day-old messages are no longer returned. |
+| 1.4 | Wording only: the precision of `messagesExpiredAt`, with an example; `created_at` is the time of the insert. |

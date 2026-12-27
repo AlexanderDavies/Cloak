@@ -1,6 +1,6 @@
 # Slice 3 — Message envelope (WebSocket)
 
-**Version:** 1.4
+**Version:** 1.5
 
 Supersedes `slice2-message-envelope.md`. The Slice 3 envelope adds a deterministic
 `conversationId` so the server can group messages into a conversation without ever
@@ -129,7 +129,7 @@ than 1.2.
 |---|---|---|
 | `accepted` | The message is stored; it may not be delivered yet. | Mark it sent. |
 | `recipientKeysChanged` | Not stored: `toIdentityKey` is out of date. | Fetch the bundle, start a new session, send again once with the same `messageId`. |
-| `rejected` | Not stored: the frame failed validation. | Mark it failed. |
+| `rejected` | Not stored: the frame failed validation, or its `messageId` is stored for another message (another sender, recipient or recipient device). | Mark it failed. |
 
 A client treats an unknown `outcome` as `rejected`. Delivery frames have no `type`.
 
@@ -194,3 +194,4 @@ Unchanged from Slice 2 — contact discovery remains outside this slice's scope 
 | 1.2 | `toIdentityKey` added (optional); receipt frame added. |
 | 1.3 | Wording only: when a frame gets no receipt, and that the server is released first. The fixture is split into the inbound frame and `slice3-message-delivery.json`. |
 | 1.4 | A repeated `messageId` is safe to send; frames of up to 64 KB; delivery stated as at least once. |
+| 1.5 | Wording only: the `rejected` row also names an id stored for another message, as 1.4 already said. |
