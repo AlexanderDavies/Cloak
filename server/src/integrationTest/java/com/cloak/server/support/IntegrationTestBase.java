@@ -4,6 +4,10 @@ import static org.awaitility.Awaitility.await;
 
 import dasniko.testcontainers.keycloak.KeycloakContainer;
 import jakarta.ws.rs.core.Response;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse.BodyHandlers;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -179,6 +183,34 @@ public abstract class IntegrationTestBase {
     } finally {
       docker.unpauseContainerCmd(KAFKA.getContainerId()).exec();
       awaitKafkaAnswers();
+    }
+  }
+
+  /**
+   * Runs {@code test} with the shared Schema Registry frozen: it takes connections and never
+   * answers. It has answered again before this returns.
+   */
+  protected static void whileSchemaRegistryIsPaused(Runnable test) {
+    var docker = DockerClientFactory.instance().client();
+    docker.pauseContainerCmd(SCHEMA_REGISTRY.getContainerId()).exec();
+    try {
+      test.run();
+    } finally {
+      docker.unpauseContainerCmd(SCHEMA_REGISTRY.getContainerId()).exec();
+      awaitSchemaRegistryAnswers();
+    }
+  }
+
+  private static void awaitSchemaRegistryAnswers() {
+    var request =
+        HttpRequest.newBuilder(URI.create(schemaRegistryUrl() + "/subjects"))
+            .timeout(Duration.ofSeconds(2))
+            .build();
+    try (var http = HttpClient.newHttpClient()) {
+      await()
+          .atMost(Duration.ofSeconds(60))
+          .ignoreExceptions()
+          .until(() -> http.send(request, BodyHandlers.discarding()).statusCode() == 200);
     }
   }
 

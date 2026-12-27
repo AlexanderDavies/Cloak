@@ -1,6 +1,7 @@
 package com.cloak.server.adapter.input.kafka;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -11,12 +12,16 @@ import static org.mockito.Mockito.when;
 import com.cloak.server.adapter.input.websocket.SessionFrameSender;
 import com.cloak.server.adapter.input.websocket.WebSocketSessionRegistry;
 import com.cloak.server.adapter.output.kafka.message.OutboundEnvelope;
+import com.cloak.server.common.config.DeliveryFailure;
+import com.cloak.server.common.config.DeliveryOutages;
 import com.cloak.server.domain.message.Ciphertext;
 import com.cloak.server.domain.message.Message;
 import com.cloak.server.domain.message.MessageId;
 import com.cloak.server.port.output.message.MessageRepositoryPort;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -30,6 +35,7 @@ import org.apache.avro.generic.GenericDatumWriter;
 import org.apache.avro.io.DecoderFactory;
 import org.apache.avro.io.EncoderFactory;
 import org.apache.avro.specific.SpecificDatumReader;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -38,6 +44,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
@@ -121,6 +128,42 @@ class OutboundMessageConsumerTest {
     consumer.onOutbound(envelope());
 
     verify(session, never()).sendMessage(any());
+  }
+
+  /** Spring puts what the listener throws in logs and in the span. */
+  @Test
+  void failure_reachesTheErrorHandler_withoutTheMessageThatNamesSomeone() {
+    var cause = new IllegalArgumentException("Key (recipient_sub)=(bob-sub)");
+    when(messages.findDeliverable(any())).thenThrow(new IllegalStateException("bob-sub", cause));
+
+    Throwable thrown = catchThrowable(() -> consumer.onRecord(record(envelope())));
+
+    assertThat(thrown)
+        .isInstanceOf(DeliveryFailure.class)
+        .hasMessage(IllegalArgumentException.class.getName());
+    assertThat(thrown.getStackTrace()).isEqualTo(cause.getStackTrace());
+    var printed = new StringWriter();
+    thrown.printStackTrace(new PrintWriter(printed));
+    assertThat(printed.toString()).doesNotContain("bob-sub");
+  }
+
+  @Test
+  void outage_isStillOneForTheErrorHandler() {
+    when(messages.findDeliverable(any())).thenThrow(new DataAccessResourceFailureException("down"));
+
+    Throwable thrown = catchThrowable(() -> consumer.onRecord(record(envelope())));
+
+    assertThat(DeliveryOutages.isOutage(thrown)).isTrue();
+  }
+
+  @Test
+  void emptyRecord_fails() {
+    assertThat(catchThrowable(() -> consumer.onRecord(record(null))))
+        .isInstanceOf(DeliveryFailure.class);
+  }
+
+  private static ConsumerRecord<byte[], OutboundEnvelope> record(OutboundEnvelope value) {
+    return new ConsumerRecord<>("cloak.messages.outbound", 0, 0, new byte[] {1}, value);
   }
 
   @Test

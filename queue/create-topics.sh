@@ -23,19 +23,33 @@ for _ in $(seq 1 30); do
 done
 [ "$ready" = 1 ] || { echo "kafka not ready" >&2; exit 1; }
 
-create() {
-  local topic="$1" partitions="$2"
-  topics_cli --create --if-not-exists --topic "$topic" \
-    --partitions "$partitions" --replication-factor "$RF"
-  echo "  ok: $topic ($partitions partitions, rf $RF)"
+configs_cli() {
+  docker exec "$CONTAINER" /opt/kafka/bin/kafka-configs.sh --bootstrap-server "$BOOTSTRAP" "$@"
 }
 
-# Primary delivery stream: encrypted payloads fanned out to recipients.
-create cloak.messages.outbound "$PARTITIONS"
+# create <topic> <partitions> [<config>=<value> ...]
+# --create ignores a topic that exists, so its configs are then set in any case.
+create() {
+  local topic="$1" partitions="$2" config
+  shift 2
+  local create_configs=()
+  for config in "$@"; do create_configs+=(--config "$config"); done
+  topics_cli --create --if-not-exists --topic "$topic" \
+    --partitions "$partitions" --replication-factor "$RF" ${create_configs[@]+"${create_configs[@]}"}
+  for config in "$@"; do
+    configs_cli --alter --entity-type topics --entity-name "$topic" --add-config "$config" >/dev/null
+  done
+  echo "  ok: $topic ($partitions partitions, rf $RF${*:+, $*})"
+}
+
+# Keep the settings below in step with the server's KafkaTopicsConfig.
+# Primary delivery stream: names stored messages to deliver live. Kept for 1 hour, as records say who
+# received a message and when; Kafka deletes whole segments only, hence one every 10 minutes.
+create cloak.messages.outbound "$PARTITIONS" retention.ms=3600000 segment.ms=600000
 # Delivery / read receipts flowing back toward senders.
 create cloak.messages.receipts "$PARTITIONS"
-# Dead-letter for payloads that exhausted delivery retries.
-create cloak.messages.dlq 1
+# Records that could not be decoded or delivered. Kept for 7 days.
+create cloak.messages.dlq 1 retention.ms=604800000
 
 echo "topics:"
 topics_cli --list | sed 's/^/  /'

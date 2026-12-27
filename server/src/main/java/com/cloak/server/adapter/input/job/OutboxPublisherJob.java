@@ -23,7 +23,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
 @Component
 class OutboxPublisherJob implements SmartLifecycle {
 
-  /** Enough for a batch whose send blocks (10 s) and whose deliveries time out (30 s). */
+  /** Enough for a batch whose send blocks (13 s) and whose deliveries time out (30 s). */
   private static final long STOP_TIMEOUT_SECONDS = 45;
 
   private static final Logger log = LoggerFactory.getLogger(OutboxPublisherJob.class);

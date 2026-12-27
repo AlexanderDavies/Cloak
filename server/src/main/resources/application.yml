@@ -21,6 +21,10 @@ cloak:
     # A stored message is published right after its commit. The poll picks up what that missed: a failed
     # publish, or rows a stopped server left behind. It also refreshes the exported age of the oldest one.
     poll-delay: 1s
+  delivery:
+    # While the database or the Schema Registry is down, a published record is tried again this often, without
+    # limit (DeliveryRetries). Keep it well under the consumer's max.poll.interval.ms (5 minutes).
+    outage-retry-delay: 5s
 spring:
   application:
     name: server
@@ -32,14 +36,18 @@ spring:
     # (keel-kafka:topics-and-schemas; queue/CLAUDE.md Project notes). The registry URL is overridden per-environment.
     properties:
       schema.registry.url: http://localhost:8085
+      # The registry client's own defaults are 60 s each. One lookup takes at most 3 s, on the first send and for
+      # each record whose schema the consumer has not read yet.
+      http.connect.timeout.ms: 1000
+      http.read.timeout.ms: 2000
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: io.confluent.kafka.serializers.KafkaAvroSerializer
       # Durable and bounded (keel-kafka:producers-and-consumers §1): all in-sync replicas acknowledge, sends are
       # idempotent; send() waits at most 5 s for metadata or buffer space (default 60 s). A record handed to the
-      # producer is given up on after 30 s, each request 10 s (default 2 minutes). Together with the admin client's
-      # 5 s below, they must stay under the 60 s for which the outbox publisher claims its rows
-      # (PublishOutboxUseCase) and the 45 s its shutdown waits (OutboxPublisherJob).
+      # producer is given up on after 30 s, each request 10 s (default 2 minutes). Together with the registry's
+      # 3 s above and the admin client's 5 s below that is 43 s: it must stay under the 60 s for which the outbox
+      # publisher claims its rows (PublishOutboxUseCase) and the 45 s its shutdown waits (OutboxPublisherJob).
       acks: all
       properties:
         enable.idempotence: true
@@ -51,6 +59,7 @@ spring:
     # while Kafka is down. The operation timeout ends the wait for the answer, the client's own two the wait for
     # the pending call when the client is closed. Creating the topics at start has the same 5 s.
     admin:
+      modify-topic-configs: true   # KafkaTopicsConfig's retention also reaches topics that already exist
       operation-timeout: 5s
       properties:
         default.api.timeout.ms: 5000
@@ -58,9 +67,15 @@ spring:
     consumer:
       group-id: cloak-server
       auto-offset-reset: earliest
-      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
-      value-deserializer: io.confluent.kafka.serializers.KafkaAvroDeserializer
+      # A hanging registry costs one poll 3 s per record, and nothing interrupts that: so few that a poll stays far
+      # under max.poll.interval.ms and does not hold up a shutdown. Records are fetched ahead whatever this is.
+      max-poll-records: 5
+      # As bytes: nothing reads the key, and a record that is set aside keeps it unchanged.
+      key-deserializer: org.apache.kafka.common.serialization.ByteArrayDeserializer
+      # What cannot be decoded reaches the error handler (KafkaConsumerConfig) instead of stopping the consumer.
+      value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
       properties:
+        spring.deserializer.value.delegate.class: com.cloak.server.common.config.OriginalBytesAvroDeserializer
         specific.avro.reader: true
     # Producer/consumer spans so a message's Kafka hop joins the same distributed trace (§10).
     template:

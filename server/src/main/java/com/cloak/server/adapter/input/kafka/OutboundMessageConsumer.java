@@ -3,12 +3,14 @@ package com.cloak.server.adapter.input.kafka;
 import com.cloak.server.adapter.input.websocket.SessionFrameSender;
 import com.cloak.server.adapter.input.websocket.WebSocketSessionRegistry;
 import com.cloak.server.adapter.output.kafka.message.OutboundEnvelope;
+import com.cloak.server.common.config.DeliveryFailure;
 import com.cloak.server.domain.message.Message;
 import com.cloak.server.domain.message.MessageId;
 import com.cloak.server.port.output.message.MessageRepositoryPort;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.kafka.annotation.KafkaListener;
@@ -57,15 +59,30 @@ public class OutboundMessageConsumer {
   }
 
   /**
+   * Delivers what a record names. A failure goes to the container's error handler ({@code
+   * KafkaConsumerConfig}), which tries again or sets the record aside.
+   *
+   * @param record keyed by recipient {@code sub}. Taken as it is: Spring's own conversion fails
+   *     with exceptions that quote the key.
+   */
+  @KafkaListener(topics = "cloak.messages.outbound", concurrency = "1")
+  public void onRecord(ConsumerRecord<?, OutboundEnvelope> record) {
+    try {
+      onOutbound(record.value());
+    } catch (RuntimeException e) {
+      throw new DeliveryFailure(e);
+    }
+  }
+
+  /**
    * Delivers the stored copy of the message a record names. Delivery is best-effort per session: a
    * failing send is logged and its session closed (see {@link SessionFrameSender}) so it neither
    * aborts delivery to the recipient's other sessions nor fails the Kafka record (which would
    * redeliver duplicates to sessions already served).
    *
-   * @param env the Avro envelope published from the outbox, keyed by recipient {@code sub}
+   * @param env the Avro envelope published from the outbox
    */
-  @KafkaListener(topics = "cloak.messages.outbound", groupId = "cloak-server")
-  public void onOutbound(OutboundEnvelope env) {
+  void onOutbound(OutboundEnvelope env) {
     var id = new MessageId(env.getMessageId().toString());
     messages
         .findDeliverable(id)
