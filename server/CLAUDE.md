@@ -53,13 +53,15 @@ with message content** (root invariants 1 and 3): it routes, fans out and stores
 **Domain map.** Aggregates: `Message` (ciphertext + routing fields), `Device` and its `DeviceKeyBundle`
 (identity key, signed, one-time and Kyber prekeys). Value objects: `ConversationId` (SHA-256 of the two sorted `sub`s),
 `MessageCursor` (keyset cursor). Use cases: `RouteMessageUseCase`, `RegisterDeviceKeysUseCase`,
-`FetchPreKeyBundleUseCase`, `LookupUserUseCase`, `FetchMessageHistoryUseCase`. Downstreams: Postgres, Kafka
+`FetchPreKeyBundleUseCase`, `LookupUserUseCase`, `FetchMessageHistoryUseCase`, `PublishOutboxUseCase`,
+`ConfirmSavedMessagesUseCase`, `ExpireMessagesUseCase`. Downstreams: Postgres, Kafka
 (`cloak.messages.outbound`), Keycloak (JWKS for tokens; the Admin API for user lookup, with `@Retry` +
 `@CircuitBreaker`).
 
 **Privacy guardrails, on top of the stack skills:**
 - Ciphertext is an opaque value object; no type has a plaintext field or a `decrypt()`; its `toString()` never prints
-  bytes. Mappers, events and Kafka records carry ciphertext and identifiers only, never content.
+  bytes. Mappers and events carry ciphertext and identifiers only, never content; Kafka records carry identifiers
+  only, never ciphertext.
 - Errors and logs carry codes and ids, never request payloads; a failed message body is never echoed back. User
   lookup and key fetch never put the handle or `sub` in an error body.
 - Telemetry: `messageId`, `conversationId`, device ids, `traceId`, status; never body, ciphertext, tokens or PII;
