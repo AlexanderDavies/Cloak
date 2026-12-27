@@ -1,13 +1,13 @@
 # device-keys Specification
 
-- **Last changed by:** changes/archive/2026-06-27-slice-2-x3dh
+- **Last changed by:** changes/archive/2026-12-26-reliable-delivery
 
 ## Purpose
 A device's Signal key material: generated on the device, private parts kept only in the device's encrypted store, the public bundle published to the server's registry and fetched by others to start a session.
 
 ## Requirements
 ### Requirement: Publish a key bundle
-The server SHALL store the calling device's public key bundle from `PUT /v1/keys`, replacing any earlier bundle of that device, and SHALL reject a malformed bundle.
+The server SHALL store the calling device's public key bundle from `PUT /v1/keys`, replacing any earlier bundle of that device, and SHALL reject a malformed bundle. When two bundles for one device are published at the same moment, it SHALL store one of them whole and answer any it did not store with 409.
 
 #### Scenario: Bundle is published
 - **WHEN** an authenticated device publishes a valid bundle
@@ -24,6 +24,11 @@ The server SHALL store the calling device's public key bundle from `PUT /v1/keys
 #### Scenario: Unauthenticated publish is rejected
 - **WHEN** a bundle is published without a token
 - **THEN** the response is 401
+
+#### Scenario: Bundles published at the same moment do not mix
+- **WHEN** two bundles for one device are published at the same moment
+- **THEN** the stored identity key and prekeys all come from one bundle
+- **AND** a bundle that was not stored is answered with 409 `CONFLICT`
 
 ### Requirement: Keys generated on the device
 On first sign-in the app SHALL generate an identity key, a signed prekey and 100 one-time prekeys, persist them, publish the public bundle and mark the device registered; it SHALL NOT register again once registered. When it cannot read whether the device is registered, or cannot read its stored keys, it SHALL NOT generate or publish keys and SHALL surface the error. Once a complete identity is stored (its signed prekey and Kyber prekey present and signed by it), registration SHALL reuse it with those prekeys and SHALL NOT replace it; an incomplete or mismatched set was never published and is replaced; every publish SHALL carry newly generated one-time prekeys whose ids were never published before.

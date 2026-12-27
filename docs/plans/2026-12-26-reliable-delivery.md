@@ -19,7 +19,7 @@ and delivers it. `POST /v1/messages/saved` and an hourly job delete messages, an
 
 | Input | Version | Commit |
 |-------|---------|--------|
-| `docs/specs/changes/2026-12-26-reliable-delivery/design.md` | 1.2 | `47f8c3ff0791` |
+| `docs/specs/changes/2026-12-26-reliable-delivery/design.md` | 1.3 | `566631e73eb6` |
 | `docs/specs/changes/2026-12-26-reliable-delivery/specs/messaging/spec.md` | — | `47f8c3ff0791` |
 | `docs/specs/changes/2026-12-26-reliable-delivery/specs/message-history/spec.md` | — | `47f8c3ff0791` |
 | `docs/specs/changes/2026-12-26-reliable-delivery/specs/device-keys/spec.md` | — | `47f8c3ff0791` |
@@ -182,6 +182,16 @@ and delivers it. `POST /v1/messages/saved` and an hourly job delete messages, an
 | 2026-12-27 | Note | FOUND: app bug, predates this branch: after a 5,000-character message, the next message freezes the recipient's chat (main thread 100% in LazyVStack layout, ChatThreadView scrollToEnd/scrollTo), also after a restart when the chat is opened. Frame was ~7,200 characters, so the old 8,192 limit let it through too. Evidence: freeze-sample.txt, B-now.png here. Needs its own fix (bug, app); tell the user. |
 | 2026-12-27 | Ruling | trace noise is real (about 2 root traces a second while idle: "task outboxPublisherJob.poll" and "connection") — filter it in this branch — it would bury real traces and cost storage. |
 | 2026-12-27 | Change | Final review, fix round 1: server connections give up on a silent database after 10 s (`socketTimeout`); the database outage is tested by stopping and freezing a real Postgres; repeats and replacements are checked on the topic; `created_at` is the time of the insert (`clock_timestamp()`); V11 allows one outbox row per message; the age gauge is NaN while unknown. This settles the points deferred above on `socketTimeout` and on the age gauge. Contracts: saved messages 1.2 (drop unsent confirmations when the keys change), envelope 1.5 and history 1.4 (wording), pins refreshed. |
+| 2026-12-27 | Ruling | Final review: V11 is edited in place for UNIQUE (message_id) — it is unmerged and I only applied it to throwaway databases — a developer database that already ran this branch would fail Flyway validation and need the user's decision. |
+| 2026-12-27 | Ruling | Final review: Kafka record keeps toSub and toDeviceId — approved design; Feature 5 needs the device — two cleartext fields, already in the key and stored row, for 1 hour (7 days in dead letters). |
+| 2026-12-27 | Ruling | Final review: all "Declined to judge" lines of the six reviews are accepted as given — each is an approved design choice, predates the branch, or is owned by R3, R4 or part 2 — a wrong one shows up in those items. |
+| 2026-12-27 | minor (deferred) | Final review: one DELETE/UPDATE and commit per outbox row (only slows catching up after an outage); CompletableFuture on MessagePublisherPort (sends are pipelined in a batch); scattered @Value settings; delivery logic in the Kafka adapter (extract with the long-poll fallback); replaced-key condition repeated in SQL (look again in Feature 5); isolation.level (no transactional producer); two copies of the topic settings (R4); OTLP export check of the new metrics, dashboard panels and alerts (R3); failed-publish log line without message or trace id; two log lines a second during a database outage. |
+| 2026-12-27 | minor (deferred) | Final review, round 2: `RepeatedMessageIntegrationTest.repeatForNewKeys_replacesTheOldCopy` shares the `cloak-server` consumer group with other test contexts and might time out; it has not. If it ever does, give the class its own `group-id`. |
+| 2026-12-27 | minor (deferred) | Final review, round 2: two sentences of `server/README.md`, for the next change that touches it. Rolling back: the offset command worked only if it lists a new offset for each partition; if it says the group is not inactive, wait a minute and run it again (it exits 0 either way). Age gauge: `> N` is never true for `NaN`, so an alert also needs `x != x`, or `x unless x <= N`; `max_over_time` skips `NaN`. Nothing is deployed yet and there are no alerts. |
+| 2026-12-27 | Note | Task 3's step text still describes the outage test as an injected exception; `DatabaseOutageIntegrationTest` replaced it with a real outage. |
+| 2026-12-27 | Note | CARRY INTO PART 2: read `messagesExpiredAt` with and without fractional seconds; drop unsent confirmations when the device's keys change. |
+| 2026-12-27 | Note | The user approved the two `server/CLAUDE.md` corrections (c6c1209). |
+| 2026-12-27 | Note | Definition of done: all six reviewers approve at 83c1e8b (code, spec, Spring Boot, Postgres, Kafka, telemetry); check green there: 244 unit, 222 integration. |
 
 ---
 
