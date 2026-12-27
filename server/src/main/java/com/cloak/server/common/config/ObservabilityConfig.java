@@ -2,14 +2,19 @@ package com.cloak.server.common.config;
 
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.LoggerContext;
+import com.cloak.server.adapter.input.job.OutboxPublisherJob;
+import io.micrometer.observation.Observation;
+import io.micrometer.observation.ObservationPredicate;
 import io.micrometer.observation.ObservationRegistry;
 import io.micrometer.observation.aop.ObservedAspect;
 import io.opentelemetry.api.OpenTelemetry;
 import io.opentelemetry.instrumentation.logback.appender.v1_0.OpenTelemetryAppender;
+import net.ttddyy.observation.tracing.DataSourceBaseContext;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.scheduling.support.ScheduledTaskObservationContext;
 
 /**
  * Wires the cross-cutting observability beans (keel-spring-boot:observability). The {@link
@@ -24,6 +29,29 @@ public class ObservabilityConfig {
   @Bean
   ObservedAspect observedAspect(ObservationRegistry registry) {
     return new ObservedAspect(registry);
+  }
+
+  /**
+   * Leaves the outbox poll unobserved: once a second, it would bury the real traces. Its other half
+   * is {@link #jdbcOnlyWithinAnObservation()}. Every other scheduled job is still observed.
+   */
+  @Bean
+  ObservationPredicate outboxPollUnobserved() {
+    return (name, context) ->
+        !(context instanceof ScheduledTaskObservationContext task
+            && task.getTargetClass() == OutboxPublisherJob.class);
+  }
+
+  /**
+   * Observes a database call only as part of something that is observed itself, such as a request,
+   * a frame, a Kafka record or a job. What is left out is the outbox's own housekeeping. Micrometer
+   * sets the parent before it asks; within an observation that was left out, that is a no-op.
+   */
+  @Bean
+  ObservationPredicate jdbcOnlyWithinAnObservation() {
+    return (name, context) ->
+        !(context instanceof DataSourceBaseContext)
+            || (context.getParentObservation() instanceof Observation parent && !parent.isNoop());
   }
 
   /**

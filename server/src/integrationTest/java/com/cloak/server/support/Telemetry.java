@@ -7,6 +7,8 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -77,6 +79,20 @@ public final class Telemetry {
       return null;
     }
     return traces.get(0).path("traceID").asString();
+  }
+
+  /** The root span's name of each trace of the last hour that matches the TraceQL query. */
+  public static List<String> rootSpans(String traceQl) {
+    long now = System.currentTimeMillis() / 1000;
+    String url =
+        IntegrationTestBase.tempoUrl()
+            + "/api/search?limit=1000&start=%d&end=%d&q=".formatted(now - 3600, now + 60)
+            + URLEncoder.encode(traceQl, StandardCharsets.UTF_8);
+    List<String> names = new ArrayList<>();
+    JSON.readTree(get(url))
+        .path("traces")
+        .forEach(trace -> names.add(trace.path("rootTraceName").asString("")));
+    return names;
   }
 
   /** True if Tempo holds a trace with exactly this trace id (the OTel hex trace id). */
