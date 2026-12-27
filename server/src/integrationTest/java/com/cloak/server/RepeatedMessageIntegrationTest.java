@@ -101,12 +101,15 @@ class RepeatedMessageIntegrationTest extends IntegrationTestBase {
                   threads));
         }
 
+        final double routedBefore = routed();
+
         release.countDown();
 
         for (var send : sends) {
           assertThat(send.get(10, TimeUnit.SECONDS)).containsExactly(RouteOutcome.ACCEPTED);
         }
         assertThat(copies(id)).isOne();
+        assertThat(routed()).isEqualTo(routedBefore + 1);
       }
     }
   }
@@ -116,6 +119,7 @@ class RepeatedMessageIntegrationTest extends IntegrationTestBase {
   void repeatForNewKeys_replacesTheOldCopy() {
     byte[] earlier = register(recipient);
     var id = UUID.randomUUID().toString();
+    final double routedBefore = routed();
     route(command(id, recipient, 1, earlier, 1));
     final var replaced = createdAt(id);
     byte[] current = register(recipient);
@@ -132,6 +136,24 @@ class RepeatedMessageIntegrationTest extends IntegrationTestBase {
                 id))
         .containsExactly(current);
     assertThat(createdAt(id)).isAfter(replaced);
+    assertThat(routed()).isEqualTo(routedBefore + 2); // the replacement is published too
+  }
+
+  // Nothing says which keys such a repeat was made for, so it cannot stand in for the stored copy.
+  @Test
+  void repeatNamingNoKey_keepsTheCopyMadeForReplacedKeys() {
+    byte[] earlier = register(recipient);
+    var id = UUID.randomUUID().toString();
+    route(command(id, recipient, 1, earlier, 1));
+    final var stored = row(id);
+    register(recipient);
+    final double routedBefore = routed();
+
+    var outcomes = route(command(id, recipient, 1, null, 2));
+
+    assertThat(outcomes).containsExactly(RouteOutcome.ACCEPTED);
+    assertThat(row(id)).isEqualTo(stored);
+    assertThat(routed()).isEqualTo(routedBefore);
   }
 
   // The recipient confirming a message deletes it, which can happen while a repeat is being stored.
