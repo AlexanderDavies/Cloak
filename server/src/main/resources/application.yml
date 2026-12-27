@@ -29,8 +29,9 @@ cloak:
     # publish, or rows a stopped server left behind. It also refreshes the exported age of the oldest one.
     poll-delay: 1s
   delivery:
-    # While the database or the Schema Registry is down, a published record is tried again this often, without
-    # limit (DeliveryRetries). Keep it well under the consumer's max.poll.interval.ms (5 minutes).
+    # While the database or the Schema Registry is down, a published record is tried again this often, for as long
+    # as Kafka keeps it: about 1 hour (KafkaTopicsConfig). After that the backlog still has the message. Keep this
+    # well under the consumer's max.poll.interval.ms (5 minutes).
     outage-retry-delay: 5s
 spring:
   application:
@@ -104,6 +105,13 @@ spring:
         # The constraint's name and the SQLState stay. Covers this pool only: Flyway opens connections of its own
         # without it, so a migration that fails on a row can still log that row.
         logServerErrorDetail: false
+        # The timeouts above are the server's own, so they never run out when it hangs or its network is gone. Then
+        # the driver gives up on an answer after this many seconds and closes the connection: one dead connection
+        # would otherwise hold the outbox publisher's or the consumer's only thread for good. Keep it above
+        # statement_timeout, which also bounds every lock wait. Keepalive finds dead idle connections. Flyway's own
+        # connections have neither: an index build may take longer.
+        socketTimeout: 10
+        tcpKeepAlive: true
   flyway:
     enabled: true
     # The build copies ../db/migrations (the one copy of the schema) here, so the jar carries them.

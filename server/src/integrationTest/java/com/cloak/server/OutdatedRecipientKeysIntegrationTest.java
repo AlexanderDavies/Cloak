@@ -32,6 +32,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.security.SecureRandom;
 import java.time.Duration;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
@@ -237,6 +238,48 @@ class OutdatedRecipientKeysIntegrationTest extends IntegrationTestBase {
 
     assertThat(outcomes).containsExactly(RouteOutcome.RECIPIENT_KEYS_CHANGED);
     assertThat(repository.find(new MessageId(id))).isEmpty();
+  }
+
+  /**
+   * The backlog withholds rows younger than 3 s, so that none can turn up behind a client's cursor.
+   * That holds only if the time spent waiting for locks does not count.
+   */
+  @Test
+  void messageStoredAfterWaitingForLock_isStampedAfterTheWait() throws Exception {
+    byte[] key = register(recipient);
+    var id = UUID.randomUUID().toString();
+    var holderPid = new CompletableFuture<Integer>();
+    var release = new CountDownLatch(1);
+    var holding =
+        CompletableFuture.runAsync(
+            () ->
+                tx.executeWithoutResult(
+                    status -> {
+                      jdbc.queryForList(
+                          "select id from device where owner_sub = ? for update", recipient);
+                      holderPid.complete(
+                          jdbc.queryForObject("select pg_backend_pid()", Integer.class));
+                      awaitUninterrupted(release);
+                    }));
+    CompletableFuture<List<RouteOutcome>> routing;
+    OffsetDateTime stillWaiting;
+    try {
+      int holder = holderPid.get(10, TimeUnit.SECONDS);
+      routing = CompletableFuture.supplyAsync(() -> route(id, key));
+      awaitBlockedBy(holder);
+      stillWaiting = jdbc.queryForObject("select clock_timestamp()", OffsetDateTime.class);
+    } finally {
+      release.countDown();
+    }
+    holding.get(10, TimeUnit.SECONDS);
+
+    assertThat(routing.get(10, TimeUnit.SECONDS)).containsExactly(RouteOutcome.ACCEPTED);
+    assertThat(
+            jdbc.queryForObject(
+                "select created_at from encrypted_message where id = ?::uuid",
+                OffsetDateTime.class,
+                id))
+        .isAfter(stillWaiting);
   }
 
   @Test

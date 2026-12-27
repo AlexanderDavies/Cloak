@@ -47,15 +47,7 @@ import org.testcontainers.utility.MountableFile;
 @ActiveProfiles("integration-test")
 public abstract class IntegrationTestBase {
 
-  // Postgres as db/ runs it: the bootstrap superuser applies db/initdb (cloak_owner, cloak_app,
-  // cloak_monitor) once; Flyway then migrates as cloak_owner and the server connects as cloak_app.
-  static final PostgreSQLContainer<?> POSTGRES =
-      new PostgreSQLContainer<>("postgres:18.7")
-          .withDatabaseName("cloak")
-          .withUsername("postgres")
-          .withPassword("local-only-postgres")
-          .withCopyFileToContainer(
-              MountableFile.forHostPath("../db/initdb"), "/docker-entrypoint-initdb.d");
+  static final PostgreSQLContainer<?> POSTGRES = newPostgres();
 
   // Shared Docker network so Schema Registry can reach the Kafka broker by hostname.
   static final Network NET = Network.newNetwork();
@@ -97,6 +89,19 @@ public abstract class IntegrationTestBase {
   static {
     Startables.deepStart(POSTGRES, KAFKA, SCHEMA_REGISTRY, KEYCLOAK, LGTM).join();
     TestRealm.addTestClients(KEYCLOAK.getKeycloakAdminClient());
+  }
+
+  /**
+   * Postgres as db/ runs it: the bootstrap superuser applies db/initdb (cloak_owner, cloak_app,
+   * cloak_monitor) once; Flyway then migrates as cloak_owner and the server connects as cloak_app.
+   */
+  protected static PostgreSQLContainer<?> newPostgres() {
+    return new PostgreSQLContainer<>("postgres:18.7")
+        .withDatabaseName("cloak")
+        .withUsername("postgres")
+        .withPassword("local-only-postgres")
+        .withCopyFileToContainer(
+            MountableFile.forHostPath("../db/initdb"), "/docker-entrypoint-initdb.d");
   }
 
   /** Admin API client for the test Keycloak (master realm), for tests that add users. */

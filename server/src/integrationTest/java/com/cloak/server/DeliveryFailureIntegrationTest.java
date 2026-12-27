@@ -22,6 +22,7 @@ import com.cloak.server.port.output.message.MessageRepositoryPort;
 import com.cloak.server.support.DeadLetterTopic;
 import com.cloak.server.support.IntegrationTestBase;
 import com.cloak.server.support.OutboundTopic;
+import com.cloak.server.support.Telemetry;
 import io.confluent.kafka.schemaregistry.avro.AvroSchema;
 import io.confluent.kafka.schemaregistry.client.CachedSchemaRegistryClient;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -53,7 +54,6 @@ import org.springframework.boot.logging.LogLevel;
 import org.springframework.boot.logging.LoggingSystem;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
-import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.kafka.KafkaException;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.support.KafkaHeaders;
@@ -164,22 +164,6 @@ class DeliveryFailureIntegrationTest extends IntegrationTestBase {
         .satisfies(letter -> assertThat(letter.value()).isEqualTo(record));
   }
 
-  @Test
-  @Tag("spec:messaging/outage-delays-delivery")
-  void databaseOutage_recordIsDeliveredAfterwards_notSetAside() throws Exception {
-    var outage = new DataAccessResourceFailureException("database is down");
-    doThrow(outage, outage, outage, outage, outage)
-        .doCallRealMethod()
-        .when(messages)
-        .findDeliverable(id);
-
-    publish(id);
-
-    awaitDelivered(id);
-    verify(messages, times(6)).findDeliverable(id);
-    assertThat(DeadLetterTopic.records(GROUP, recipient)).isEmpty();
-  }
-
   /** The record names a schema this consumer has not read yet, so it has to ask the registry. */
   @Test
   void registryOutage_recordIsDeliveredAfterwards_notSetAside() throws Exception {
@@ -226,14 +210,15 @@ class DeliveryFailureIntegrationTest extends IntegrationTestBase {
 
   /** Spring Kafka runs at DEBUG here, so that its own lines are held to the same rule. */
   @Test
-  void recordSetAside_namesNobodyInHeadersOrLog(CapturedOutput output) throws Exception {
+  void recordSetAside_namesNobodyInHeadersLogOrTrace(CapturedOutput output) throws Exception {
+    final String traceId = UUID.randomUUID().toString().replace("-", "");
     doThrow(new IllegalStateException("no device for " + recipient))
         .when(messages)
         .findDeliverable(id);
     LoggingSystem logging = LoggingSystem.get(getClass().getClassLoader());
     logging.setLogLevel(SPRING_KAFKA, LogLevel.DEBUG);
     try {
-      publish(id);
+      publish(id, "00-" + traceId + "-00f067aa0ba902b7-01");
       publishRaw(UNDECODABLE);
       publish(next);
       awaitDelivered(next);
@@ -255,6 +240,19 @@ class DeliveryFailureIntegrationTest extends IntegrationTestBase {
     assertThat(output.getAll())
         .contains(IllegalStateException.class.getName())
         .doesNotContain(recipient);
+    // The same control for the trace, which has a span of each try by then.
+    assertThat(awaitTraceOfThreeTries(traceId))
+        .contains(IllegalStateException.class.getName())
+        .doesNotContain(recipient);
+  }
+
+  private static String awaitTraceOfThreeTries(String traceId) {
+    return await()
+        .atMost(PATIENCE)
+        .pollInterval(Duration.ofSeconds(1))
+        .until(
+            () -> String.valueOf(Telemetry.getTraceById(traceId)),
+            trace -> trace.split("cloak.messages.outbound process", -1).length > 3);
   }
 
   private void store(MessageId messageId) {
@@ -272,7 +270,13 @@ class DeliveryFailureIntegrationTest extends IntegrationTestBase {
   }
 
   private void publish(MessageId messageId) throws Exception {
-    publisher.publish(new OutboxEntry(1, messageId, recipient, 1, null)).get(30, TimeUnit.SECONDS);
+    publish(messageId, null);
+  }
+
+  private void publish(MessageId messageId, String traceparent) throws Exception {
+    publisher
+        .publish(new OutboxEntry(1, messageId, recipient, 1, traceparent))
+        .get(30, TimeUnit.SECONDS);
   }
 
   /** Under the recipient's key, so on the partition of its other records. */

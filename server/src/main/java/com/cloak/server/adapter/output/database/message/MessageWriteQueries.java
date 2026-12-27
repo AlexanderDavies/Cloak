@@ -5,14 +5,19 @@ final class MessageWriteQueries {
 
   private MessageWriteQueries() {}
 
-  /** Inserts nothing when the id is stored; waits for a concurrent insert of it to end first. */
+  /**
+   * Inserts nothing when the id is stored; waits for a concurrent insert of it to end first. The
+   * time is that of the insert, not the column's default, the transaction's start: the transaction
+   * may have waited for locks since, for longer than the backlog's settle lag allows ({@link
+   * MessageHistoryQueries}).
+   */
   static final String INSERT_IF_NEW =
       """
       INSERT INTO encrypted_message
         (id, sender_sub, recipient_sub, conversation_id, sender_device_id, recipient_device_id,
-         message_type, ciphertext, recipient_identity_key)
+         message_type, ciphertext, recipient_identity_key, created_at)
       VALUES (:id, :senderSub, :recipientSub, :conversationId, :senderDeviceId, :recipientDeviceId,
-              :messageType, :ciphertext, :recipientIdentityKey)
+              :messageType, :ciphertext, :recipientIdentityKey, clock_timestamp())
       ON CONFLICT (id) DO NOTHING
       """;
 

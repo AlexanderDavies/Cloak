@@ -176,11 +176,26 @@ class PublishOutboxUseCaseTest {
     var useCase = new PublishOutboxUseCase(outbox, entry -> null, meters);
     outbox.oldestAge = Duration.ofMillis(1500);
 
-    assertThat(age()).isZero();
+    assertThat(age()).isNaN(); // not known yet
     useCase.refreshOldestAge();
     outbox.oldestAge = Duration.ofSeconds(9);
 
     assertThat(age()).isEqualTo(1.5);
+  }
+
+  @Test
+  void ageGauge_isUnknownFromFailedRefresh_toTheNextGoodOne() {
+    var useCase = new PublishOutboxUseCase(outbox, entry -> null, meters);
+    outbox.oldestAge = Duration.ZERO;
+    useCase.refreshOldestAge();
+    outbox.down = new IllegalStateException("no database");
+
+    assertThatThrownBy(useCase::refreshOldestAge).isSameAs(outbox.down);
+    assertThat(age()).isNaN();
+
+    outbox.down = null;
+    useCase.refreshOldestAge();
+    assertThat(age()).isZero();
   }
 
   private double age() {
@@ -202,6 +217,7 @@ class PublishOutboxUseCaseTest {
     final Map<Long, Duration> retries = new ConcurrentHashMap<>();
     final List<Duration> leases = new ArrayList<>();
     Duration oldestAge = Duration.ZERO;
+    RuntimeException down;
     private long claimedUpTo;
 
     void hold(int count) {
@@ -238,6 +254,9 @@ class PublishOutboxUseCaseTest {
 
     @Override
     public Duration oldestAge() {
+      if (down != null) {
+        throw down;
+      }
       return oldestAge;
     }
   }

@@ -8,10 +8,11 @@ package com.cloak.server.adapter.output.database.message;
  * still means there is nothing more.
  *
  * <p>Both page queries serve only <em>settled</em> rows: {@code created_at <= now() - settle lag}.
- * {@code created_at} defaults to {@code now()}, the inserting transaction's start time rather than
- * its commit time, so a row can commit stamped behind a cursor the client already holds; a keyset
- * pull would then skip it forever. Waiting out the settle window means no earlier-stamped row can
- * still be committing. Measured on the database clock, so app/DB clock skew cannot defeat it.
+ * {@code created_at} is the time of the insert rather than of the commit, so a row can commit
+ * stamped behind a cursor the client already holds; a keyset pull would then skip it forever.
+ * Waiting out the settle window means no earlier-stamped row can still be committing: from its time
+ * on, an insert waits at most once, for another one of the same id, and lock_timeout (2 s) ends
+ * that. Measured on the database clock, so app/DB clock skew cannot defeat it.
  */
 final class MessageHistoryQueries {
 

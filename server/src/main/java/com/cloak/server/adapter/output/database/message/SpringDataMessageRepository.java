@@ -13,7 +13,8 @@ interface SpringDataMessageRepository extends JpaRepository<EncryptedMessageEnti
       nativeQuery = true,
       value =
           """
-          SELECT m.*
+          SELECT m.id, m.sender_sub, m.recipient_sub, m.conversation_id, m.sender_device_id,
+                 m.recipient_device_id, m.message_type, m.ciphertext, m.recipient_identity_key
           FROM encrypted_message m
           WHERE m.id = :id
             AND (m.recipient_identity_key IS NULL OR EXISTS (

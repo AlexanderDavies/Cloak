@@ -49,7 +49,7 @@ Flyway SQL lives in `migrations/`, named `V{n}__{description}.sql`. It is the si
 | `V8` | `encrypted_message` gains `recipient_identity_key` (nullable): the recipient's public identity key the sender says the ciphertext was made for, 33 bytes when present (`CHECK` added `NOT VALID`) |
 | `V9` | Validates V8's check against existing rows (reads and writes go on during the scan) |
 | `V10` | Partial index on `encrypted_message (recipient_sub, recipient_identity_key)` where a key is named, for the backlog's `hasMessagesForEarlierKeys`. Built `CONCURRENTLY`, so it runs outside a transaction and reads and writes go on |
-| `V11` | `message_outbox`: messages stored but not yet confirmed by Kafka. A row holds the message id, a trace context and times, and goes once published or with its message (`ON DELETE CASCADE`) |
+| `V11` | `message_outbox`: messages stored but not yet confirmed by Kafka. One row per message at most (`UNIQUE`). It holds the message id, a trace context and times, and goes once published or with its message (`ON DELETE CASCADE`) |
 | `V12` | `device.messages_expired_at` (nullable): when the server last deleted an undelivered message the device could still have opened |
 | `V13` | Index on `encrypted_message (created_at)`, for the hourly expiry. Built `CONCURRENTLY`, like V10 |
 | `V14` | `device.version`, so that two registrations of one device at the same moment cannot mix; new devices get a `uuidv7()` id, existing ids stay |

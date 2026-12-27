@@ -21,6 +21,7 @@ class SchemaConstraintsIntegrationTest extends IntegrationTestBase {
 
   private static final String CHECK_VIOLATION = "23514";
   private static final String NOT_NULL_VIOLATION = "23502";
+  private static final String UNIQUE_VIOLATION = "23505";
   private static final String CONVERSATION = "a".repeat(64);
 
   @Autowired JdbcTemplate jdbc;
@@ -140,6 +141,27 @@ class SchemaConstraintsIntegrationTest extends IntegrationTestBase {
                     "update encrypted_message set recipient_identity_key = ?",
                     (Object) new byte[length]))
         .satisfies(t -> assertThat(sqlState(t)).isEqualTo(CHECK_VIOLATION));
+  }
+
+  @Test
+  void secondOutboxRowOfOneMessage_isRefused() {
+    var id = UUID.randomUUID();
+    jdbc.update(
+        "insert into encrypted_message (id, sender_sub, recipient_sub, ciphertext,"
+            + " conversation_id, sender_device_id, recipient_device_id, message_type)"
+            + " values (?, 's', 'r', '\\x01', ?, 1, 1, 2)",
+        id,
+        CONVERSATION);
+    // Never due, so that no publisher takes the first row meanwhile.
+    String insert = "insert into message_outbox (message_id, available_at) values (?, 'infinity')";
+
+    try {
+      assertThat(jdbc.update(insert, id)).isOne();
+      assertThatThrownBy(() -> jdbc.update(insert, id))
+          .satisfies(t -> assertThat(sqlState(t)).isEqualTo(UNIQUE_VIOLATION));
+    } finally {
+      jdbc.update("delete from encrypted_message where id = ?", id);
+    }
   }
 
   @Test
