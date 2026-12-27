@@ -1,7 +1,7 @@
 # Current state
 
-- **Updated:** 2026-12-27T20:15
+- **Updated:** 2026-12-27T20:16
 - **Phase:** no-behaviour-change
 - **Active change:** long-message-freeze
-- **Current step:** test-helper fixes committed, full app check green (596 tests)
-- **Next step:** both reviewers re-review the fix, record verdicts, gate, push, PR
+- **Current step:** code and iOS reviewers approve b27bf08
+- **Next step:** gate, push, PR
