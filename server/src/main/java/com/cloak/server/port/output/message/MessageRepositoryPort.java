@@ -8,8 +8,9 @@ import java.util.Optional;
 public interface MessageRepositoryPort {
   /**
    * Persists a message, storing its ciphertext byte-for-byte. A repeat of a stored message (same
-   * id, sender, recipient and recipient device) changes nothing, unless the stored copy was made
-   * for an identity key the recipient has since replaced: then this one takes its place.
+   * id, sender, recipient and recipient device) changes nothing, unless it names an identity key
+   * and the stored copy was made for one the recipient has since replaced: then this one takes its
+   * place. The caller has checked that a named key is the current one.
    *
    * @param message the message to persist
    * @return what was found under the message's id

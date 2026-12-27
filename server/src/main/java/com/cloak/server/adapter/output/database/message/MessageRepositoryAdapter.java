@@ -57,12 +57,17 @@ class MessageRepositoryAdapter implements MessageRepositoryPort {
     if (!stored.isSameMessageAs(message)) {
       return SaveOutcome.ID_TAKEN;
     }
-    if (!stored.forReplacedKey()) {
+    // A named key has been checked to be the current one. A repeat naming none may be as old as the
+    // copy it would replace.
+    if (message.recipientIdentityKey() == null || !stored.forReplacedKey()) {
       return SaveOutcome.ALREADY_STORED;
     }
     // Delete and insert, not update: the new copy gets its own created_at, so it is paged as new.
     jdbc.sql(MessageWriteQueries.DELETE).param("id", id).update();
-    insertIfNew(id, message);
+    if (!insertIfNew(id, message)) {
+      // Thrown so that the delete is rolled back with it.
+      throw new IllegalStateException("replacement message was not stored");
+    }
     return SaveOutcome.STORED;
   }
 
