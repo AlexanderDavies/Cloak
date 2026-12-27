@@ -34,10 +34,17 @@ final class MessageWriteQueries {
 
   static final String DELETE = "DELETE FROM encrypted_message WHERE id = :id";
 
-  /** Its outbox rows go with each message (ON DELETE CASCADE). */
+  /**
+   * Locks in id order before deleting, so that overlapping confirmations cannot deadlock. Its
+   * outbox rows go with each message (ON DELETE CASCADE).
+   */
   static final String DELETE_SAVED =
       """
-      DELETE FROM encrypted_message
-      WHERE recipient_sub = :recipientSub AND recipient_device_id = :deviceId AND id = ANY (:ids)
+      WITH saved AS MATERIALIZED (
+        SELECT id FROM encrypted_message
+        WHERE recipient_sub = :recipientSub AND recipient_device_id = :deviceId AND id = ANY (:ids)
+        ORDER BY id
+        FOR UPDATE)
+      DELETE FROM encrypted_message m USING saved WHERE m.id = saved.id
       """;
 }

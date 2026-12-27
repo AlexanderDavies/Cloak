@@ -31,11 +31,12 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
-import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -198,6 +199,10 @@ class SavedMessagesIntegrationTest extends IntegrationTestBase {
     return Stream.of(
         Named.of("the invalid fixture", fixture("feature4-saved-messages-invalid.json")),
         Named.of("an id that is not a UUID", json(1, "[\"%STORED%\",\"" + BAD_VALUE + "\"]")),
+        Named.of("a UUID with short groups", json(1, "[\"%STORED%\",\"1-1-1-1-1\"]")),
+        Named.of(
+            "a UUID with an over-long group",
+            json(1, "[\"%STORED%\",\"911111111-1111-1111-1111-11111111111\"]")),
         Named.of("a null id", json(1, "[\"%STORED%\",null]")),
         Named.of("no ids", json(1, "[]")),
         Named.of("201 ids", json(1, tooMany)),
@@ -242,14 +247,72 @@ class SavedMessagesIntegrationTest extends IntegrationTestBase {
   }
 
   @Test
-  void confirmationOf200Ids_succeeds() {
-    List<String> ids = new ArrayList<>();
-    ids.add(store(me, 1));
-    IntStream.range(1, 200).forEach(i -> ids.add(randomId()));
+  void confirmationOf200Ids_deletesEveryStoredOne() {
+    List<String> saved = Stream.generate(() -> store(me, 1)).limit(5).toList();
+    List<String> ids = new ArrayList<>(saved);
+    ids.add(saved.getFirst()); // listed twice, deleted once
+    Stream.generate(SavedMessagesIntegrationTest::randomId).limit(194).forEach(ids::add);
+    assertThat(ids).hasSize(200);
+    final double before = confirmed();
 
     post(body(1, ids)).expectStatus().isNoContent();
 
-    assertThat(stored(ids.getFirst())).isFalse();
+    assertThat(saved).noneMatch(this::stored);
+    assertThat(confirmed()).isEqualTo(before + saved.size());
+  }
+
+  @Test
+  void uppercaseId_isAccepted() {
+    String id = store(me, 1);
+
+    post(body(1, List.of(id.toUpperCase(Locale.ROOT)))).expectStatus().isNoContent();
+
+    assertThat(stored(id)).isFalse();
+  }
+
+  /**
+   * Two confirmations of the same messages cannot deadlock if both lock them in one order. The
+   * higher id is stored first and held locked here: by the time the deletion waits for it, it must
+   * hold the lower one.
+   */
+  @Test
+  void deletion_locksInIdOrder() throws Exception {
+    String[] sorted = Stream.of(randomId(), randomId()).sorted().toArray(String[]::new);
+    String lower = sorted[0];
+    String higher = sorted[1];
+    store(higher, me, 1);
+    store(lower, me, 1);
+    var ids = List.of(UUID.fromString(higher), UUID.fromString(lower));
+
+    CompletableFuture<Integer> deletion =
+        tx.execute(
+            status -> {
+              int holder = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
+              assertThat(lock(higher)).hasSize(1);
+              var waiting = CompletableFuture.supplyAsync(() -> messages.deleteSaved(me, 1, ids));
+              await().atMost(Duration.ofSeconds(4)).until(() -> isBlocking(holder));
+              assertThat(lock(lower)).as("lower id, locked by the deletion").isEmpty();
+              return waiting;
+            });
+
+    assertThat(deletion.get(10, TimeUnit.SECONDS)).isEqualTo(2);
+  }
+
+  /** Locks the row if no other transaction has; empty when one does. */
+  private List<String> lock(String id) {
+    return jdbc.queryForList(
+        "SELECT id::text FROM encrypted_message WHERE id = ?::uuid FOR UPDATE SKIP LOCKED",
+        String.class,
+        id);
+  }
+
+  private boolean isBlocking(int pid) {
+    // Another connection than the holder's: this runs on the polling thread.
+    return jdbc.queryForObject(
+            "SELECT count(*) FROM pg_stat_activity WHERE ? = ANY (pg_blocking_pids(pid))",
+            Integer.class,
+            pid)
+        > 0;
   }
 
   @Test
@@ -307,12 +370,15 @@ class SavedMessagesIntegrationTest extends IntegrationTestBase {
   void repeatAfterConfirmation_isAcceptedAndStoredAgain() {
     String id = randomId();
     assertThat(route(id)).containsExactly(RouteOutcome.ACCEPTED);
+    awaitDelivered(id);
     post(body(1, List.of(id))).expectStatus().isNoContent();
     assertThat(stored(id)).isFalse();
+    frames.clear();
 
     assertThat(route(id)).containsExactly(RouteOutcome.ACCEPTED);
 
     assertThat(stored(id)).isTrue();
+    awaitDelivered(id);
   }
 
   private RestTestClient client() {

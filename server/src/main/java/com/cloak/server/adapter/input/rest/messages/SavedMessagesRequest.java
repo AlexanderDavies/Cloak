@@ -35,16 +35,22 @@ record SavedMessagesRequest(Integer deviceId, List<String> messageIds) {
     return messageIds.stream().map(SavedMessagesRequest::parse).toList();
   }
 
+  /**
+   * Only the 36-character form, in either case: {@link UUID#fromString} also takes short groups and
+   * cuts off long ones, which would name another message than the one written.
+   */
   private static UUID parse(String id) {
-    if (id == null) {
-      throw new IllegalArgumentException("messageIds must be UUIDs");
+    if (id != null) {
+      try {
+        UUID uuid = UUID.fromString(id);
+        if (uuid.toString().equalsIgnoreCase(id)) {
+          return uuid;
+        }
+      } catch (IllegalArgumentException e) {
+        // Not passed on as the cause: its message quotes the id.
+      }
     }
-    try {
-      return UUID.fromString(id);
-    } catch (IllegalArgumentException e) {
-      // Without the cause, whose message quotes the id.
-      throw new IllegalArgumentException("messageIds must be UUIDs");
-    }
+    throw new IllegalArgumentException("messageIds must be UUIDs");
   }
 
   /** Spring logs a request body it has read, at DEBUG: the ids are not yet known to be UUIDs. */
