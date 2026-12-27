@@ -2,7 +2,9 @@ package com.cloak.server.port.output.message;
 
 import com.cloak.server.domain.message.Message;
 import com.cloak.server.domain.message.MessageId;
+import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 /** Output port: persists and retrieves encrypted messages (ciphertext stored byte-for-byte). */
 public interface MessageRepositoryPort {
@@ -33,4 +35,15 @@ public interface MessageRepositoryPort {
    *     has, so that nobody could open it
    */
   Optional<Message> findDeliverable(MessageId id);
+
+  /**
+   * Deletes those of the listed messages that are addressed to this user's device, along with
+   * whatever still waits to publish them. Every other id is ignored.
+   *
+   * @param recipientSub the recipient's {@code sub}
+   * @param deviceId the recipient's device number
+   * @param ids the messages the device has saved
+   * @return how many were deleted
+   */
+  int deleteSaved(String recipientSub, int deviceId, List<UUID> ids);
 }

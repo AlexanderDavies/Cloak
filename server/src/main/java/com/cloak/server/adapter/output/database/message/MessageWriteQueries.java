@@ -33,4 +33,11 @@ final class MessageWriteQueries {
       """;
 
   static final String DELETE = "DELETE FROM encrypted_message WHERE id = :id";
+
+  /** Its outbox rows go with each message (ON DELETE CASCADE). */
+  static final String DELETE_SAVED =
+      """
+      DELETE FROM encrypted_message
+      WHERE recipient_sub = :recipientSub AND recipient_device_id = :deviceId AND id = ANY (:ids)
+      """;
 }
