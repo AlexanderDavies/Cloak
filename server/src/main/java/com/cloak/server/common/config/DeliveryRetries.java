@@ -11,8 +11,11 @@ import org.springframework.util.backoff.BackOff;
 import org.springframework.util.backoff.BackOffExecution;
 
 /**
- * When a failed record is tried again: during an outage, at a steady pace without limit; if it
- * cannot be decoded, never; otherwise after 1 s and then 2 s, three tries in all.
+ * When a failed record is tried again: during an outage, at a steady pace for as long as it lasts;
+ * if it cannot be decoded, never; otherwise after 1 s and then 2 s, three tries in all.
+ *
+ * <p>Kafka ends a longer outage's tries: it keeps a record for about 1 hour ({@link
+ * KafkaTopicsConfig}). Its message is still in the database, and the backlog brings it.
  *
  * <p>Each failure is judged by itself, which is why this is also a listener. Spring asks a back-off
  * function once and keeps its answer for as long as the exception's class stays the same, and both

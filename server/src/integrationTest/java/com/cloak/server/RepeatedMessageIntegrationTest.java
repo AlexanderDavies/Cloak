@@ -3,7 +3,12 @@ package com.cloak.server;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
+import com.cloak.server.adapter.input.websocket.WebSocketSessionRegistry;
 import com.cloak.server.domain.device.DeviceKeyBundle;
 import com.cloak.server.domain.device.KyberPreKey;
 import com.cloak.server.domain.device.OneTimePreKey;
@@ -11,6 +16,7 @@ import com.cloak.server.domain.device.SignedPreKey;
 import com.cloak.server.domain.message.ConversationId;
 import com.cloak.server.port.output.device.DeviceKeyRepositoryPort;
 import com.cloak.server.support.IntegrationTestBase;
+import com.cloak.server.support.OutboundTopic;
 import com.cloak.server.support.Tokens;
 import com.cloak.server.usecase.InvalidFrameException;
 import com.cloak.server.usecase.RouteMessageCommand;
@@ -33,6 +39,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -55,25 +62,36 @@ class RepeatedMessageIntegrationTest extends IntegrationTestBase {
 
   private static final SecureRandom RANDOM = new SecureRandom();
 
+  /** Longer than another context's publisher can hold a row: a failed delivery, or its lease. */
+  private static final Duration PATIENCE = Duration.ofSeconds(100);
+
   @LocalServerPort int port;
   @Autowired RouteMessageUseCase useCase;
   @Autowired DeviceKeyRepositoryPort devices;
   @Autowired TransactionTemplate tx;
+  @Autowired WebSocketSessionRegistry sessions;
   @Autowired JdbcTemplate jdbc;
   @Autowired MeterRegistry meters;
   @Autowired JsonMapper json;
 
   private final String sender = "sender-" + UUID.randomUUID();
   private final String recipient = "recipient-" + UUID.randomUUID();
+  private final WebSocketSession session = mock(WebSocketSession.class);
+
+  @AfterEach
+  void recipientDisconnects() {
+    sessions.remove(recipient, session);
+  }
 
   @Test
   @Tag("spec:messaging/repeated-message-is-accepted-once")
   void repeat_isAccepted_andTheFirstCopyIsKept() {
     var id = UUID.randomUUID().toString();
-    double routedBefore = routed();
+    final double routedBefore = routed();
 
     var first = route(command(id, recipient, 1, null, 1));
     final var stored = row(id);
+    awaitPublished(id);
     var repeat = route(command(id, recipient, 1, null, 2));
 
     assertThat(first).containsExactly(RouteOutcome.ACCEPTED);
@@ -81,6 +99,7 @@ class RepeatedMessageIntegrationTest extends IntegrationTestBase {
     assertThat(stored).containsEntry("ciphertext", "01");
     assertThat(row(id)).isEqualTo(stored);
     assertThat(routed()).isEqualTo(routedBefore + 1);
+    assertThat(timesPublished(id)).isOne();
   }
 
   @Test
@@ -116,17 +135,23 @@ class RepeatedMessageIntegrationTest extends IntegrationTestBase {
 
   @Test
   @Tag("spec:messaging/repeat-made-for-new-keys-replaces-the-old-copy")
-  void repeatForNewKeys_replacesTheOldCopy() {
+  void repeatForNewKeys_replacesTheOldCopy() throws Exception {
+    final List<String> delivered = connectRecipient();
     byte[] earlier = register(recipient);
     var id = UUID.randomUUID().toString();
     final double routedBefore = routed();
     route(command(id, recipient, 1, earlier, 1));
     final var replaced = createdAt(id);
+    awaitPublished(id);
+    await().atMost(PATIENCE).until(() -> delivered.size() == 1);
     byte[] current = register(recipient);
 
     var outcomes = route(command(id, recipient, 1, current, 2));
 
     assertThat(outcomes).containsExactly(RouteOutcome.ACCEPTED);
+    assertThat(timesPublished(id)).isEqualTo(2);
+    await().atMost(PATIENCE).until(() -> delivered.size() >= 2);
+    assertThat(delivered.subList(0, 2)).containsExactly("AQ==", "Ag=="); // the bytes 1 and 2
     assertThat(copies(id)).isOne();
     assertThat(row(id)).containsEntry("ciphertext", "02");
     assertThat(
@@ -136,7 +161,7 @@ class RepeatedMessageIntegrationTest extends IntegrationTestBase {
                 id))
         .containsExactly(current);
     assertThat(createdAt(id)).isAfter(replaced);
-    assertThat(routed()).isEqualTo(routedBefore + 2); // the replacement is published too
+    assertThat(routed()).isEqualTo(routedBefore + 3); // the replacement too, and the marker
   }
 
   // Nothing says which keys such a repeat was made for, so it cannot stand in for the stored copy.
@@ -272,6 +297,43 @@ class RepeatedMessageIntegrationTest extends IntegrationTestBase {
   private int copies(String id) {
     return jdbc.queryForObject(
         "SELECT count(*) FROM encrypted_message WHERE id = ?::uuid", Integer.class, id);
+  }
+
+  /** The ciphertexts of the frames sent to {@code recipient} from now on. */
+  private List<String> connectRecipient() throws Exception {
+    var ciphertexts = new CopyOnWriteArrayList<String>();
+    when(session.getId()).thenReturn("session");
+    when(session.isOpen()).thenReturn(true);
+    doAnswer(
+            call -> {
+              var frame = json.readTree(call.<TextMessage>getArgument(0).getPayload());
+              return ciphertexts.add(frame.path("ciphertext").asString());
+            })
+        .when(session)
+        .sendMessage(any());
+    sessions.add(recipient, session);
+    return ciphertexts;
+  }
+
+  /** Kafka has every record of {@code id} there will be: no outbox row of it is left. */
+  private void awaitPublished(String id) {
+    await()
+        .atMost(PATIENCE)
+        .until(
+            () ->
+                jdbc.queryForObject(
+                        "SELECT count(*) FROM message_outbox WHERE message_id = ?::uuid",
+                        Integer.class,
+                        id)
+                    == 0);
+  }
+
+  /** Counts the records of {@code id}, up to that of a message sent once all of them are there. */
+  private long timesPublished(String id) {
+    awaitPublished(id);
+    var marker = UUID.randomUUID().toString();
+    route(command(marker, recipient, 1, null, 9));
+    return OutboundTopic.timesPublishedBefore(marker, id);
   }
 
   private double routed() {

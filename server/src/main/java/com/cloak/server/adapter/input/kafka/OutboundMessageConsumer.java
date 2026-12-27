@@ -65,6 +65,9 @@ public class OutboundMessageConsumer {
    * @param record keyed by recipient {@code sub}. Taken as it is: Spring's own conversion fails
    *     with exceptions that quote the key.
    */
+  // One thread is enough for now: a record costs one read by primary key and a few socket writes,
+  // and there is one server. If its lag grows, raise this, up to the topic's 12 partitions: each
+  // recipient's records share a partition, so they stay in order.
   @KafkaListener(topics = "cloak.messages.outbound", concurrency = "1")
   public void onRecord(ConsumerRecord<?, OutboundEnvelope> record) {
     try {

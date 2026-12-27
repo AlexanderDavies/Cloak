@@ -162,7 +162,7 @@ class MessageHistoryControllerIntegrationTest extends IntegrationTestBase {
     String aliceSub = Tokens.subject(aliceToken);
     String baseline = tailCursor(bobToken);
 
-    // created_at is Postgres now() (transaction-start resolution); two back-to-back inserts can
+    // created_at is the time of the insert; two back-to-back inserts can
     // land in the same microsecond. A short sleep keeps this test's insertion-order expectation
     // deterministic without touching the keyset SQL, which correctly falls back to `id` on ties.
     List<String> seeded = new ArrayList<>();
@@ -184,11 +184,11 @@ class MessageHistoryControllerIntegrationTest extends IntegrationTestBase {
   }
 
   /**
-   * {@code created_at} is the inserting transaction's start time, not its commit time, so a row can
-   * commit with a timestamp behind a cursor the client already holds — and a keyset pull would then
-   * skip it forever. Rows still inside the settle window are therefore withheld until no
-   * earlier-stamped row can still be committing. A row stamped an hour ahead stays unsettled under
-   * any lag, so it must not be served.
+   * {@code created_at} is the time of the insert, not of the commit, so a row can commit with a
+   * timestamp behind a cursor the client already holds — and a keyset pull would then skip it
+   * forever. Rows still inside the settle window are therefore withheld until no earlier-stamped
+   * row can still be committing. A row stamped an hour ahead stays unsettled under any lag, so it
+   * must not be served.
    */
   @Test
   @Tag("spec:message-history/unsettled-rows-are-withheld")

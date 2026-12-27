@@ -43,8 +43,11 @@ public class PublishOutboxUseCase {
   private final MessagePublisherPort publisher;
   private final Counter failures;
 
-  /** As last refreshed: the thread that exports the metrics must never wait for the database. */
-  private volatile double oldestAgeSeconds;
+  /**
+   * As last refreshed: the thread that exports the metrics must never wait for the database. Not a
+   * number while unknown, before the first refresh and after a failed one.
+   */
+  private volatile double oldestAgeSeconds = Double.NaN;
 
   /**
    * Creates the use case.
@@ -62,7 +65,7 @@ public class PublishOutboxUseCase {
             .description("Count of failed attempts to publish a stored message.")
             .register(registry);
     Gauge.builder("cloak.outbox.oldest.age", () -> oldestAgeSeconds)
-        .description("Age of the oldest stored message still to be published.")
+        .description("Age of the oldest stored message still to be published, NaN if unknown.")
         .baseUnit("seconds")
         .register(registry);
   }
@@ -81,9 +84,17 @@ public class PublishOutboxUseCase {
     }
   }
 
-  /** Brings the exported age of the oldest entry up to date. */
+  /**
+   * Brings the exported age of the oldest entry up to date. If that fails the age is unknown: the
+   * last one could look healthy for as long as the database is down.
+   */
   public void refreshOldestAge() {
-    oldestAgeSeconds = outbox.oldestAge().toMillis() / 1000.0;
+    double age = Double.NaN;
+    try {
+      age = outbox.oldestAge().toMillis() / 1000.0;
+    } finally {
+      oldestAgeSeconds = age;
+    }
   }
 
   /** Whether every entry was published. */

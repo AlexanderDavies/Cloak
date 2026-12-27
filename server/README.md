@@ -43,6 +43,17 @@ the second runs them as uid 1001 on `eclipse-temurin` 25 JRE, pinned by version 
 `SPRING_DATASOURCE_PASSWORD`, `SPRING_FLYWAY_PASSWORD` and the other relaxed-binding variables. CI builds the
 image after `check` and fails if it runs as root.
 
+**Rolling back** to a version from before the outbox: that version cannot read the records this one publishes, which no
+longer carry the message itself. Stop the server first. Then either wait until Kafka has deleted the records of
+`cloak.messages.outbound` (about an hour), or skip them:
+
+```bash
+docker exec cloak-kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092 \
+  --group cloak-server --topic cloak.messages.outbound --reset-offsets --to-latest --execute
+```
+
+Only live delivery is skipped: the messages stay in the database, and the backlog brings them.
+
 ## Configuration
 
 Edit `src/main/resources/application.yml` for local overrides (port, database URL, Kafka broker address, etc.).
@@ -53,6 +64,10 @@ a record handed to the producer is given up on after 30 s, each request 10 s (de
 topic and cause only, and Spring Kafka's DEBUG lines name a record by its topic, never its key or envelope
 (`SendLogPrivacyIntegrationTest`). Never turn on TRACE for `org.springframework.kafka.core` outside your own machine:
 its producer factory prints whole records there.
+
+A database call ends after 5 s and a wait for a lock after 2 s, by the server's own timeouts in Postgres. When the
+database hangs or the network to it is gone, those never run out, so the driver gives up on an answer after 10 s and closes
+the connection (`socketTimeout`, `DatabaseOutageIntegrationTest`). Flyway's connections have no such limit.
 
 Settings for stored messages and their delivery:
 
@@ -83,7 +98,7 @@ The server exports **metrics, traces, and logs over OTLP** to a local `grafana/o
 
   | Metric | Meaning |
   |--------|---------|
-  | `cloak.outbox.oldest.age` | Age in seconds of the oldest message still to be published; 0 when there is none. It grows while publishing is stuck |
+  | `cloak.outbox.oldest.age` | Age in seconds of the oldest message still to be published; 0 when there is none. It grows while publishing is stuck. `NaN` while unknown: before the first look at the database and from a failed look to the next good one. A comparison with `NaN` is never true, so an alert has to check for it too |
   | `cloak.outbox.failures` | Failed attempts to publish |
   | `cloak.messages.dead_lettered` | Records moved to `cloak.messages.dlq` |
   | `cloak.messages.confirmed` | Messages deleted because their device saved them |
@@ -270,7 +285,7 @@ the validated inbound frame. A message that is no longer stored, or was made for
 replaced, is not delivered. Delivery is at least once: a client has to skip an id it has already stored (the
 app: Feature 4, part 2).
 
-**When delivery fails** (`DeliveryFailureIntegrationTest`):
+**When delivery fails** (`DeliveryFailureIntegrationTest`, `DatabaseOutageIntegrationTest`):
 
 | Failure | What happens |
 |---------|--------------|

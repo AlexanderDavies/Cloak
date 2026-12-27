@@ -4,12 +4,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.cloak.server.support.IntegrationTestBase;
+import com.zaxxer.hikari.HikariDataSource;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.SQLException;
 import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Stream;
+import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.MigrationInfo;
 import org.junit.jupiter.api.Test;
@@ -25,6 +28,7 @@ class PostgresWiringIntegrationTest extends IntegrationTestBase {
 
   @Autowired JdbcTemplate jdbc;
   @Autowired Flyway flyway;
+  @Autowired DataSource dataSource;
 
   @Test
   void migrationsComeFromTheClasspath_andAreEveryFileInDbMigrations() throws IOException {
@@ -69,6 +73,18 @@ class PostgresWiringIntegrationTest extends IntegrationTestBase {
     assertThat(jdbc.queryForObject("show lock_timeout", String.class)).isEqualTo("2s");
     assertThat(jdbc.queryForObject("show idle_in_transaction_session_timeout", String.class))
         .isEqualTo("10s");
+  }
+
+  /** Building an index can take a migration longer than any statement of the server's. */
+  @Test
+  void serverStopsWaitingForSilentDatabase_flywayDoesNot() throws SQLException {
+    assertThat(dataSource.unwrap(HikariDataSource.class).getDataSourceProperties())
+        .containsEntry("tcpKeepAlive", "true");
+    try (var server = dataSource.getConnection();
+        var migration = flyway.getConfiguration().getDataSource().getConnection()) {
+      assertThat(server.getNetworkTimeout()).isEqualTo(10_000);
+      assertThat(migration.getNetworkTimeout()).isZero();
+    }
   }
 
   @Test
