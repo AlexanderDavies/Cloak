@@ -19,19 +19,19 @@ and delivers it. `POST /v1/messages/saved` and an hourly job delete messages, an
 
 | Input | Version | Commit |
 |-------|---------|--------|
-| `docs/specs/changes/2026-12-26-reliable-delivery/design.md` | 1.1 | `f710aa380e23` |
-| `docs/specs/changes/2026-12-26-reliable-delivery/specs/messaging/spec.md` | — | `f710aa380e23` |
-| `docs/specs/changes/2026-12-26-reliable-delivery/specs/message-history/spec.md` | — | `f710aa380e23` |
-| `docs/specs/changes/2026-12-26-reliable-delivery/specs/device-keys/spec.md` | — | `f710aa380e23` |
-| `docs/specs/changes/2026-12-26-reliable-delivery/specs/observability/spec.md` | — | `f710aa380e23` |
-| `docs/specs/capabilities/messaging/spec.md` | — | `f710aa380e23` |
-| `docs/specs/capabilities/message-history/spec.md` | — | `f710aa380e23` |
-| `docs/specs/capabilities/device-keys/spec.md` | — | `f710aa380e23` |
-| `docs/specs/capabilities/observability/spec.md` | — | `f710aa380e23` |
-| `docs/contracts/feature4-saved-messages.md` | 1.1 | `f710aa380e23` |
-| `docs/contracts/slice3-message-envelope.md` | 1.4 | `f710aa380e23` |
-| `docs/contracts/slice3-message-history.md` | 1.3 | `f710aa380e23` |
-| `docs/contracts/slice1-device-key-bundle.md` | 1.1 | `f710aa380e23` |
+| `docs/specs/changes/2026-12-26-reliable-delivery/design.md` | 1.2 | `47f8c3ff0791` |
+| `docs/specs/changes/2026-12-26-reliable-delivery/specs/messaging/spec.md` | — | `47f8c3ff0791` |
+| `docs/specs/changes/2026-12-26-reliable-delivery/specs/message-history/spec.md` | — | `47f8c3ff0791` |
+| `docs/specs/changes/2026-12-26-reliable-delivery/specs/device-keys/spec.md` | — | `47f8c3ff0791` |
+| `docs/specs/changes/2026-12-26-reliable-delivery/specs/observability/spec.md` | — | `47f8c3ff0791` |
+| `docs/specs/capabilities/messaging/spec.md` | — | `47f8c3ff0791` |
+| `docs/specs/capabilities/message-history/spec.md` | — | `47f8c3ff0791` |
+| `docs/specs/capabilities/device-keys/spec.md` | — | `47f8c3ff0791` |
+| `docs/specs/capabilities/observability/spec.md` | — | `47f8c3ff0791` |
+| `docs/contracts/feature4-saved-messages.md` | 1.1 | `47f8c3ff0791` |
+| `docs/contracts/slice3-message-envelope.md` | 1.4 | `47f8c3ff0791` |
+| `docs/contracts/slice3-message-history.md` | 1.3 | `47f8c3ff0791` |
+| `docs/contracts/slice1-device-key-bundle.md` | 1.1 | `47f8c3ff0791` |
 
 ## Scenario coverage
 
@@ -140,6 +140,7 @@ and delivers it. `POST /v1/messages/saved` and an hourly job delete messages, an
 
 | Date | Type | Note |
 |------|------|------|
+| 2026-12-27 | Ruling | Task 1: a repeat that names no key is accepted and never replaces the stored copy; step 3.4 applies only to a repeat naming the current key. Design 1.2 and the contract say so. |
 
 ---
 
