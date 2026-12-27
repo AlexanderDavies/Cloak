@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.cloak.server.domain.message.MessageCursor;
 import com.cloak.server.port.output.message.MessageHistoryQueryPort;
+import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -28,6 +29,11 @@ class FetchMessageHistoryUseCaseTest {
     @Override
     public boolean hasMessagesForEarlierKeys(String recipientSub) {
       return false;
+    }
+
+    @Override
+    public Instant messagesExpiredAt(String recipientSub) {
+      return null;
     }
   }
 

@@ -1,6 +1,7 @@
 package com.cloak.server.port.output.message;
 
 import com.cloak.server.domain.message.MessageCursor;
+import java.time.Instant;
 import java.util.List;
 
 /** Output port: stateless keyset-paginated read of a recipient's routed message backlog. */
@@ -26,6 +27,14 @@ public interface MessageHistoryQueryPort {
    * @return true while any such message is stored, however far the caller has paged
    */
   boolean hasMessagesForEarlierKeys(String recipientSub);
+
+  /**
+   * When a message for {@code recipientSub} last expired that their device could still have opened.
+   *
+   * @param recipientSub the recipient's Keycloak {@code sub} (from the authenticated JWT)
+   * @return the time, or null when there was none since the device registered its identity key
+   */
+  Instant messagesExpiredAt(String recipientSub);
 
   /** One routed message: routing metadata, opaque ciphertext, and its resumable cursor. */
   record HistoryRow(

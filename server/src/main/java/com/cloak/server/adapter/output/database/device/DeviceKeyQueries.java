@@ -26,6 +26,16 @@ final class DeviceKeyQueries {
       FOR SHARE
       """;
 
+  /**
+   * The messages that expired were for the key being replaced. It does not ask whether a time is
+   * set: an expiry that has noted one and not committed yet would be missed, not waited for.
+   */
+  static final String CLEAR_EXPIRY_ON_NEW_KEY =
+      """
+      UPDATE device SET messages_expired_at = NULL
+      WHERE id = :id AND public_key <> :identityKey
+      """;
+
   static final String SELECT_KYBER =
       """
       SELECT key_id, public_key, signature

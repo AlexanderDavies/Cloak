@@ -66,4 +66,8 @@ final class MessageHistoryQueries {
           AND NOT %s)
       """
           .formatted(DEVICE_HAS_KEY);
+
+  /** One row, null when nothing expired. A caller has one device; the latest time if ever more. */
+  static final String LAST_EXPIRY =
+      "SELECT max(messages_expired_at) AS last_expiry FROM device WHERE owner_sub = :me";
 }

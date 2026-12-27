@@ -39,7 +39,11 @@ import org.testcontainers.utility.MountableFile;
  * the broker over the in-network listener {@code kafka:19092}, while tests reach the broker over
  * the mapped host listener.
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+// The contexts of a run share one database, and each has its own expiry job: it stays off, so that
+// messages expire only when a test says so. A @TestPropertySource can turn it on.
+@SpringBootTest(
+    webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+    properties = "cloak.messages.expiry-initial-delay=1d")
 @ActiveProfiles("integration-test")
 public abstract class IntegrationTestBase {
 
