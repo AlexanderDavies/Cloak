@@ -56,6 +56,7 @@ class KafkaTopicSettingsIntegrationTest extends IntegrationTestBase {
     assertThat(retention.value()).isEqualTo("604800000");
     // Set on the topic, not only the broker's default of the same length.
     assertThat(retention.source()).isEqualTo(ConfigEntry.ConfigSource.DYNAMIC_TOPIC_CONFIG);
+    assertThat(config(DEAD_LETTERS).get("segment.ms").value()).isEqualTo("86400000");
   }
 
   @Test
