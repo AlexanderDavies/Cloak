@@ -56,6 +56,8 @@ struct ConversationSummary: Identifiable, Equatable, Sendable {
     /// without a word the user is shown a silently-truncated inbox (root CLAUDE.md — never silently drop).
     var showsSavingFailure: Bool { messaging.isSavingBlocked }
     var showsConnecting: Bool { messaging.showsConnecting }
+    /// Whether any line shows under the list. Each of them must be named here, or it would not show alone.
+    var hasLines: Bool { unopenedNotice != nil || error != nil || showsSavingFailure || showsConnecting }
 
     /// Whether nothing covers the list: the lock, the sign-in screen, another screen or an alert. Asked again
     /// before telling the user anything, because a screen hears of a change only with its next frame.

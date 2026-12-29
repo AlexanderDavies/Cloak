@@ -58,6 +58,8 @@ private extension ChatBubble {
     var unopenedNotice: String? { unopened.text(one: Self.unreadableMessage) }
 
     var showsConnecting: Bool { messaging.showsConnecting }
+    /// Whether any line shows under the messages. Each of them must be named here, or it would not show alone.
+    var hasLines: Bool { unopenedNotice != nil || error != nil || showsConnecting }
 
     /// Whether nothing covers this chat: the lock, the sign-in screen or, as the user goes back, the list.
     /// Asked again before telling the user anything, because a screen hears of a change only with its next frame.

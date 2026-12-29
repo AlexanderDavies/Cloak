@@ -27,6 +27,11 @@ struct TestWindow {
         window.windowScene = nil
     }
 
+    /// What a finger touches at this height above the window's lower edge, in the middle.
+    func touched(above bottom: CGFloat) -> UIView? {
+        window.hitTest(CGPoint(x: window.bounds.midX, y: window.bounds.maxY - bottom), with: nil)
+    }
+
     /// Taps the list's first row.
     func openFirstConversation() async throws {
         let list = try await shown(UICollectionView.self)

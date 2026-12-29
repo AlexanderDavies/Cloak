@@ -109,7 +109,7 @@ struct ConversationListView: View {
     // MARK: - List content
 
     private var conversationList: some View {
-        ListWithLinesView {
+        ListWithLinesView(hasLines: model.hasLines) {
             // On the list alone, or the lines could be pulled down too.
             conversations.refreshable { await model.refresh() }
         } lines: {

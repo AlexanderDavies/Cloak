@@ -19,7 +19,7 @@ struct ChatThreadView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ListWithLinesView {
+            ListWithLinesView(hasLines: model.hasLines) {
                 messageList
             } lines: {
                 if let notice = model.unopenedNotice {

@@ -137,6 +137,27 @@ import Testing
         #expect(try test.untoldIds().isEmpty)
     }
 
+    /// Layout can move a growing notice out of sight and back before a frame is drawn.
+    @Test func outOfSightAndBackAtOnce_keepsTheSecond_butOtherwiseANewOneStarts() async throws {
+        let list = test.openList()
+        try test.receiveUnopenable("m1")
+        await test.pass(.milliseconds(600))
+        list.unopenedNoticeChanged(isVisible: false)
+        list.unopenedNoticeChanged(isVisible: true)
+        await test.pass(.milliseconds(400))
+        #expect(try test.untoldIds().isEmpty)
+
+        try test.receiveUnopenable("m2")
+        await test.pass(.milliseconds(600))
+        list.unopenedNoticeChanged(isVisible: false)
+        await test.pass(.zero)
+        list.unopenedNoticeChanged(isVisible: true)
+        await test.pass(.milliseconds(900))
+        #expect(try test.untoldIds() == ["m2"])
+        await test.pass(.milliseconds(100))
+        #expect(try test.untoldIds().isEmpty)
+    }
+
     // MARK: - Endings
 
     @Test func signingOutDuringTheSecond_writesNothing() async throws {

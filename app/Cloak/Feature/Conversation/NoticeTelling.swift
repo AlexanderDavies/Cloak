@@ -55,7 +55,12 @@ final class NoticeTelling<Item: Hashable> {
     /// The end of the notice has come into the visible part of the screen or has left it.
     func noticeChanged(isVisible: Bool) {
         self.isVisible = isVisible
-        if isVisible { startSecond() } else { breakOff() }
+        guard !isVisible else { return startSecond() }
+        // When the notice grows, layout has it out of sight and back again before the next frame. A second that ends
+        // in between does not count, because `isVisible` is false at once.
+        Task { [weak self] in
+            if self?.isVisible == false { self?.breakOff() }
+        }
     }
 
     /// Shows what is untold, if the user can see the screen. Call whenever there may be more, or to try again after a
