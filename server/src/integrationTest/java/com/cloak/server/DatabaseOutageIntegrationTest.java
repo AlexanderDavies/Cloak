@@ -41,6 +41,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -82,6 +83,9 @@ class DatabaseOutageIntegrationTest extends IntegrationTestBase {
   static final String GROUP = "database-outage-test";
 
   private static final Duration PATIENCE = Duration.ofSeconds(60);
+
+  /** The close code of slice3-message-envelope 1.7. */
+  private static final int CANNOT_STORE_NOW = 4503;
 
   /** How long the app waits for a receipt; a close that comes later costs the message a try. */
   private static final Duration RECEIPT_TIMEOUT = Duration.ofSeconds(10);
@@ -217,7 +221,7 @@ class DatabaseOutageIntegrationTest extends IntegrationTestBase {
   }
 
   @Test
-  void databaseDown_connectionClosesWith1013_andTheMessageIsAcceptedLater(CapturedOutput output)
+  void databaseDown_connectionClosesWith4503_andTheMessageIsAcceptedLater(CapturedOutput output)
       throws Exception {
     Alice alice = connectAlice();
     alice.send(before.value());
@@ -230,22 +234,24 @@ class DatabaseOutageIntegrationTest extends IntegrationTestBase {
       alice.send(during.value());
       alice.send(UUID.randomUUID().toString()); // behind the one that fails: not looked at
 
-      assertThat(alice.awaitClose()).isEqualTo(CloseStatus.SERVICE_OVERLOAD.getCode());
+      assertThat(alice.awaitClose()).isEqualTo(CANNOT_STORE_NOW);
       assertThat(alice.receipts()).containsExactly(accepted(before), invalid + " rejected");
 
       // The app comes back during the outage, and now the pool has not even a broken connection.
       pool.unwrap(HikariDataSource.class).getHikariPoolMXBean().softEvictConnections();
       Alice early = connectAlice();
       early.send(during.value());
-      assertThat(early.awaitClose()).isEqualTo(CloseStatus.SERVICE_OVERLOAD.getCode());
+      assertThat(early.awaitClose()).isEqualTo(CANNOT_STORE_NOW);
       assertThat(early.receipts()).isEmpty();
     } finally {
       docker.startContainerCmd(DATABASE.getContainerId()).exec();
       awaitDatabaseAnswers();
     }
 
-    // One for each connection, so the frame behind the first was not tried.
-    await().atMost(PATIENCE).untilAsserted(() -> assertThat(failuresLogged(output)).isEqualTo(2));
+    // One for each session, so the frame behind the first was not tried. By session, as the line of
+    // the test before may still come: Spring logs a failure after the close.
+    await().atMost(PATIENCE).until(() -> failedSessions(output).size() >= 2);
+    assertThat(failedSessions(output)).doesNotHaveDuplicates();
     assertThat(messages.find(during)).isEmpty();
     Alice again = connectAlice();
     again.send(during.value());
@@ -254,13 +260,13 @@ class DatabaseOutageIntegrationTest extends IntegrationTestBase {
   }
 
   @Test
-  void databaseThatStopsAnswering_connectionClosesWith1013_beforeTheAppGivesUp() throws Exception {
+  void databaseThatStopsAnswering_connectionClosesWith4503_beforeTheAppGivesUp() throws Exception {
     Alice alice = connectAlice();
     try {
       docker.pauseContainerCmd(DATABASE.getContainerId()).exec();
       alice.send(during.value());
 
-      assertThat(alice.awaitClose()).isEqualTo(CloseStatus.SERVICE_OVERLOAD.getCode());
+      assertThat(alice.awaitClose()).isEqualTo(CANNOT_STORE_NOW);
       assertThat(alice.receipts()).isEmpty();
     } finally {
       if (isPaused()) {
@@ -271,20 +277,20 @@ class DatabaseOutageIntegrationTest extends IntegrationTestBase {
   }
 
   @Test
-  void lockThatIsNotFreeInTime_connectionClosesWith1013() throws Exception {
+  void lockThatIsNotFreeInTime_connectionClosesWith4503() throws Exception {
     Alice alice = connectAlice();
     try (var admin = admin()) {
       lockMessages(admin);
       alice.send(during.value());
 
-      assertThat(alice.awaitClose()).isEqualTo(CloseStatus.SERVICE_OVERLOAD.getCode());
+      assertThat(alice.awaitClose()).isEqualTo(CANNOT_STORE_NOW);
     }
     assertThat(alice.receipts()).isEmpty();
   }
 
   /** The rollback then fails as well, and its exception takes the place of the first one. */
   @Test
-  void connectionLostWhileStoring_connectionClosesWith1013() throws Exception {
+  void connectionLostWhileStoring_connectionClosesWith4503() throws Exception {
     Alice alice = connectAlice();
     try (var admin = admin();
         var statement = admin.createStatement()) {
@@ -304,7 +310,7 @@ class DatabaseOutageIntegrationTest extends IntegrationTestBase {
                 }
               });
 
-      assertThat(alice.awaitClose()).isEqualTo(CloseStatus.SERVICE_OVERLOAD.getCode());
+      assertThat(alice.awaitClose()).isEqualTo(CANNOT_STORE_NOW);
     }
     assertThat(alice.receipts()).isEmpty();
   }
@@ -347,19 +353,20 @@ class DatabaseOutageIntegrationTest extends IntegrationTestBase {
     }
   }
 
-  private static long failuresLogged(CapturedOutput output) {
-    return output
-        .getAll()
-        .lines()
-        .filter(line -> line.contains("Closing session due to exception"))
-        .count();
+  /** The session of each failure logged. */
+  private static List<String> failedSessions(CapturedOutput output) {
+    return Pattern.compile("Closing session due to exception for \\w+\\[id=([\\w-]+)")
+        .matcher(output.getAll())
+        .results()
+        .map(failure -> failure.group(1))
+        .toList();
   }
 
   private static String accepted(MessageId id) {
     return id.value() + " accepted";
   }
 
-  /** The JDK's client: Tomcat's reports a 1013 it receives as 1002. */
+  /** The JDK's client: it reports the close code as sent, and Tomcat's does not for every code. */
   private Alice connectAlice() {
     String token = Tokens.accessToken(issuerUri(), "alice");
     var receipts = new CopyOnWriteArrayList<String>();

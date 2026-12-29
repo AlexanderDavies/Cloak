@@ -279,7 +279,7 @@ ciphertext that is not base64, an id that is not a UUID) or one that could not b
 
 | Close code | Why | What the app does |
 |------------|-----|-------------------|
-| 1013 (try again later) | It may pass: the database cannot be reached or drops the connection, no connection is free, a statement or lock timeout, a deadlock or serialization failure (`DeliveryOutages`) | Keeps the message and sends it again later with the same id |
+| 4503 (private: Apple's URLSession reports the registered 1013 as 1005, "no code") | It may pass: the database cannot be reached or drops the connection, no connection is free, a statement or lock timeout, a deadlock or serialization failure (`DeliveryOutages`) | Keeps the message and sends it again later with the same id |
 | 1011 | Anything else: a missing right, a broken constraint, a bug, and also a frame that cannot be read or an id that is not a UUID | Counts a failed try |
 
 Receipts and deliveries share each session through Spring's `ConcurrentWebSocketSessionDecorator` (send limit 10 s,

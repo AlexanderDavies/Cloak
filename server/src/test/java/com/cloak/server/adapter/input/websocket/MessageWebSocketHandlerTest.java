@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
@@ -92,14 +93,14 @@ class MessageWebSocketHandlerTest {
   }
 
   @Test
-  void faultThatMayPass_closesTheSessionWith1013_andIsStillThrown() throws Exception {
+  void faultThatMayPass_closesTheSessionWith4503_andIsStillThrown() throws Exception {
     WebSocketSession session = connected("s1");
     var outage = new CannotCreateTransactionException("no connection");
     doThrow(outage).when(useCase).route(any(), any());
 
     assertThatThrownBy(() -> handler.handleTextMessage(session, frame())).isSameAs(outage);
 
-    verify(session).close(CloseStatus.SERVICE_OVERLOAD);
+    verify(session).close(argThat(status -> status.getCode() == 4503));
     verify(session, never()).sendMessage(any());
   }
 

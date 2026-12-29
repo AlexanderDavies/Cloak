@@ -33,6 +33,13 @@ public class MessageWebSocketHandler extends TextWebSocketHandler {
 
   private static final Logger log = LoggerFactory.getLogger(MessageWebSocketHandler.class);
 
+  /**
+   * The message may be stored later (slice3-message-envelope 1.7). A code of our own, as the
+   * registered one for this, 1013, reaches an app that uses Apple's URLSession as 1005, "no code".
+   */
+  private static final CloseStatus CANNOT_STORE_NOW =
+      new CloseStatus(4503, "cannot store messages for now");
+
   private final RouteMessageUseCase useCase;
   private final WebSocketSessionRegistry registry;
   private final SessionFrameSender sender;
@@ -138,13 +145,13 @@ public class MessageWebSocketHandler extends TextWebSocketHandler {
   }
 
   /**
-   * Tells the client to keep the message and try later (slice3-message-envelope 1.7). Spring closes
-   * with 1011 for whatever the handler throws, but only a session that is still open.
+   * Tells the client to keep the message and try later. Spring closes with 1011 for whatever the
+   * handler throws, but only a session that is still open.
    */
   private void closeForNow(WebSocketSession session, String messageId) {
     registry
         .find(sub(session), session.getId())
-        .ifPresent(registered -> sender.close(registered, CloseStatus.SERVICE_OVERLOAD, messageId));
+        .ifPresent(registered -> sender.close(registered, CANNOT_STORE_NOW, messageId));
   }
 
   @Override
