@@ -6,7 +6,8 @@ import Foundation
 ///
 /// Sleeps begin in a fixed number, which tests wait for before moving the clock: one on starting (away for long), one
 /// on opening (the next ping), two on a loss (away for long, the next attempt), one on a failed attempt (the next) and
-/// one for each check (its limit).
+/// one for each check (its limit). A connection lost by its own ping begins one more, for the next ping, which ends at
+/// once.
 @MainActor
 final class ServerConnectionScenario {
     let clock = ManualClock()

@@ -31,7 +31,8 @@ struct ServerConnectionCheckTests {
         #expect(test.connection.state == .open)
         test.clock.advance(by: .milliseconds(1))
         await test.lost.wait(for: 1)
-        await test.clock.sleeps.wait(for: 5)
+        // The loss's two, and one of the pings, which ends as it begins.
+        await test.clock.sleeps.wait(for: 6)
         #expect(await test.expectAttempt(after: .seconds(1)))
         await test.opened.wait(for: 2)
 
@@ -170,16 +171,17 @@ struct ServerConnectionCheckTests {
         #expect(test.losses == [.lost])
     }
 
-    /// The pong has come, but whoever checks has not been told.
+    /// The pong has come, but whoever checks has not been told: the check first cancels its limit, the only sleep it
+    /// cancels.
     @Test func stoppedAsThePongComes_isFalse() async {
         let test = Scenario()
         let check = await checking(test)
+        test.clock.onNextCancel { test.connection.stop() }
 
         test.transport(0).answerPings()
-        await test.transport(0).pingsAnswered.wait(for: 1)
-        test.connection.stop()
 
         #expect(await check.value == false)
+        #expect(test.connection.state == .closed)
         #expect(test.losses.isEmpty)
     }
 

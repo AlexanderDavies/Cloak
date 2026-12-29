@@ -16,6 +16,13 @@ final class OutgoingScenario {
         let sessions: any SessionEstablishing
     }
 
+    /// Shared with the queue's clock, which must not need the scenario: until it is ended, the queue goes on by itself
+    /// after a test, as it does in the app when no screen shows.
+    @MainActor
+    private final class Shift {
+        var seconds: TimeInterval = 0
+    }
+
     static let start = Date(timeIntervalSince1970: 1_000_000)
 
     let clock = ManualClock()
@@ -24,7 +31,11 @@ final class OutgoingScenario {
     let store: FlakyOutgoingStore
     let queue: OutgoingQueue
     /// How far the user has moved the iPhone's clock.
-    var clockShift: TimeInterval = 0
+    var clockShift: TimeInterval {
+        get { shift.seconds }
+        set { shift.seconds = newValue }
+    }
+    private let shift: Shift
     /// Every change of state, as "text state".
     private(set) var reports: [String] = []
     private let reported = EventCount()
@@ -38,7 +49,8 @@ final class OutgoingScenario {
          connection: (any ServerLink)? = nil) throws {
         let store = try store ?? FlakyOutgoingStore()
         self.store = store
-        var now: () -> Date = { Self.start }
+        let shift = Shift()
+        self.shift = shift
         queue = OutgoingQueue(
             services: OutgoingQueue.Services(
                 mySub: "alice", myDeviceId: 1, store: store, crypto: keys.crypto, link: connection ?? link,
@@ -47,8 +59,7 @@ final class OutgoingScenario {
                     SessionSetup(recipient: recipient, bundleClient: keys.bundles, establisher: keys.sessions,
                                  tokens: tokens)
                 }),
-            clock: clock, now: { now() })
-        now = { [unowned self] in Self.start + clock.now.offset.seconds + clockShift }
+            clock: clock, now: { [clock] in Self.start + clock.now.offset.seconds + shift.seconds })
         link.clock = clock
         link.onReceipt = { [queue] in queue.handle($0) }
         queue.onKeysReplaced = { [weak self] in self?.keysReplaced.append($0) }

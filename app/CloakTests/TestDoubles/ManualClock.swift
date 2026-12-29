@@ -19,6 +19,7 @@ final class ManualClock: Clock {
     private struct State {
         var now = Instant(offset: .zero)
         var sleepers: [UUID: Sleeper] = [:]
+        var onNextCancel: (@MainActor @Sendable () -> Void)?
     }
 
     /// Every sleep that has begun, whether it is over or not.
@@ -59,7 +60,19 @@ final class ManualClock: Clock {
         woken.forEach { $0.continuation.resume() }
     }
 
+    /// Runs `action` when somebody's sleep is cancelled next, before whoever cancels it goes on. They must be on the
+    /// main actor. It lets a test act in the middle of code that never suspends there.
+    func onNextCancel(_ action: @escaping @MainActor @Sendable () -> Void) {
+        state.withLock { $0.onNextCancel = action }
+    }
+
     private func cancel(_ id: UUID) {
-        state.withLock { $0.sleepers.removeValue(forKey: id) }?.continuation.resume(throwing: CancellationError())
+        let (sleeper, action) = state.withLock { state -> (Sleeper?, (@MainActor @Sendable () -> Void)?) in
+            guard let sleeper = state.sleepers.removeValue(forKey: id) else { return (nil, nil) }
+            defer { state.onNextCancel = nil }
+            return (sleeper, state.onNextCancel)
+        }
+        sleeper?.continuation.resume(throwing: CancellationError())
+        if let action { MainActor.assumeIsolated { action() } }
     }
 }
