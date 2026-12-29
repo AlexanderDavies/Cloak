@@ -170,6 +170,7 @@ Swift Testing. No new dependency.
 | 2026-12-29 | added | Task 6: libsignal refuses to encrypt on a session left unanswered for 30 days (`SessionAgeTests` shows it), so `hasSession` now treats one as missing and new keys are fetched. The app had this fault before this change. |
 | 2026-12-29 | deviation | Task 7: `Messaging` also has `queue` and `confirmationsAdded()`, and `AppEdges` got `makeTransport` so that tests of the graph open no real connection. `MessageRepository.updateStatus` had no caller left and is gone. The list's text for a fetch that cannot save already has its new words. |
 | 2026-12-29 | added | Task 7: `hasSession` throws when the stored session cannot be read, so a passing read error is a failed try and replaces no session. Results the store refused are also tried again when a later one is saved. |
+| 2026-12-29 | deviation | Task 8: "Sending…" shows on every message being sent, as the spec says, not only on the latest. `MessageContent` writes `sentAt` in whole milliseconds, so that a text measured while it is written has the same size when it is sent. The colour `TextAction` was added. |
 
 ---
 
