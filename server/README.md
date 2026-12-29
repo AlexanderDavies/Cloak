@@ -272,10 +272,10 @@ ciphertext that is not base64, an id that is not a UUID) or one that could not b
 Receipts and deliveries share each session through Spring's `ConcurrentWebSocketSessionDecorator` (send limit 10 s,
 buffer 512 KiB). The limits are checked only when a frame is sent while another write is under way; a session found over
 either is closed then. Any other failed send closes it too, because the failure may be of an earlier buffered frame,
-which is then gone (`SessionFrameSender`). The app does not reconnect by itself yet (Feature 4, part 2): it says the
-connection was lost, and the next backlog sync brings the message. A `messageId` is logged only if it is a UUID, also when a bad
-one closes the connection. A frame that cannot be read (one that cannot be parsed, or with ciphertext missing or not
-base64) closes the connection with a fixed message in the log and the trace, quoting nothing from it.
+which is then gone (`SessionFrameSender`). The app reconnects by itself and fetches the backlog after every connect,
+which brings the message. A `messageId` is logged only if it is a UUID, also when a bad one closes the connection. A
+frame that cannot be read (one that cannot be parsed, or with ciphertext missing or not base64) closes the connection
+with a fixed message in the log and the trace, quoting nothing from it.
 
 **Delivery frame (server → recipient):** the consumer reads the message a record names from the database and sends
 `{ messageId, toSub, fromSub, toDeviceId, fromDeviceId, messageType, conversationId,
@@ -283,7 +283,7 @@ ciphertext(base64) }` to every open WebSocket session of the recipient. `fromSub
 server-stamped sender `sub` (not client-supplied); `conversationId` is forwarded unchanged from
 the validated inbound frame. A message that is no longer stored, or was made for a key the recipient has since
 replaced, is not delivered. Delivery is at least once: a client has to skip an id it has already stored (the
-app: Feature 4, part 2).
+app does, and confirms it again).
 
 **When delivery fails** (`DeliveryFailureIntegrationTest`, `DatabaseOutageIntegrationTest`):
 
@@ -351,8 +351,9 @@ window. A message stored without a key is returned as before (`EarlierKeysBacklo
 
 **Expiry:** an hourly job deletes messages stored more than 30 days ago, on the database clock.
 `messagesExpiredAt` is the time of the latest such deletion of a message the caller's device could still have opened, or
-`null`. It is the same on every page, and a new identity key sets it back to `null`. Today's app confirms nothing yet
-(Feature 4, part 2), so messages it already has expire and are reported too (`MessageExpiryIntegrationTest`).
+`null`. It is the same on every page, and a new identity key sets it back to `null`. The app confirms each
+message once it is saved, and one it cannot open once the user has been told. A message saved but not confirmed for 30
+days still expires and is reported (`MessageExpiryIntegrationTest`).
 
 ### `POST /v1/messages/saved`
 

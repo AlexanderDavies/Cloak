@@ -75,10 +75,10 @@ Keep this table current as topics and consumers are added.
 - **Retention:** outbound 1 hour in 10-minute segments, dead letters 7 days in daily segments, because records say who
   received a message and when. `create-topics.sh` and the server also set this on topics that exist.
 - **At-least-once:** the consumer skips a message that is no longer stored or was made for replaced keys; otherwise a
-  second record delivers it again, and the client has to skip an id it has stored (the app: Feature 4, part 2). A record
-  that fails three times goes to `cloak.messages.dlq`, one that cannot be decoded at once. While the database or the
-  Schema Registry is down it waits, for as long as Kafka keeps it (about 1 hour); after that the backlog brings the
-  message.
+  second record delivers it again, and the client has to skip an id it has stored (the app does, and confirms it
+  again). A record that fails three times goes to `cloak.messages.dlq`, one that cannot be decoded at once. While the
+  database or the Schema Registry is down it waits, for as long as Kafka keeps it (about 1 hour); after that the backlog
+  brings the message.
 - **The server's producer** sends with `acks=all`, idempotence on, `max.block.ms` 5000, `delivery.timeout.ms`
   30000 and `request.timeout.ms` 10000. Its sends are awaited: an outbox row (`message_outbox`) is
   deleted only once Kafka has confirmed the record, and a failed send is tried again. A failure is logged by topic and
