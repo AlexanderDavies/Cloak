@@ -38,7 +38,7 @@ final class SessionSetup {
     /// - Returns: whether it had to replace the contact's stored key, so the callers have used their key fetch.
     func ensure() async throws -> Bool {
         // Asked every time: a session left unanswered expires, also while the app stays open.
-        if establisher.hasSession(recipientSub: recipient.sub, deviceId: recipient.deviceId) { return false }
+        if try establisher.hasSession(recipientSub: recipient.sub, deviceId: recipient.deviceId) { return false }
         try checkNotEnded()
         if let establishing { return try await establishing.value }
         let task = Task { try await establish() }

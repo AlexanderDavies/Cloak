@@ -18,6 +18,23 @@ final class OutgoingResults {
     /// Returns whether it changed the message, or will once it can be saved.
     @discardableResult
     func save(_ status: MessageStatus, for messageId: String) -> Bool {
+        let isChanged = saveOrKeep(status, for: messageId)
+        // The store takes results again, perhaps the earlier ones too.
+        if unsaved(messageId) == nil { saveUnsaved() }
+        return isChanged
+    }
+
+    func saveUnsaved() {
+        for (messageId, status) in unsaved { saveOrKeep(status, for: messageId) }
+    }
+
+    /// Throws when a result of this message still cannot be saved.
+    func saveUnsaved(for messageId: String) throws {
+        if let status = unsaved(messageId) { _ = try saveNow(status, for: messageId) }
+    }
+
+    @discardableResult
+    private func saveOrKeep(_ status: MessageStatus, for messageId: String) -> Bool {
         do {
             return try saveNow(status, for: messageId)
         } catch {
@@ -29,15 +46,6 @@ final class OutgoingResults {
             unsaved[messageId.lowercased()] = status
             return true
         }
-    }
-
-    func saveUnsaved() {
-        for (messageId, status) in unsaved { save(status, for: messageId) }
-    }
-
-    /// Throws when a result of this message still cannot be saved.
-    func saveUnsaved(for messageId: String) throws {
-        if let status = unsaved(messageId) { _ = try saveNow(status, for: messageId) }
     }
 
     /// Returns how many tries have failed now. Counts here too, so that a failing store does not make them endless.

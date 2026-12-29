@@ -43,7 +43,7 @@ struct SessionAgeTests {
             }
         }
         let establisher = SessionEstablisher(store: alice.store, localAddress: address, now: { later })
-        #expect(establisher.hasSession(recipientSub: "bob", deviceId: 1) == isUsable)
+        #expect(try establisher.hasSession(recipientSub: "bob", deviceId: 1) == isUsable)
     }
 
     /// Alice's app stays open from the first message on. Encrypting uses the real time, which is that of ``today``.

@@ -1,6 +1,5 @@
 import Foundation
 import LibSignalClient
-import OSLog
 
 /// Establishes an outbound PQXDH session with a remote peer from a `RemotePreKeyBundle`.
 ///
@@ -20,34 +19,25 @@ protocol SessionEstablishing: Sendable {
     /// Whether the store has a Signal session for `(recipientSub, deviceId)` that can be used for sending. libsignal
     /// refuses one that the contact has not answered for 30 days.
     /// Callers use this to avoid re-running X3DH for a peer they already have a session with
-    /// (which would consume another one-time prekey and reset the Double-Ratchet state).
-    func hasSession(recipientSub: String, deviceId: UInt32) -> Bool
+    /// (which would consume another one-time prekey and reset the Double-Ratchet state). For the same reason it throws
+    /// when the store cannot be read, rather than saying that there is none.
+    func hasSession(recipientSub: String, deviceId: UInt32) throws -> Bool
 
     /// The contact's stored public identity key (33 bytes), the only one messages are made for.
     func storedKey(recipientSub: String, deviceId: UInt32) throws -> Data?
 }
 
 struct SessionEstablisher: SessionEstablishing {
-    private static let log = Log.logger(category: "encryption")
-
     let store: SignalKeyStore
     /// This device's address: `ProtocolAddress(name: mySub, deviceId: 1)`.
     let localAddress: ProtocolAddress
     var now: @Sendable () -> Date = { Date() }
 
-    func hasSession(recipientSub: String, deviceId: UInt32) -> Bool {
-        guard let address = try? ProtocolAddress(name: recipientSub, deviceId: deviceId) else {
-            return false
-        }
-        // A load that throws reads as "no session", as before: the caller establishes a fresh one.
-        do {
-            let session = try store.exclusively { try store.loadSession(for: address, context: NullContext()) }
-            // No demand on post-quantum steps (0), only what encrypting needs.
-            return session?.hasCurrentState(requirePqRatio: 0, now: now()) ?? false
-        } catch {
-            Self.log.error("Session load failed \(Log.kind(of: error), privacy: .public)")
-            return false
-        }
+    func hasSession(recipientSub: String, deviceId: UInt32) throws -> Bool {
+        let address = try ProtocolAddress(name: recipientSub, deviceId: deviceId)
+        let session = try store.exclusively { try store.loadSession(for: address, context: NullContext()) }
+        // No demand on post-quantum steps (0), only what encrypting needs.
+        return session?.hasCurrentState(requirePqRatio: 0, now: now()) ?? false
     }
 
     func establishOutbound(with bundle: RemotePreKeyBundle, recipientSub: String) throws {

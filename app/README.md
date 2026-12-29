@@ -200,7 +200,7 @@ Every client decodes the server's `{data, errors, traceId}` envelope through one
 `WrappedResponse` (`Foundation/Network`). A failed request throws `HTTPStatusError`, carrying the
 status, the envelope's error codes and its `traceId`, and the client logs it under a fixed operation
 name (`keys.fetchBundle`, `users.lookup`, …), never its URL, which can hold a `sub` or a handle. A
-store that falls back on a failed read or write (the backlog mark, the registration flag, a session or
+store that falls back on a failed read or write (the backlog mark, the registration flag, an
 identity load) logs the failure first, and so do the paths that drop or retry without failing: an
 inbound frame that is neither an envelope nor a receipt (one whose `type` is not a string counts as neither) and a
 received message that cannot be opened. Logs go through `os.Logger`

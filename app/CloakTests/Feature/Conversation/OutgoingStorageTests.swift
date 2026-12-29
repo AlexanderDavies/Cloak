@@ -64,6 +64,22 @@ private typealias Scenario = OutgoingScenario
         #expect(test.sentTexts == ["m1"])
     }
 
+    @Test func outcomeNotSaved_isSavedWithTheNextOne() async throws {
+        let test = try Scenario()
+        test.queue.connectionOpened()
+        test.store.failing = [.finish]
+        let ids = try ["m1", "m2"].map { try test.add($0) }
+        await test.wait(for: "m2 sent")
+        #expect(ids.map(test.status) == [.sending, .sending])
+
+        test.store.failing = []
+        let last = try test.add("m3")
+        await test.wait(for: "m3 sent")
+
+        #expect((ids + [last]).map(test.status) == [.sent, .sent, .sent])
+        #expect(ids.map(test.queue.state) == [nil, nil])
+    }
+
     /// The server keeps one copy, so sending it again is safe.
     @Test func outcomeNeverSaved_isSentAgainAfterARelaunch() async throws {
         let before = try Scenario()

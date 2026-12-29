@@ -169,8 +169,8 @@ final class WatchedSessions: SessionEstablishing {
         try sessions.replaceSession(with: bundle, recipientSub: recipientSub)
     }
 
-    nonisolated func hasSession(recipientSub: String, deviceId: UInt32) -> Bool {
-        sessions.hasSession(recipientSub: recipientSub, deviceId: deviceId)
+    nonisolated func hasSession(recipientSub: String, deviceId: UInt32) throws -> Bool {
+        try sessions.hasSession(recipientSub: recipientSub, deviceId: deviceId)
     }
 
     nonisolated func storedKey(recipientSub: String, deviceId: UInt32) throws -> Data? {
