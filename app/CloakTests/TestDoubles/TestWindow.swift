@@ -9,9 +9,11 @@ import Vision
 struct TestWindow {
     private let window: UIWindow
 
-    init(_ root: some View, textSize: UIContentSizeCategory = .large) throws {
+    /// - Parameter size: by default the whole screen's.
+    init(_ root: some View, textSize: UIContentSizeCategory = .large, size: CGSize? = nil) throws {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         window = UIWindow(windowScene: scene)
+        if let size { window.frame.size = size }
         window.traitOverrides.preferredContentSizeCategory = textSize
         window.overrideUserInterfaceStyle = .light
         window.rootViewController = UIHostingController(rootView: root)
@@ -25,11 +27,39 @@ struct TestWindow {
         window.windowScene = nil
     }
 
+    /// What a finger touches at this height above the window's lower edge, in the middle.
+    func touched(above bottom: CGFloat) -> UIView? {
+        window.hitTest(CGPoint(x: window.bounds.midX, y: window.bounds.maxY - bottom), with: nil)
+    }
+
     /// Taps the list's first row.
     func openFirstConversation() async throws {
         let list = try await shown(UICollectionView.self)
         let row = try await shown(UICollectionViewCell.self)
         list.delegate?.collectionView?(list, didSelectItemAt: try #require(list.indexPath(for: row)))
+    }
+
+    /// Goes back to the screen before, as the back button does. Returns while the screens still move.
+    func goBack() async throws {
+        try #require(navigation).popViewController(animated: true)
+    }
+
+    /// Returns once this many screens are on the navigation stack and none moves.
+    func untilTransitionEnds(screens: Int) async throws {
+        try await untilDrawn("\(screens) screens at rest") {
+            navigation?.viewControllers.count == screens && !isInTransition
+        }
+    }
+
+    /// Whether a screen is sliding in or out.
+    var isInTransition: Bool { navigation?.transitionCoordinator != nil }
+
+    private var navigation: UINavigationController? {
+        func search(_ controller: UIViewController?) -> UINavigationController? {
+            if let navigation = controller as? UINavigationController { return navigation }
+            return controller?.children.lazy.compactMap(search).first
+        }
+        return search(window.rootViewController)
     }
 
     func pullDown() async throws {
@@ -106,6 +136,17 @@ struct TestWindow {
         return labels(of: window)
     }
 
+    /// The first element VoiceOver finds with this label.
+    func accessibilityElement(labelled label: String) -> NSObject? {
+        func search(_ element: NSObject) -> NSObject? {
+            if element.accessibilityLabel == label { return element }
+            let children = (element.accessibilityElements ?? []).compactMap { $0 as? NSObject }
+            let subviews = (element as? UIView)?.subviews ?? []
+            return (children + subviews).lazy.compactMap(search).first
+        }
+        return search(window)
+    }
+
     private func image() -> UIImage {
         UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
@@ -121,6 +162,12 @@ struct TestWindow {
         return (request.results ?? []).sorted { $0.boundingBox.maxY > $1.boundingBox.maxY }
             .compactMap { $0.topCandidates(1).first?.string }
             .joined(separator: " ")
+    }
+
+    /// Every view of a kind, each before the ones in it and after it.
+    func all<V: UIView>(_ type: V.Type) -> [V] {
+        func search(_ view: UIView) -> [V] { [view as? V].compactMap { $0 } + view.subviews.flatMap(search) }
+        return search(window)
     }
 
     func first<V: UIView>(_ type: V.Type) -> V? {

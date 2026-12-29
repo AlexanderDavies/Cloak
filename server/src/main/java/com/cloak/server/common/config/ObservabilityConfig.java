@@ -3,6 +3,7 @@ package com.cloak.server.common.config;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.LoggerContext;
 import com.cloak.server.adapter.input.job.OutboxPublisherJob;
+import io.micrometer.common.KeyValues;
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationPredicate;
 import io.micrometer.observation.ObservationRegistry;
@@ -14,6 +15,9 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.server.observation.DefaultServerRequestObservationConvention;
+import org.springframework.http.server.observation.ServerRequestObservationContext;
+import org.springframework.http.server.observation.ServerRequestObservationConvention;
 import org.springframework.scheduling.support.ScheduledTaskObservationContext;
 
 /**
@@ -52,6 +56,20 @@ public class ObservabilityConfig {
     return (name, context) ->
         !(context instanceof DataSourceBaseContext)
             || (context.getParentObservation() instanceof Observation parent && !parent.isNoop());
+  }
+
+  /**
+   * Leaves the raw path ({@code http.url}) out of a request's span, as it can hold a sub. The
+   * {@code uri} attribute has the route's pattern.
+   */
+  @Bean
+  ServerRequestObservationConvention requestSpanWithoutPath() {
+    return new DefaultServerRequestObservationConvention() {
+      @Override
+      public KeyValues getHighCardinalityKeyValues(ServerRequestObservationContext context) {
+        return KeyValues.empty();
+      }
+    };
   }
 
   /**

@@ -60,9 +60,12 @@ extension MessageEnvelope {
     enum CodecError: Error { case encoding }
 
     /// JSON text for the WebSocket wire. Pure + testable (lives here, not in the URLSession adapter,
-    /// so the coverage gate exercises the contract — not platform glue).
+    /// so the coverage gate exercises the contract — not platform glue). Slashes are not escaped: base64 is full of
+    /// them, and the server limits a frame's length.
     func jsonText() throws -> String {
-        guard let text = String(bytes: try JSONEncoder().encode(self), encoding: .utf8) else {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .withoutEscapingSlashes
+        guard let text = String(bytes: try encoder.encode(self), encoding: .utf8) else {
             throw CodecError.encoding
         }
         return text
@@ -71,6 +74,26 @@ extension MessageEnvelope {
     /// Parses a wire JSON string into an envelope; throws a `DecodingError` when it isn't one.
     static func decode(text: String) throws -> MessageEnvelope {
         try JSONDecoder().decode(MessageEnvelope.self, from: Data(text.utf8))
+    }
+}
+
+/// Errors a ``MessageTransport`` surfaces about its connection.
+enum WebSocketTransportError: Error {
+    /// `send`, `ping` or `inbound` was called without a connection.
+    case notConnected
+    /// The server ended the connection with a close frame, other than for going away or for being unable to store: it
+    /// may have objected to what it was sent.
+    case closedByServer
+
+    /// `nil` when the server went away (1001) or cannot store messages for now (4503), and when no close frame came:
+    /// then the connection was lost. No close frame is 0, or the codes 1006 and 1015, which no frame carries.
+    /// URLSession reports 1012 (restart), 1013 and 1014 as 1005, like a frame without a code, so those count as closed
+    /// by the server; codes from 4000 up arrive as sent. 1012 is `nil` too, should it ever arrive.
+    init?(closeCode: Int) {
+        switch closeCode {
+        case 0, 1001, 1006, 1012, 1015, 4503: return nil
+        default: self = .closedByServer
+        }
     }
 }
 
@@ -85,7 +108,10 @@ protocol MessageTransport: Sendable {
     /// `connect` returns; frames that arrived in between are kept for it. A second call supersedes the first
     /// (multi-subscriber fan-out is a later-slice concern).
     /// The stream **finishes throwing** when the underlying transport fails, so the consumer can
-    /// surface the error instead of hanging forever (never silently drop messages — root CLAUDE.md).
+    /// surface the error instead of hanging forever (never silently drop messages — root CLAUDE.md), with
+    /// `WebSocketTransportError.closedByServer` when the server closed it.
     func inbound() async -> AsyncThrowingStream<InboundFrame, Error>
+    /// Returns when the server's pong has come. Throws when the connection ends first, but does not limit the wait.
+    func ping() async throws
     func disconnect() async
 }

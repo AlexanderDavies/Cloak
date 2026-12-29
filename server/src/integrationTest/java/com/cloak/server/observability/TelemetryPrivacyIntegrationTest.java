@@ -16,6 +16,10 @@ import com.cloak.server.support.Tokens;
 import io.micrometer.observation.ObservationRegistry;
 import java.io.IOException;
 import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpRequest.BodyPublishers;
+import java.net.http.HttpResponse.BodyHandlers;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.time.Duration;
@@ -29,9 +33,12 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.web.socket.TextMessage;
@@ -52,6 +59,7 @@ import org.springframework.web.socket.handler.TextWebSocketHandler;
  * appender, so after another test's context only that one gets log lines: in the whole suite, the
  * hung one of {@code TelemetryFailsOpenIntegrationTest}, and then nothing logged here reaches Loki.
  */
+@ExtendWith(OutputCaptureExtension.class)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.BEFORE_CLASS)
 class TelemetryPrivacyIntegrationTest extends IntegrationTestBase {
 
@@ -64,6 +72,8 @@ class TelemetryPrivacyIntegrationTest extends IntegrationTestBase {
   private static final String SERVER_LOGS = "{service_name=\"cloak-server\"}";
 
   private static final Logger log = LoggerFactory.getLogger(TelemetryPrivacyIntegrationTest.class);
+
+  private final HttpClient http = HttpClient.newHttpClient();
 
   @LocalServerPort int port;
   @Autowired ObservationRegistry observations;
@@ -140,6 +150,44 @@ class TelemetryPrivacyIntegrationTest extends IntegrationTestBase {
             name ->
                 name.toLowerCase(Locale.ROOT)
                     .matches(".*(sub|user|email|recipient|sender|ciphertext|device|phone).*"));
+  }
+
+  /** The path of a key fetch holds the contact's sub, also where no route takes it. */
+  @Test
+  void failedKeyRequests_leaveNoSubInTracesOrLogs(CapturedOutput output) throws Exception {
+    String token = newUserToken("alice");
+    String sub = UUID.randomUUID().toString();
+
+    for (String request : List.of("GET %s 404", "GET %s/more 404", "DELETE %s 405")) {
+      String[] parts = request.split(" ");
+      var response =
+          http.send(
+              HttpRequest.newBuilder(
+                      URI.create(
+                          "http://localhost:" + port + parts[1].formatted("/v1/keys/" + sub)))
+                  .method(parts[0], BodyPublishers.noBody())
+                  .header("Authorization", "Bearer " + token)
+                  .timeout(Duration.ofSeconds(10))
+                  .build(),
+              BodyHandlers.ofString());
+      assertThat(response.statusCode()).isEqualTo(Integer.parseInt(parts[2]));
+
+      String traceId = response.headers().firstValue("X-Trace-Id").orElseThrow();
+      assertThat(awaitTraceOfRequest(traceId)).doesNotContain(sub);
+      assertThat(output.getAll().lines().filter(line -> line.contains(traceId)))
+          .isNotEmpty()
+          .noneMatch(line -> line.contains(sub));
+    }
+  }
+
+  /** The request's own span ends last, so the others are there too, or in the same batch. */
+  private static String awaitTraceOfRequest(String traceId) {
+    return await()
+        .atMost(Duration.ofSeconds(30))
+        .pollInterval(Duration.ofSeconds(1))
+        .until(
+            () -> String.valueOf(Telemetry.getTraceById(traceId)),
+            trace -> trace.contains("SPAN_KIND_SERVER"));
   }
 
   /**

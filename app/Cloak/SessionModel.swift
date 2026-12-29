@@ -59,6 +59,9 @@ final class SessionModel {
     /// Whether the cover must be up.
     var hidesContent: Bool { !hasLaunched || lock.isCovered }
 
+    /// Whether the user can see the stage: neither the cover nor the sign-in screen is over it.
+    var isStageInFront: Bool { !hidesContent && !showsSignIn }
+
     // MARK: - Launching
 
     /// Restores the saved sign-in behind the lock. Only the first call does anything: later, the saved copy can be a

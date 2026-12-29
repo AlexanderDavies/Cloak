@@ -62,11 +62,14 @@ extension SignOutFlowTests {
         let message = BacklogMessage(
             messageId: "late", fromSub: "carol", fromDeviceId: 1, toDeviceId: 1, messageType: .normal,
             conversationId: "conversation", ciphertext: "bGF0ZQ==", cursor: "late")
+        let keys = try #require(old.messaging?.keyChangeLog as? SignalKeyStore)
+        let crypto = MessageCrypto(store: keys, localAddress: try ProtocolAddress(name: "alice", deviceId: 1))
         let client = HeldHistoryClient(BacklogPage(
             messages: hasMessage ? [message] : [], hasMore: false, hasMessagesForEarlierKeys: true))
         let sync = BacklogSync(
-            client: client, crypto: try #require(old.messaging).crypto, repository: old.messages,
-            cursor: old.store.backlogCursor, mySub: "alice", tokens: old.session)
+            client: client, receiver: MessageReceiver(crypto: crypto, mySub: "alice"),
+            cursor: old.store.backlogCursor, confirmations: old.store.confirmations, expiry: FakeExpiryStore(),
+            tokens: old.session)
         let syncing = Task { await sync.sync() }
         await client.fetches.wait(for: 1)
 

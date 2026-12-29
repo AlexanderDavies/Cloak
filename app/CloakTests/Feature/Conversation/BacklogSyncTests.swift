@@ -3,356 +3,338 @@ import GRDB
 import Testing
 @testable import Cloak
 
+/// Pulling the backlog into real libsignal stores and a real encrypted database. Bob writes to Alice, who syncs.
 @Suite struct BacklogSyncTests {
-    private static let mySub = "alice"
+    private let phone: ReceivingPhone
+    private let cursor: GRDBBacklogCursor
 
-    private func makeHarness() throws -> (repository: GRDBMessageRepository, cursor: GRDBBacklogCursor) {
-        let path = NSTemporaryDirectory() + UUID().uuidString + ".sqlite"
-        let database = try EncryptedDatabase.open(path: path, passphrase: "test-pass")
-        return (try GRDBMessageRepository(database: database), try GRDBBacklogCursor(database: database))
+    init() throws {
+        phone = try ReceivingPhone()
+        cursor = try GRDBBacklogCursor(database: phone.alice.database)
     }
 
-    private func makeSync(
-        client: MessageHistoryClient,
-        crypto: MessageCrypting,
-        repository: MessageRepository,
-        cursor: BacklogCursorStore
-    ) -> BacklogSync {
-        BacklogSync(client: client, crypto: crypto, repository: repository, cursor: cursor,
-                    mySub: Self.mySub, tokens: FakeAccessTokens())
+    private func sync(
+        _ client: any MessageHistoryClient, confirmations: any ConfirmationStore = FakeHistoryConfirmations(),
+        expiry: any ExpiryStore = FakeExpiryStore()
+    ) async -> BacklogSyncOutcome {
+        await BacklogSync(
+            client: client, receiver: phone.receiver, cursor: cursor, confirmations: confirmations, expiry: expiry,
+            tokens: FakeAccessTokens()
+        ).sync().outcome
     }
 
-    /// The locally-derived key every message from `bob` must land under, regardless of what
-    /// `conversationId` the server sent.
-    private static let bobConversation = ConversationKey.of([mySub, "bob"])
+    /// Syncs one page, which is also the last.
+    private func sync(_ messages: BacklogMessage...) async -> BacklogSyncOutcome {
+        await sync(FakeMessageHistoryClient(pages: [BacklogPage(messages: messages, hasMore: false)]))
+    }
 
-    private func backlogMessage(id: String, ciphertext: String, cursor: String) -> BacklogMessage {
+    private func bobWrites(_ text: String, id: String, cursor: String) throws -> BacklogMessage {
+        BacklogMessage(try phone.bobWrites(text, id: id), cursor: cursor)
+    }
+
+    private func unreadable(id: String, cursor: String, ciphertext: String = "!!!not-base64!!!") -> BacklogMessage {
         BacklogMessage(
-            messageId: id, fromSub: "bob", fromDeviceId: 1, toDeviceId: 1, messageType: .normal,
-            conversationId: Self.bobConversation, ciphertext: ciphertext, cursor: cursor)
+            ReceivedMessage(messageId: id, senderSub: "bob", senderDeviceId: 1, type: .normal, ciphertext: ciphertext),
+            cursor: cursor)
     }
+
+    private func untoldIds() throws -> [String] { try phone.unopened.untold(from: nil).map(\.messageId) }
 
     @Test("spec:message-history/backlog-is-decrypted-persisted-and-the-cursor-advanced")
-    func decryptsPersistsAndAdvancesCursor() async throws {
-        let harness = try makeHarness()
-        let content = try MessageContent(sentAt: Date(timeIntervalSince1970: 5), text: "hello").serialized()
-        let backlogMessage = BacklogMessage(
-            messageId: "m1", fromSub: "bob", fromDeviceId: 1, toDeviceId: 1, messageType: .normal,
-            conversationId: Self.bobConversation, ciphertext: Data("ct".utf8).base64EncodedString(), cursor: "cur-1")
-        let sync = makeSync(
-            client: FakeMessageHistoryClient(pages: [BacklogPage(messages: [backlogMessage], hasMore: false)]),
-            crypto: FakeMessageCrypto(decryptResult: content),
-            repository: harness.repository, cursor: harness.cursor)
-
-        let outcome = await sync.sync().outcome
+    func newMessages_areDecryptedAndStored_andTheCursorAdvances() async throws {
+        let outcome = await sync(
+            try bobWrites("hello", id: "m1", cursor: "cur-1"), try bobWrites("again", id: "m2", cursor: "cur-2"))
 
         #expect(outcome == .completed)
-        #expect(try harness.repository.loadThread(conversationId: Self.bobConversation).first?.body == "hello")
-        #expect(harness.cursor.highWaterMark() == "cur-1")
+        #expect(try phone.stored().map(\.body) == ["hello", "again"])
+        #expect(cursor.highWaterMark() == "cur-2")
     }
 
-    /// The regression guard for the branch's worst failure mode. Live `/ws` delivery persists a
-    /// message without touching the cursor, so the server re-serves it on the next launch. Its
-    /// message key is already consumed, so decrypting again always throws (`duplicatedMessage`) —
-    /// which, before the pre-decrypt dedupe, stopped `consume` and left the cursor pinned forever,
-    /// killing the backlog from the very first live-delivered message onward.
+    /// Live delivery stores a message without touching the cursor, so the server serves it again. Its key is spent:
+    /// decrypting it would fail and record it as unopened.
     @Test("spec:message-history/stored-message-is-not-decrypted-again")
-    func skipsAlreadyStoredMessageWithoutDecryptingAndStillAdvances() async throws {
-        let harness = try makeHarness()
-        try harness.repository.save(StoredMessage(
-            messageId: "live-1", conversationId: Self.bobConversation, peerSub: "bob",
-            isMine: false, sentAt: Date(timeIntervalSince1970: 5), body: "arrived live", status: .sent))
-        let alreadyDelivered = BacklogMessage(
-            messageId: "live-1", fromSub: "bob", fromDeviceId: 1, toDeviceId: 1, messageType: .normal,
-            conversationId: Self.bobConversation, ciphertext: Data("ct".utf8).base64EncodedString(), cursor: "cur-1")
-        // Fails every decrypt, exactly like a ratchet that has already consumed the message key.
-        let crypto = FakeMessageCrypto(decryptResult: Data(), failsEveryDecrypt: true)
-        let sync = makeSync(
-            client: FakeMessageHistoryClient(pages: [BacklogPage(messages: [alreadyDelivered], hasMore: false)]),
-            crypto: crypto, repository: harness.repository, cursor: harness.cursor)
+    func messageStoredLive_isNotDecryptedAgain_andTheCursorAdvances() async throws {
+        let live = try phone.bobWrites("arrived live", id: "live-1")
+        try phone.expectSaved(live, "arrived live")
 
-        let outcome = await sync.sync().outcome
+        let outcome = await sync(BacklogMessage(live, cursor: "cur-1"))
 
-        #expect(crypto.decryptCallCount == 0)
-        #expect(harness.cursor.highWaterMark() == "cur-1")
         #expect(outcome == .completed)
-        #expect(try harness.repository.loadThread(conversationId: Self.bobConversation).count == 1)
+        #expect(cursor.highWaterMark() == "cur-1")
+        #expect(try phone.stored().map(\.body) == ["arrived live"])
+        #expect(try untoldIds().isEmpty)
     }
 
-    /// A failed dedupe check must stop, not skip: skipping would risk a destructive re-decrypt of a
-    /// message this device may already hold, while stopping only defers it to the next sync.
-    @Test func stopsWhenTheDedupeCheckItselfFails() async throws {
-        let harness = try makeHarness()
-        let message = BacklogMessage(
-            messageId: "m1", fromSub: "bob", fromDeviceId: 1, toDeviceId: 1, messageType: .normal,
-            conversationId: Self.bobConversation, ciphertext: Data("ct".utf8).base64EncodedString(), cursor: "cur-1")
-        let crypto = FakeMessageCrypto(decryptResult: Data())
-        let sync = makeSync(
-            client: FakeMessageHistoryClient(pages: [BacklogPage(messages: [message], hasMore: false)]),
-            crypto: crypto, repository: ContainsThrowingRepository(), cursor: harness.cursor)
+    /// Older installs sent ids in capitals, which live delivery repeats and the backlog returns in lower case.
+    @Test("spec:message-history/stored-message-is-not-decrypted-again")
+    func liveMessageServedAgainInLowercase_isNotDecryptedAgain() async throws {
+        let live = try phone.bobWrites("arrived live", id: "6F9619FF-8B86-D011-B42D-00C04FC964FF")
+        #expect(try phone.receiver.receive(live) != .unopenable)
+        let served = ReceivedMessage(
+            messageId: live.messageId.lowercased(), senderSub: "bob", senderDeviceId: 1, type: live.type,
+            ciphertext: live.ciphertext)
 
-        let outcome = await sync.sync().outcome
+        let outcome = await sync(BacklogMessage(served, cursor: "cur-1"))
 
-        #expect(crypto.decryptCallCount == 0)
-        #expect(harness.cursor.highWaterMark() == nil)
-        #expect(outcome == .blocked)
+        #expect(outcome == .completed)
+        #expect(cursor.highWaterMark() == "cur-1")
+        #expect(try phone.stored().count == 1)
+        #expect(try untoldIds().isEmpty)
     }
 
     /// The server's `conversationId` is not trusted as the local history key: a wrong value would
-    /// file decrypt-once plaintext under a conversation no screen can ever query. Mirrors the same
-    /// guard in `ChatThreadViewModel.receive`.
-    @Test func filesMessagesUnderTheLocallyDerivedConversationKey() async throws {
-        let harness = try makeHarness()
-        let content = try MessageContent(sentAt: Date(timeIntervalSince1970: 5), text: "hello").serialized()
-        let mismatched = BacklogMessage(
-            messageId: "m1", fromSub: "bob", fromDeviceId: 1, toDeviceId: 1, messageType: .normal,
-            conversationId: "not-the-real-conversation-id",
-            ciphertext: Data("ct".utf8).base64EncodedString(), cursor: "cur-1")
-        let sync = makeSync(
-            client: FakeMessageHistoryClient(pages: [BacklogPage(messages: [mismatched], hasMore: false)]),
-            crypto: FakeMessageCrypto(decryptResult: content),
-            repository: harness.repository, cursor: harness.cursor)
+    /// file the message under a conversation no screen can ever query.
+    @Test func wrongConversationIdFromTheServer_isIgnored() async throws {
+        let message = try bobWrites("hello", id: "m1", cursor: "cur-1")
+        #expect(message.conversationId == BacklogMessage.wrongConversationId)
 
-        await sync.sync()
+        _ = await sync(message)
 
-        #expect(try harness.repository.loadThread(conversationId: Self.bobConversation).first?.body == "hello")
-        #expect(try harness.repository.loadThread(conversationId: "not-the-real-conversation-id").isEmpty)
+        #expect(try phone.stored().map(\.body) == ["hello"])
+        #expect(try phone.messages.loadThread(conversationId: message.conversationId).isEmpty)
     }
 
-    /// A message that cannot be decrypted never will be — the ratchet consumes a message key on the
-    /// first attempt, and a message encrypted to a since-replaced identity has no key at all. Holding
-    /// the cursor on it would wedge every later message behind it forever, so it is skipped and
-    /// counted. The `bad` message sits mid-page so "skip and keep going" is distinguishable from "stop".
+    /// Holding the cursor on a message that can never be opened would wedge every later message behind it. The bad one
+    /// sits mid-page, so "skip and keep going" is distinguishable from "stop".
     @Test("spec:message-history/undecryptable-message-is-skipped")
-    func skipsAnUndecryptableMessageAndKeepsGoing() async throws {
-        let harness = try makeHarness()
-        let content = try MessageContent(sentAt: Date(timeIntervalSince1970: 5), text: "hello").serialized()
-        let badCiphertext = Data("bad-ct".utf8)
-        let good = backlogMessage(id: "m1", ciphertext: Data("good-ct".utf8).base64EncodedString(), cursor: "cur-1")
-        let bad = backlogMessage(id: "m2", ciphertext: badCiphertext.base64EncodedString(), cursor: "cur-2")
-        let trailing = backlogMessage(
-            id: "m3", ciphertext: Data("trailing-ct".utf8).base64EncodedString(), cursor: "cur-3")
-        let sync = makeSync(
-            client: FakeMessageHistoryClient(pages: [BacklogPage(messages: [good, bad, trailing], hasMore: false)]),
-            crypto: FakeMessageCrypto(decryptResult: content, failingCiphertexts: [badCiphertext]),
-            repository: harness.repository, cursor: harness.cursor)
-
-        let outcome = await sync.sync().outcome
-
-        #expect(harness.cursor.highWaterMark() == "cur-3")
-        let stored = try harness.repository.loadThread(conversationId: Self.bobConversation).map(\.messageId)
-        #expect(stored == ["m1", "m3"])
-        #expect(outcome == .skippedUndecryptable(count: 1))
-    }
-
-    /// Live delivery and the backlog can race on one message: the live path decrypts and stores it
-    /// first, so the backlog's decrypt then fails as a duplicate. That message was delivered, not
-    /// lost, so it must not be counted (and reported) as undecryptable.
-    @Test func aDecryptLostToTheLivePathIsNotCountedAsSkipped() async throws {
-        let harness = try makeHarness()
-        let message = backlogMessage(id: "m1", ciphertext: Data("ct".utf8).base64EncodedString(), cursor: "cur-1")
-        let crypto = LiveRaceCrypto(repository: harness.repository, conversationId: Self.bobConversation)
-        let sync = makeSync(
-            client: FakeMessageHistoryClient(pages: [BacklogPage(messages: [message], hasMore: false)]),
-            crypto: crypto, repository: harness.repository, cursor: harness.cursor)
-
-        let outcome = await sync.sync().outcome
+    func undecryptableMessage_isSkippedAndCounted_andTheSyncGoesOn() async throws {
+        let outcome = await sync(
+            try bobWrites("first", id: "m1", cursor: "cur-1"),
+            BacklogMessage(try phone.tampered(id: "m2"), cursor: "cur-2"),
+            try bobWrites("last", id: "m3", cursor: "cur-3"))
 
         #expect(outcome == .completed)
-        #expect(harness.cursor.highWaterMark() == "cur-1")
+        #expect(cursor.highWaterMark() == "cur-3")
+        #expect(try phone.stored().map(\.body) == ["first", "last"])
+        #expect(try untoldIds() == ["m2"])
     }
 
-    /// The invalid-base64 guard returns before `crypto.decrypt` is reached, so it is its own path to
-    /// the same verdict: an unparsable message can never become parsable on a retry.
-    @Test func skipsInvalidBase64Ciphertext() async throws {
-        let harness = try makeHarness()
-        let content = try MessageContent(sentAt: Date(timeIntervalSince1970: 5), text: "hello").serialized()
-        let invalid = backlogMessage(id: "m1", ciphertext: "!!!not-base64!!!", cursor: "cur-1")
-        let good = backlogMessage(id: "m2", ciphertext: Data("good-ct".utf8).base64EncodedString(), cursor: "cur-2")
-        let sync = makeSync(
-            client: FakeMessageHistoryClient(pages: [BacklogPage(messages: [invalid, good], hasMore: false)]),
-            crypto: FakeMessageCrypto(decryptResult: content),
-            repository: harness.repository, cursor: harness.cursor)
-
-        let outcome = await sync.sync().outcome
-
-        #expect(harness.cursor.highWaterMark() == "cur-2")
-        #expect(try harness.repository.loadThread(conversationId: Self.bobConversation).map(\.messageId) == ["m2"])
-        #expect(outcome == .skippedUndecryptable(count: 1))
-    }
-
-    /// Decryption succeeded, so the message key is already spent: plaintext that is not a valid
-    /// `MessageContent` can never be recovered by retrying.
-    @Test func skipsMalformedPlaintext() async throws {
-        let harness = try makeHarness()
-        let message = backlogMessage(id: "m1", ciphertext: Data("ct".utf8).base64EncodedString(), cursor: "cur-1")
-        let sync = makeSync(
-            client: FakeMessageHistoryClient(pages: [BacklogPage(messages: [message], hasMore: false)]),
-            crypto: FakeMessageCrypto(decryptResult: Data("not-message-content".utf8)),
-            repository: harness.repository, cursor: harness.cursor)
-
-        let outcome = await sync.sync().outcome
-
-        #expect(harness.cursor.highWaterMark() == "cur-1")
-        #expect(outcome == .skippedUndecryptable(count: 1))
-    }
-
-    /// Skips accumulate across pages, so the user is told the true number.
-    @Test func countsSkippedMessagesAcrossPages() async throws {
-        let harness = try makeHarness()
-        let first = backlogMessage(id: "m1", ciphertext: "!!!", cursor: "cur-1")
-        let second = backlogMessage(id: "m2", ciphertext: "???", cursor: "cur-2")
-        let sync = makeSync(
-            client: FakeMessageHistoryClient(pages: [
-                BacklogPage(messages: [first], hasMore: true),
-                BacklogPage(messages: [second], hasMore: false)
-            ]),
-            crypto: FakeMessageCrypto(decryptResult: Data()),
-            repository: harness.repository, cursor: harness.cursor)
-
-        let outcome = await sync.sync().outcome
-
-        #expect(harness.cursor.highWaterMark() == "cur-2")
-        #expect(outcome == .skippedUndecryptable(count: 2))
-    }
-
-    /// The message key is already spent once decrypt succeeds, so a transient write failure is
-    /// retried on the spot rather than deferred to a sync that could no longer decrypt it.
-    @Test func retriesATransientSaveFailureInPlace() async throws {
-        let harness = try makeHarness()
-        let content = try MessageContent(sentAt: Date(timeIntervalSince1970: 5), text: "hello").serialized()
-        let message = backlogMessage(id: "m1", ciphertext: Data("ct".utf8).base64EncodedString(), cursor: "cur-1")
-        let sync = makeSync(
-            client: FakeMessageHistoryClient(pages: [BacklogPage(messages: [message], hasMore: false)]),
-            crypto: FakeMessageCrypto(decryptResult: content),
-            repository: FlakySaveRepository(wrapping: harness.repository, failures: 1), cursor: harness.cursor)
-
-        let outcome = await sync.sync().outcome
+    @Test func invalidBase64_isSkippedAndCounted() async throws {
+        let outcome = await sync(
+            unreadable(id: "m1", cursor: "cur-1"), try bobWrites("good", id: "m2", cursor: "cur-2"))
 
         #expect(outcome == .completed)
-        #expect(try harness.repository.loadThread(conversationId: Self.bobConversation).first?.body == "hello")
+        #expect(cursor.highWaterMark() == "cur-2")
+        #expect(try phone.stored().map(\.body) == ["good"])
+        #expect(try untoldIds() == ["m1"])
     }
 
-    /// A local write failure is transient, unlike a decrypt failure, so it must stop without
-    /// advancing — the next sync retries it rather than skipping a message the device could store.
+    @Test func malformedPlaintext_isSkippedAndCounted() async throws {
+        let payload = try phone.bob.encrypt("not message content", to: "alice")
+
+        let outcome = await sync(BacklogMessage(ReceivedMessage(payload, id: "m1"), cursor: "cur-1"))
+
+        #expect(outcome == .completed)
+        #expect(cursor.highWaterMark() == "cur-1")
+        #expect(try untoldIds() == ["m1"])
+    }
+
+    @Test func skippedMessages_areCountedAcrossPages() async throws {
+        let outcome = await sync(FakeMessageHistoryClient(pages: [
+            BacklogPage(messages: [unreadable(id: "m1", cursor: "cur-1")], hasMore: true),
+            BacklogPage(messages: [unreadable(id: "m2", cursor: "cur-2", ciphertext: "AQID")], hasMore: false)
+        ]))
+
+        #expect(outcome == .completed)
+        #expect(cursor.highWaterMark() == "cur-2")
+        #expect(try untoldIds() == ["m1", "m2"])
+    }
+
+    // MARK: - The store fails
+
     @Test("spec:message-history/persist-failure-stops-sync")
-    func stopsAndDoesNotAdvanceWhenPersistingFails() async throws {
-        let harness = try makeHarness()
-        let content = try MessageContent(sentAt: Date(timeIntervalSince1970: 5), text: "hello").serialized()
-        let message = backlogMessage(id: "m1", ciphertext: Data("ct".utf8).base64EncodedString(), cursor: "cur-1")
-        let sync = makeSync(
-            client: FakeMessageHistoryClient(pages: [BacklogPage(messages: [message], hasMore: false)]),
-            crypto: FakeMessageCrypto(decryptResult: content),
-            repository: SaveThrowingRepository(), cursor: harness.cursor)
+    func persistFailure_stopsTheSync_andTheNextOneStoresEverything() async throws {
+        let messages = [
+            try bobWrites("first", id: "m1", cursor: "cur-1"), try bobWrites("second", id: "m2", cursor: "cur-2")
+        ]
+        try phone.refuse("INSERT ON message WHEN NEW.message_id = 'm2'")
 
-        let outcome = await sync.sync().outcome
+        #expect(await sync(messages[0], messages[1]) == .blocked)
 
-        #expect(harness.cursor.highWaterMark() == nil)
-        #expect(outcome == .blocked)
+        #expect(cursor.highWaterMark() == "cur-1")
+        #expect(try phone.stored().map(\.body) == ["first"])
+        #expect(try untoldIds().isEmpty)
+
+        try phone.stopRefusing()
+        #expect(await sync(messages[1]) == .completed)
+        #expect(cursor.highWaterMark() == "cur-2")
+        #expect(try phone.stored().map(\.body) == ["first", "second"])
     }
+
+    /// Skipping would lose a message that this device may be able to store later.
+    @Test func dedupeCheckFails_stopsTheSync() async throws {
+        let message = try bobWrites("hello", id: "m1", cursor: "cur-1")
+        try phone.execute("ALTER TABLE message RENAME TO message_away")
+
+        #expect(await sync(message) == .blocked)
+
+        #expect(cursor.highWaterMark() == nil)
+        #expect(try untoldIds().isEmpty)
+    }
+
+    // MARK: - The expiry time
+
+    private let expiredAt = Date(timeIntervalSince1970: 1_000)
+
+    private func page(expiredAt: Date?, hasMore: Bool = false, cursor: String = "cur-1") -> BacklogPage {
+        BacklogPage(
+            messages: [unreadable(id: cursor, cursor: cursor)], hasMore: hasMore, messagesExpiredAt: expiredAt)
+    }
+
+    @Test(arguments: [false, true])
+    func completedSync_notesTheTimeOfTheLastPageOnly(historyPending: Bool) async {
+        let expiry = FakeExpiryStore()
+        let client = FakeMessageHistoryClient(pages: [
+            page(expiredAt: .distantPast, hasMore: true),
+            page(expiredAt: expiredAt, cursor: "cur-2")
+        ])
+
+        _ = await sync(
+            client, confirmations: FakeHistoryConfirmations(hasUnconfirmedHistory: historyPending), expiry: expiry)
+
+        #expect(expiry.notes == [.init(expiredAt: expiredAt, isBaseline: !historyPending)])
+    }
+
+    /// The server may have answered before it got the last of the history's confirmations.
+    @Test func historyConfirmedDuringTheFetch_isNotABaseline() async {
+        let confirmations = FakeHistoryConfirmations(hasUnconfirmedHistory: true)
+        let expiry = FakeExpiryStore()
+        let client = FakeMessageHistoryClient(
+            pages: [page(expiredAt: expiredAt)],
+            onFetch: { confirmations.setHasUnconfirmedHistory(false) })
+
+        _ = await sync(client, confirmations: confirmations, expiry: expiry)
+
+        #expect(expiry.notes == [.init(expiredAt: expiredAt, isBaseline: false)])
+    }
+
+    @Test func syncStoppedBeforeTheLastPage_notesNothing() async throws {
+        let expiry = FakeExpiryStore()
+        try phone.refuse("INSERT ON unopened_message")
+
+        #expect(await sync(
+            FakeMessageHistoryClient(pages: [page(expiredAt: expiredAt)]), expiry: expiry) == .blocked)
+
+        #expect(expiry.notes.isEmpty)
+    }
+
+    @Test func historyCannotBeRead_isBlocked_andNothingIsFetched() async {
+        let confirmations = FakeHistoryConfirmations()
+        confirmations.failReads()
+        let client = FakeMessageHistoryClient(pages: [page(expiredAt: expiredAt)])
+
+        #expect(await sync(client, confirmations: confirmations) == .blocked)
+
+        #expect(client.requestedCursors.isEmpty)
+    }
+
+    /// The flag about earlier messages waits for a sync that completes, or nobody would be told.
+    @Test func timeCannotBeSaved_isBlocked_andTheEarlierMessagesAreStillToBeExplained() async {
+        let expiry = FakeExpiryStore()
+        expiry.failNotes()
+
+        #expect(await sync(FakeMessageHistoryClient(pages: [page(expiredAt: expiredAt)]), expiry: expiry) == .blocked)
+
+        #expect(!cursor.isToldAboutEarlierMessages())
+    }
+
+    // MARK: - Pages
 
     /// If the cursor write silently fails (`GRDBBacklogCursor.advance` swallows write errors by
     /// design) or the server sends an empty `hasMore: true` page, the mark never moves — without a
-    /// no-progress guard the loop would re-fetch the identical page forever. This asserts the sync
-    /// stops after exactly one fetch instead of spinning.
-    @Test func stopsAfterOneFetchWhenPageMakesNoProgress() async throws {
-        let harness = try makeHarness()
+    /// no-progress guard the loop would re-fetch the identical page forever.
+    @Test func pageWithoutProgress_isFetchedOnce() async {
         let client = FakeMessageHistoryClient(pages: [BacklogPage(messages: [], hasMore: true)])
-        let sync = makeSync(
-            client: client, crypto: FakeMessageCrypto(decryptResult: Data()),
-            repository: harness.repository, cursor: harness.cursor)
 
-        await sync.sync()
+        #expect(await sync(client) == .completed)
 
         #expect(client.requestedCursors.count == 1)
-        #expect(harness.cursor.highWaterMark() == nil)
+        #expect(cursor.highWaterMark() == nil)
     }
 
-    /// Without draining `hasMore` pages, a device with more than one page of backlog would silently
-    /// stop after the first page and never see the rest of its history.
-    @Test func continuesToNextPageWhenHasMoreAndCarriesAdvancedCursor() async throws {
-        let harness = try makeHarness()
-        let content = try MessageContent(sentAt: Date(timeIntervalSince1970: 5), text: "hello").serialized()
-        let first = BacklogMessage(
-            messageId: "m1", fromSub: "bob", fromDeviceId: 1, toDeviceId: 1, messageType: .normal,
-            conversationId: Self.bobConversation, ciphertext: Data("ct1".utf8).base64EncodedString(), cursor: "cur-1")
-        let second = BacklogMessage(
-            messageId: "m2", fromSub: "bob", fromDeviceId: 1, toDeviceId: 1, messageType: .normal,
-            conversationId: Self.bobConversation, ciphertext: Data("ct2".utf8).base64EncodedString(), cursor: "cur-2")
+    /// The mark is where it was, so the pages that follow cannot be asked for. Nor is the sync over: saying so would
+    /// use up the one explanation of earlier messages.
+    @Test(arguments: [true, false])
+    func cursorCannotBeSaved_isBlocked(hasMore: Bool) async throws {
+        let expiry = FakeExpiryStore()
+        let client = FakeMessageHistoryClient(pages: [BacklogPage(
+            messages: [try bobWrites("one", id: "m1", cursor: "cur-1")], hasMore: hasMore,
+            hasMessagesForEarlierKeys: true)])
+        try phone.refuse("INSERT ON backlog_cursor")
+
+        #expect(await sync(client, expiry: expiry) == .blocked)
+
+        #expect(client.requestedCursors.count == 1)
+        #expect(expiry.notes.isEmpty)
+        #expect(!cursor.isToldAboutEarlierMessages())
+    }
+
+    @Test func moreThanOnePage_isFetchedWithTheAdvancedCursor() async throws {
         let client = FakeMessageHistoryClient(pages: [
-            BacklogPage(messages: [first], hasMore: true),
-            BacklogPage(messages: [second], hasMore: false)
+            BacklogPage(messages: [try bobWrites("one", id: "m1", cursor: "cur-1")], hasMore: true),
+            BacklogPage(messages: [try bobWrites("two", id: "m2", cursor: "cur-2")], hasMore: false)
         ])
-        let sync = makeSync(
-            client: client, crypto: FakeMessageCrypto(decryptResult: content),
-            repository: harness.repository, cursor: harness.cursor)
 
-        await sync.sync()
+        _ = await sync(client)
 
-        #expect(harness.cursor.highWaterMark() == "cur-2")
-        #expect(try harness.repository.loadThread(conversationId: Self.bobConversation).count == 2)
+        #expect(cursor.highWaterMark() == "cur-2")
+        #expect(try phone.stored().map(\.body) == ["one", "two"])
         #expect(client.requestedCursors == [nil, "cur-1"])
     }
 
     @Test func refusedPage_renewsAndContinues() async throws {
-        let harness = try makeHarness()
-        let content = try MessageContent(sentAt: Date(timeIntervalSince1970: 5), text: "hi").serialized()
-        let ciphertext = Data("ct".utf8).base64EncodedString()
         let client = FakeMessageHistoryClient(pages: [
-            BacklogPage(messages: [backlogMessage(id: "m1", ciphertext: ciphertext, cursor: "cur-1")], hasMore: true),
-            BacklogPage(messages: [backlogMessage(id: "m2", ciphertext: ciphertext, cursor: "cur-2")], hasMore: false)
+            BacklogPage(messages: [try bobWrites("one", id: "m1", cursor: "cur-1")], hasMore: true),
+            BacklogPage(messages: [try bobWrites("two", id: "m2", cursor: "cur-2")], hasMore: false)
         ], refusedRequest: 2)
-        let crypto = FakeMessageCrypto(decryptResult: content)
-        let sync = makeSync(client: client, crypto: crypto, repository: harness.repository, cursor: harness.cursor)
 
-        let outcome = await sync.sync().outcome
+        let outcome = await sync(client)
 
         #expect(outcome == .completed)
         #expect(client.requestedCursors == [nil, "cur-1", "cur-1"])
         #expect(client.accessTokens == ["access-old", "access-old", "access-new"])
-        #expect(crypto.decryptCallCount == 2)
-        let stored = try harness.repository.loadThread(conversationId: Self.bobConversation)
-        #expect(stored.map(\.messageId).sorted() == ["m1", "m2"])
+        #expect(try phone.stored().map(\.body) == ["one", "two"])
     }
 
     /// A fetch that never lands is a different story to tell the user than a message that cannot be
     /// opened, and neither may be swallowed.
-    @Test func reportsUnreachableWhenTheBacklogCannotBeFetched() async throws {
-        let harness = try makeHarness()
-        let sync = BacklogSync(
-            client: FailingMessageHistoryClient(), crypto: FakeMessageCrypto(decryptResult: Data()),
-            repository: harness.repository, cursor: harness.cursor, mySub: Self.mySub,
-            tokens: FakeAccessTokens())
+    @Test func backlogCannotBeFetched_isUnreachable() async {
+        #expect(await sync(FailingMessageHistoryClient()) == .unreachable)
+    }
 
-        let outcome = await sync.sync().outcome
+    /// The second request is refused, and the token cannot be renewed.
+    @Test func laterPageCannotBeFetched_isLoggedWithItsKind_andTheFirstPageIsKept() async throws {
+        let client = FakeMessageHistoryClient(pages: [
+            BacklogPage(messages: [try bobWrites("secret words", id: "m1", cursor: "cur-1")], hasMore: true)
+        ], refusedRequest: 2)
+        let start = Date()
 
-        #expect(outcome == .unreachable)
+        let result = await BacklogSync(
+            client: client, receiver: phone.receiver, cursor: cursor, confirmations: FakeHistoryConfirmations(),
+            expiry: FakeExpiryStore(), tokens: EndedSignIn()
+        ).sync()
+
+        #expect(result.outcome == .unreachable)
+        #expect(cursor.highWaterMark() == "cur-1")
+        // Other suites log to this category at the same time, but none of them ends a sign-in.
+        let kind = Log.kind(of: RenewalError.rejected)
+        #expect(try logged(category: "backlog", since: start).contains("Backlog fetch failed page=2 \(kind)"))
     }
 }
 
-// MARK: - Message ids in either case
+/// Its token is refused, and so is the renewal.
+private struct EndedSignIn: AccessTokens {
+    func token() async throws -> String { "ended" }
+    func token(replacing refused: String) async throws -> String { throw RenewalError.rejected }
+}
 
-extension BacklogSyncTests {
-    /// Older installs sent ids in capitals, which live delivery repeats and the backlog returns in lower case.
-    @Test("spec:message-history/stored-message-is-not-decrypted-again")
-    func liveMessageServedAgainInLowercase_isNotDecryptedAgain() async throws {
-        let harness = try makeHarness()
-        let liveId = "6F9619FF-8B86-D011-B42D-00C04FC964FF"
-        try harness.repository.save(StoredMessage(
-            messageId: liveId, conversationId: Self.bobConversation, peerSub: "bob",
-            isMine: false, sentAt: Date(timeIntervalSince1970: 5), body: "arrived live", status: .sent))
-        let served = backlogMessage(
-            id: liveId.lowercased(), ciphertext: Data("ct".utf8).base64EncodedString(), cursor: "cur-1")
-        let crypto = FakeMessageCrypto(decryptResult: Data(), failsEveryDecrypt: true)
-        let sync = makeSync(
-            client: FakeMessageHistoryClient(pages: [BacklogPage(messages: [served], hasMore: false)]),
-            crypto: crypto, repository: harness.repository, cursor: harness.cursor)
+private extension BacklogMessage {
+    static let wrongConversationId = "not-the-real-conversation-id"
 
-        let outcome = await sync.sync().outcome
-
-        #expect(crypto.decryptCallCount == 0)
-        #expect(outcome == .completed)
-        #expect(harness.cursor.highWaterMark() == "cur-1")
-        #expect(try harness.repository.loadThread(conversationId: Self.bobConversation).count == 1)
+    init(_ message: ReceivedMessage, cursor: String) {
+        self.init(
+            messageId: message.messageId, fromSub: message.senderSub, fromDeviceId: message.senderDeviceId,
+            toDeviceId: 1, messageType: message.type, conversationId: Self.wrongConversationId,
+            ciphertext: message.ciphertext, cursor: cursor)
     }
 }

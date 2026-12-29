@@ -1,5 +1,7 @@
 package com.cloak.server.common.web;
 
+import com.cloak.server.common.config.DeliveryOutages;
+import com.cloak.server.common.config.LoggableFailure;
 import com.cloak.server.usecase.ConcurrentRegistrationException;
 import com.cloak.server.usecase.DependencyUnavailableException;
 import com.cloak.server.usecase.DeviceNotFoundException;
@@ -25,6 +27,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
+import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /**
@@ -54,7 +57,7 @@ public class GlobalExceptionHandler {
       errors.add(
           ApiError.field(VALIDATION_ERROR, fieldError.getDefaultMessage(), fieldError.getField()));
     }
-    log.warn("Validation failed on {}: {} field error(s)", request.getRequestURI(), errors.size());
+    log.warn("Validation failed on {}: {} field error(s)", route(request), errors.size());
     return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(WrappedResponse.error(errors));
   }
 
@@ -77,8 +80,7 @@ public class GlobalExceptionHandler {
         }
       }
     }
-    log.warn(
-        "Validation failed on {}: {} parameter error(s)", request.getRequestURI(), errors.size());
+    log.warn("Validation failed on {}: {} parameter error(s)", route(request), errors.size());
     return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(WrappedResponse.error(errors));
   }
 
@@ -86,7 +88,7 @@ public class GlobalExceptionHandler {
   @ExceptionHandler(HttpMessageNotReadableException.class)
   public ResponseEntity<WrappedResponse<Void>> onNotReadable(
       HttpMessageNotReadableException ex, HttpServletRequest request) {
-    log.warn("Malformed request body on {}", request.getRequestURI());
+    log.warn("Malformed request body on {}", route(request));
     return ResponseEntity.status(HttpStatus.BAD_REQUEST)
         .body(
             WrappedResponse.error(
@@ -97,7 +99,7 @@ public class GlobalExceptionHandler {
   @ExceptionHandler(NoResourceFoundException.class)
   public ResponseEntity<WrappedResponse<Void>> onNoResource(
       NoResourceFoundException ex, HttpServletRequest request) {
-    log.warn("No resource found for {}", request.getRequestURI());
+    log.warn("No route matches a {} request", request.getMethod());
     return ResponseEntity.status(HttpStatus.NOT_FOUND)
         .body(
             WrappedResponse.error(
@@ -108,7 +110,7 @@ public class GlobalExceptionHandler {
   @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
   public ResponseEntity<WrappedResponse<Void>> onMethodNotSupported(
       HttpRequestMethodNotSupportedException ex, HttpServletRequest request) {
-    log.warn("Method {} not allowed on {}", ex.getMethod(), request.getRequestURI());
+    log.warn("Method not allowed on {}", route(request));
     return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED)
         .body(
             WrappedResponse.error(
@@ -120,7 +122,7 @@ public class GlobalExceptionHandler {
   @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
   public ResponseEntity<WrappedResponse<Void>> onMediaTypeNotSupported(
       HttpMediaTypeNotSupportedException ex, HttpServletRequest request) {
-    log.warn("Unsupported media type on {}", request.getRequestURI());
+    log.warn("Unsupported media type on {}", route(request));
     return ResponseEntity.status(HttpStatus.UNSUPPORTED_MEDIA_TYPE)
         .body(
             WrappedResponse.error(
@@ -134,7 +136,7 @@ public class GlobalExceptionHandler {
   @ExceptionHandler(DeviceNotFoundException.class)
   public ResponseEntity<WrappedResponse<Void>> onDeviceNotFound(
       DeviceNotFoundException ex, HttpServletRequest request) {
-    log.warn("Device not found for {}", request.getRequestURI());
+    log.warn("Device not found for {}", route(request));
     return ResponseEntity.status(HttpStatus.NOT_FOUND)
         .body(WrappedResponse.error(ApiError.of("NOT_FOUND", "Device not found.")));
   }
@@ -143,7 +145,7 @@ public class GlobalExceptionHandler {
   @ExceptionHandler(ConcurrentRegistrationException.class)
   public ResponseEntity<WrappedResponse<Void>> onConcurrentRegistration(
       ConcurrentRegistrationException ex, HttpServletRequest request) {
-    log.warn("Concurrent registration of one device on {}", request.getRequestURI());
+    log.warn("Concurrent registration of one device on {}", route(request));
     return ResponseEntity.status(HttpStatus.CONFLICT)
         .body(
             WrappedResponse.error(
@@ -159,7 +161,7 @@ public class GlobalExceptionHandler {
   @ExceptionHandler(UserNotFoundException.class)
   public ResponseEntity<WrappedResponse<Void>> onUserNotFound(
       UserNotFoundException ex, HttpServletRequest request) {
-    log.warn("User not found for {}", request.getRequestURI());
+    log.warn("User not found for {}", route(request));
     return ResponseEntity.status(HttpStatus.NOT_FOUND)
         .body(WrappedResponse.error(ApiError.of("NOT_FOUND", "User not found.")));
   }
@@ -171,7 +173,11 @@ public class GlobalExceptionHandler {
   @ExceptionHandler(DependencyUnavailableException.class)
   public ResponseEntity<WrappedResponse<Void>> onDependencyUnavailable(
       DependencyUnavailableException ex, HttpServletRequest request) {
-    log.warn("Upstream dependency unavailable on {}: {}", request.getRequestURI(), ex.getMessage());
+    log.warn("Upstream dependency unavailable on {}: {}", route(request), ex.getMessage());
+    return dependencyUnavailable();
+  }
+
+  private static ResponseEntity<WrappedResponse<Void>> dependencyUnavailable() {
     return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
         .body(
             WrappedResponse.error(
@@ -188,8 +194,7 @@ public class GlobalExceptionHandler {
   @ExceptionHandler(UpstreamRejectedException.class)
   public ResponseEntity<WrappedResponse<Void>> onUpstreamRejected(
       UpstreamRejectedException ex, HttpServletRequest request) {
-    log.warn(
-        "Upstream dependency rejected request on {}: {}", request.getRequestURI(), ex.getMessage());
+    log.warn("Upstream dependency rejected request on {}: {}", route(request), ex.getMessage());
     return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
         .body(
             WrappedResponse.error(
@@ -201,19 +206,36 @@ public class GlobalExceptionHandler {
   @ExceptionHandler(IllegalArgumentException.class)
   public ResponseEntity<WrappedResponse<Void>> onIllegalArgument(
       IllegalArgumentException ex, HttpServletRequest request) {
-    log.warn("Invalid argument on {}: {}", request.getRequestURI(), ex.getMessage());
+    log.warn("Invalid argument on {}: {}", route(request), ex.getMessage());
     String msg = ex.getMessage() != null ? ex.getMessage() : "Invalid request.";
     return ResponseEntity.status(HttpStatus.BAD_REQUEST)
         .body(WrappedResponse.error(ApiError.of("INVALID_REQUEST", msg)));
   }
 
-  /** Catch-all — never leak the cause; log the stack trace server-side only. */
+  /**
+   * Catch-all — never leak the cause; log the stack trace server-side only. A database that cannot
+   * answer for now is no surprise: 503, and one line in the log for each request, with no stack
+   * trace.
+   */
   @ExceptionHandler(Exception.class)
   public ResponseEntity<WrappedResponse<Void>> onUnexpected(
       Exception ex, HttpServletRequest request) {
-    log.error("Unexpected error on {}", request.getRequestURI(), ex);
+    if (DeliveryOutages.isOutage(ex)) {
+      log.warn("Database unavailable on {}: {}", route(request), LoggableFailure.describe(ex));
+      return dependencyUnavailable();
+    }
+    log.error("Unexpected error on {}", route(request), ex);
     return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
         .body(
             WrappedResponse.error(ApiError.of("INTERNAL_ERROR", "An unexpected error occurred.")));
+  }
+
+  /**
+   * The method and the route's pattern, such as {@code GET /v1/keys/{sub}}: the path itself is the
+   * client's, and can hold a sub. Spring has no pattern when no route takes the request.
+   */
+  private static String route(HttpServletRequest request) {
+    Object pattern = request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
+    return request.getMethod() + " " + (pattern == null ? "(no route)" : pattern);
   }
 }

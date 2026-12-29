@@ -12,28 +12,62 @@ struct BacklogMessage: Codable, Equatable, Sendable {
     let cursor: String
 }
 
-struct BacklogPage: Codable, Equatable, Sendable {
+struct BacklogPage: Decodable, Equatable, Sendable {
     let messages: [BacklogMessage]
     let hasMore: Bool
     /// Some messages stored for this device were made for keys it has since replaced, and are never returned.
     let hasMessagesForEarlierKeys: Bool
 
-    init(messages: [BacklogMessage], hasMore: Bool, hasMessagesForEarlierKeys: Bool = false) {
+    /// When the server last deleted a message for this device that was never delivered.
+    let messagesExpiredAt: Date?
+
+    init(messages: [BacklogMessage], hasMore: Bool, hasMessagesForEarlierKeys: Bool = false,
+         messagesExpiredAt: Date? = nil) {
         self.messages = messages
         self.hasMore = hasMore
         self.hasMessagesForEarlierKeys = hasMessagesForEarlierKeys
+        self.messagesExpiredAt = messagesExpiredAt
     }
 }
 
 extension BacklogPage {
-    /// A server that predates the field leaves it out.
+    private enum CodingKeys: String, CodingKey {
+        case messages, hasMore, hasMessagesForEarlierKeys, messagesExpiredAt
+    }
+
+    /// A server that predates a field leaves it out.
     init(from decoder: any Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         let earlierKeys = try fields.decodeIfPresent(Bool.self, forKey: .hasMessagesForEarlierKeys)
         self.init(
             messages: try fields.decode([BacklogMessage].self, forKey: .messages),
             hasMore: try fields.decode(Bool.self, forKey: .hasMore),
-            hasMessagesForEarlierKeys: earlierKeys ?? false)
+            hasMessagesForEarlierKeys: earlierKeys ?? false,
+            messagesExpiredAt: Self.expiryTime(in: fields))
+    }
+
+    /// Missing or null is none. So is one that cannot be read: it costs the notice, not the page's messages.
+    private static func expiryTime(in fields: KeyedDecodingContainer<CodingKeys>) -> Date? {
+        do {
+            guard let text = try fields.decodeIfPresent(String.self, forKey: .messagesExpiredAt) else { return nil }
+            if let time = instant(text) { return time }
+        } catch {
+            // Not a string.
+        }
+        Log.logger(category: "network").error("Unreadable message expiry time")
+        return nil
+    }
+
+    /// An ISO 8601 instant, with or without a fraction of a second.
+    private static func instant(_ text: String) -> Date? {
+        for fractional in [true, false] {
+            do {
+                return try Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: fractional))
+            } catch {
+                continue
+            }
+        }
+        return nil
     }
 }
 
@@ -45,6 +79,7 @@ protocol MessageHistoryClient: Sendable {
 /// is logged with the server's codes and `traceId` and rethrown unchanged.
 struct HTTPMessageHistoryClient: MessageHistoryClient {
     private static let log = Log.logger(category: "network")
+    private static let timeout: TimeInterval = 15
 
     let baseURL: URL
     let runner: HTTPGetRunner
@@ -58,7 +93,7 @@ struct HTTPMessageHistoryClient: MessageHistoryClient {
         if let cursor { items.append(URLQueryItem(name: "cursor", value: cursor)) }
         components.queryItems = items
         guard let url = components.url else { preconditionFailure("URLComponents must produce a URL") }
-        var request = URLRequest(url: url)
+        var request = URLRequest(url: url, timeoutInterval: Self.timeout)
         request.httpMethod = "GET"
         request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
         do {

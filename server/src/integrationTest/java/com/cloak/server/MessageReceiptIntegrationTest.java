@@ -132,6 +132,45 @@ class MessageReceiptIntegrationTest extends IntegrationTestBase {
             });
   }
 
+  // A client that does not wait matches receipts to its messages by their order (envelope 1.6).
+  // Bob writes to Alice meanwhile, so deliveries share the session the receipts are sent on.
+  @Test
+  void framesSentWithoutWaiting_areAnsweredInTheirOrder() throws Exception {
+    var replaced = UUID.randomUUID().toString();
+    final byte[] earlier = register(replaced);
+    register(replaced);
+    var sent = new ArrayList<Receipt>();
+    var deliveries = new ArrayList<String>();
+    var deliveriesToBob = new ArrayList<String>();
+
+    for (int round = 0; round < 25; round++) {
+      var accepted = UUID.randomUUID().toString();
+      alice.send(accepted, bob.sub(), conversation(bob.sub()), null);
+      sent.add(new Receipt(accepted, "accepted"));
+      deliveriesToBob.add(accepted);
+      var invalid = UUID.randomUUID().toString();
+      alice.send(invalid, bob.sub(), "0".repeat(64), null);
+      sent.add(new Receipt(invalid, "rejected"));
+      var delivery = UUID.randomUUID().toString();
+      bob.send(delivery, alice.sub(), ConversationId.canonical(bob.sub(), alice.sub()), null);
+      deliveries.add(delivery);
+      var outdated = UUID.randomUUID().toString();
+      alice.send(outdated, replaced, conversation(replaced), earlier);
+      sent.add(new Receipt(outdated, "recipientKeysChanged"));
+      alice.send(accepted, bob.sub(), conversation(bob.sub()), null);
+      sent.add(new Receipt(accepted, "accepted"));
+    }
+
+    await().atMost(Duration.ofSeconds(30)).until(() -> alice.receipts().size() >= sent.size());
+    assertThat(alice.receipts()).containsExactlyElementsOf(sent);
+    for (String delivery : deliveries) {
+      alice.awaitFrame(delivery);
+    }
+    for (String delivery : deliveriesToBob) { // so that none reaches a later test
+      bob.awaitFrame(delivery);
+    }
+  }
+
   // The id passes validation, so it is found bad only when parsed, and Spring logs what is thrown.
   @Test
   void idThatIsNoUuid_closesTheConnection_andIsNotLogged(CapturedOutput output) throws Exception {
@@ -199,6 +238,8 @@ class MessageReceiptIntegrationTest extends IntegrationTestBase {
     return identityKey;
   }
 
+  private record Receipt(String messageId, String outcome) {}
+
   private Client connect(String username) throws Exception {
     String token = Tokens.accessToken(issuerUri(), username);
     var headers = new WebSocketHttpHeaders();
@@ -234,6 +275,14 @@ class MessageReceiptIntegrationTest extends IntegrationTestBase {
               ("{\"messageId\":\"%s\",\"toSub\":\"%s\",\"toDeviceId\":1,\"fromDeviceId\":1,"
                       + "\"messageType\":3,\"conversationId\":\"%s\",\"ciphertext\":\"AQID\"%s}")
                   .formatted(id, toSub, conversationId, key)));
+    }
+
+    /** The receipts got on this connection, in the order they came; a delivery has no type. */
+    List<Receipt> receipts() {
+      return frames.stream()
+          .filter(f -> f.has("type"))
+          .map(f -> new Receipt(f.path("messageId").asString(""), f.path("outcome").asString("")))
+          .toList();
     }
 
     /** Frames about {@code id}: earlier tests' deliveries may still be arriving. */

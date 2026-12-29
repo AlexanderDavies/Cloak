@@ -1,6 +1,6 @@
 # Slice 3 — Message envelope (WebSocket)
 
-**Version:** 1.5
+**Version:** 1.7
 
 Supersedes `slice2-message-envelope.md`. The Slice 3 envelope adds a deterministic
 `conversationId` so the server can group messages into a conversation without ever
@@ -82,7 +82,8 @@ A frame may be up to 64 KB (65,536 bytes of UTF-8). A larger one closes the conn
 `ciphertext` is base64 of the encrypted inner payload `{ sentAt, text }` (see
 `app/Cloak/Foundation/Encryption/MessageContent.swift`, Task C2). `sentAt` is the
 sender-authoritative send timestamp and drives display order on both ends; it never travels
-as cleartext metadata. The server never decrypts `ciphertext` and has no visibility into
+as cleartext metadata. It is the number of milliseconds since 1970-01-01 00:00 UTC, written as a whole JSON number (1.6);
+readers also accept a fraction, which older apps write. The server never decrypts `ciphertext` and has no visibility into
 `sentAt` or `text`.
 
 ## Delivery frame (server → recipient, over `/ws`)
@@ -113,6 +114,16 @@ Answers an inbound frame, only on the connection that sent it. The connection cl
 cannot be parsed, its `ciphertext` is missing or not base64, an otherwise valid frame has a `messageId` that is missing or
 not a UUID, or the message could not be stored. A frame rejected for another reason that has no `messageId` gets no
 receipt either.
+
+When a message could not be stored for a reason that may pass, such as the database being unreachable or out of
+connections, the connection closes with code 4503 (1.7). It is a private code
+because Apple's WebSocket client reports the registered one for this, 1013, as 1005, "no code". The client keeps the message, connects again
+after a growing wait and sends it again. Any other fault while storing closes with another code, normally 1011. A client
+that does not know 4503 treats it as any other close.
+
+Receipts come in the order in which the server received the frames, one for each frame that gets one (1.6). When a
+receipt cannot be sent, no later one is sent on that connection either. So a client can match receipts to the frames it
+sent on a connection by their order.
 
 **Release order:** the server first. A client that waits for receipts would show every message as failed on a server older
 than 1.2.
@@ -195,3 +206,5 @@ Unchanged from Slice 2 — contact discovery remains outside this slice's scope 
 | 1.3 | Wording only: when a frame gets no receipt, and that the server is released first. The fixture is split into the inbound frame and `slice3-message-delivery.json`. |
 | 1.4 | A repeated `messageId` is safe to send; frames of up to 64 KB; delivery stated as at least once. |
 | 1.5 | Wording only: the `rejected` row also names an id stored for another message, as 1.4 already said. |
+| 1.6 | Wording only: `sentAt` is in milliseconds since 1970, and receipts come in the order of the frames. |
+| 1.7 | The server closes with 4503 when a message could not be stored for a reason that may pass. Additive: any older client reconnects as before. |

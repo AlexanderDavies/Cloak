@@ -85,11 +85,8 @@ private struct OpenChat {
     init(_ stored: [ChatScrollTests.Row] = Array(repeating: .message, count: 40)) throws {
         rows = try StoredRows()
         for row in stored { try rows.add(row) }
-        model = ChatThreadViewModel(
-            recipient: ResolvedRecipient(sub: "bob", deviceId: 1), myDeviceId: 1, repository: rows.repository,
-            mySub: "alice", bundleClient: UnreachableBundleClient(), establisher: FixedSessions(exists: true),
-            crypto: ReadableCrypto(), keyChangeLog: rows, transport: ScriptedTransport(), tokens: FakeAccessTokens())
-        window = try TestWindow(ChatThreadView(model: model, signedInAgain: 0, syncCount: 0))
+        model = try MessagingScenario().makeChat(repository: rows.repository, keyChangeLog: rows)
+        window = try TestWindow(ChatThreadView(model: model))
     }
 
     func add(_ row: ChatScrollTests.Row) throws {
@@ -129,7 +126,7 @@ private final class StoredRows: KeyChangeReading {
     nonisolated func changes(peerSub: String) throws -> [KeyChange] { MainActor.assumeIsolated { keyChanges } }
 }
 
-private extension UIScrollView {
+extension UIScrollView {
     var isLong: Bool { contentSize.height > bounds.height }
 
     /// Less than a row is below the visible part: only the list's padding.

@@ -7,27 +7,34 @@ import java.sql.SQLException;
 import java.util.Set;
 import org.apache.avro.InvalidNumberEncodingException;
 import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.RecoverableDataAccessException;
 import org.springframework.dao.TransientDataAccessException;
 import org.springframework.kafka.support.serializer.DeserializationException;
 import org.springframework.transaction.CannotCreateTransactionException;
 
-/** Tells an outage of the database or the Schema Registry from a fault in a record. */
+/**
+ * Tells an outage of the database or the Schema Registry from a fault in a record, a message or a
+ * request. A failure it does not know is a fault: waiting for one that never passes holds up what
+ * is behind.
+ */
 public final class DeliveryOutages {
 
   /** Not signed in, not allowed, too slow, too many: about the caller or the load. */
   private static final Set<Integer> REFUSED_WHATEVER_THE_RECORD = Set.of(401, 403, 408, 429);
 
   /**
-   * Postgres is cancelling a slow statement, shutting down, starting up, or ending an idle session.
+   * Postgres is ending an idle transaction or session, undoing a transaction that collided with
+   * another one, giving up on a lock, cancelling a slow statement, shutting down or starting up.
    * Classes 08 (no connection) and 53 (out of resources) count as a whole.
    */
   private static final Set<String> DATABASE_NOT_NOW =
-      Set.of("57014", "57P01", "57P02", "57P03", "57P05");
+      Set.of("25P03", "40001", "40P01", "55P03", "57014", "57P01", "57P02", "57P03", "57P05");
 
   private DeliveryOutages() {}
 
   /**
-   * Whether a delivery failed only because something it needs is down, so that waiting cures it.
+   * Whether a delivery, a save or a request failed only because something it needs is down, so that
+   * waiting cures it.
    *
    * @param failure the failure; its causes are searched too
    * @return true for an outage, false for anything else
@@ -38,8 +45,9 @@ public final class DeliveryOutages {
       if (each instanceof DeliveryFailure known) {
         return known.isOutage();
       }
-      if (each instanceof DataAccessResourceFailureException
+      if ((each instanceof DataAccessResourceFailureException && !hasSqlState(each.getCause()))
           || each instanceof TransientDataAccessException
+          || each instanceof RecoverableDataAccessException
           || each instanceof CannotCreateTransactionException
           || (each instanceof SQLException answer && isDatabaseOutage(answer.getSQLState()))
           || (decoding && isRegistryOutage(each))) {
@@ -48,6 +56,14 @@ public final class DeliveryOutages {
       decoding |= each instanceof DeserializationException;
     }
     return false;
+  }
+
+  /**
+   * The state says more than Spring's type: its JDBC also calls a program limit (54000) or a
+   * dropped database (57P04) a resource failure.
+   */
+  private static boolean hasSqlState(Throwable cause) {
+    return cause instanceof SQLException answer && answer.getSQLState() != null;
   }
 
   /** Spring has no type of its own for most of these: they arrive as a JpaSystemException. */

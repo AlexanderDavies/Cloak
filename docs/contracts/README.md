@@ -15,6 +15,16 @@ mocked client can't drift from the real server (the app doesn't run Testcontaine
 - Cleartext fields carry only what routing/delivery needs; justify each one (root §7.3).
 - Fixtures are real, valid examples — one success and one per meaningful error.
 
+## Errors every REST endpoint can give
+
+An endpoint's contract lists only what is particular to it. Besides those, every endpoint can answer:
+
+| Status | Code | When | What the client does |
+|--------|------|------|----------------------|
+| 401 | `UNAUTHORIZED` | Missing or invalid token | Renews the token and asks once more |
+| 500 | `INTERNAL_ERROR` | A fault of the server | Treats the request as failed |
+| 503 | `DEPENDENCY_UNAVAILABLE` | Something the server needs, such as its database, cannot answer for now (a lock or a statement that takes too long included) | Asks again after a growing wait |
+
 ## Naming
 
 `<feature>-<shape>.md` (e.g. `feature1-place-order.md`), fixtures in `fixtures/<feature>-<shape>-<case>.json`.

@@ -99,6 +99,10 @@ spring:
     username: cloak_app              # DML only: no DDL, no access to flyway_schema_history
     password: local-only-app         # local development only (db/initdb/01-roles.sql)
     hikari:
+      # How long a call waits for a free connection (default 30 s). A sender gives up on a receipt after 10 s, and
+      # must hear before then that its message cannot be stored for now. With the database frozen, the pool's check
+      # of an idle connection adds up to 5 s (validation-timeout).
+      connection-timeout: 3000
       data-source-properties:
         options: "-c statement_timeout=5s -c lock_timeout=2s -c idle_in_transaction_session_timeout=10s"
         # The detail of a constraint violation quotes the row's values (a sub, a key), and errors are logged.
@@ -108,9 +112,9 @@ spring:
         # The timeouts above are the server's own, so they never run out when it hangs or its network is gone. Then
         # the driver gives up on an answer after this many seconds and closes the connection: one dead connection
         # would otherwise hold the outbox publisher's or the consumer's only thread for good. Keep it above
-        # statement_timeout, which also bounds every lock wait. Keepalive finds dead idle connections. Flyway's own
-        # connections have neither: an index build may take longer.
-        socketTimeout: 10
+        # statement_timeout, which also bounds every lock wait, and under the sender's 10 s above. Keepalive finds
+        # dead idle connections. Flyway's own connections have neither: an index build may take longer.
+        socketTimeout: 7
         tcpKeepAlive: true
   flyway:
     enabled: true

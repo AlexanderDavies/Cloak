@@ -59,8 +59,9 @@ import GRDB
         let start = Date()
 
         let result = await BacklogSync(
-            client: FakeMessageHistoryClient(pages: [page]), crypto: ReadableCrypto(),
-            repository: try GRDBMessageRepository(database: queue), cursor: cursor, mySub: "alice",
+            client: FakeMessageHistoryClient(pages: [page]),
+            receiver: FakeMessageReceiver(try GRDBMessageRepository(database: queue)), cursor: cursor,
+            confirmations: GRDBConfirmationStore(database: queue), expiry: GRDBExpiryStore(database: queue),
             tokens: FakeAccessTokens()
         ).sync()
 
@@ -78,10 +79,7 @@ import GRDB
             sentAt: Date(timeIntervalSince1970: 5), body: "hello", status: .sent))
         let keys = try SignalKeyStore(database: queue, identity: .generate(), registrationId: 1)
         try drop("key_change", in: queue)
-        let chat = ChatThreadViewModel(
-            recipient: ResolvedRecipient(sub: "bob", deviceId: 1), myDeviceId: 1, repository: messages,
-            mySub: "alice", bundleClient: UnreachableBundleClient(), establisher: FixedSessions(exists: true),
-            crypto: ReadableCrypto(), keyChangeLog: keys, transport: ScriptedTransport(), tokens: FakeAccessTokens())
+        let chat = try MessagingScenario(database: queue).makeChat(repository: messages, keyChangeLog: keys)
         let start = Date()
 
         chat.loadHistory()

@@ -54,6 +54,6 @@ class LoggingIntegrationTest extends IntegrationTestBase {
                 assertThat(
                         Telemetry.logsContaining(
                             "{service_name=\"cloak-server\"} | trace_id=\"" + traceId + "\""))
-                    .contains("No resource found"));
+                    .contains("No route matches a GET request"));
   }
 }

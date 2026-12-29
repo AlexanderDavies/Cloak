@@ -17,10 +17,10 @@ import org.springframework.web.socket.handler.SessionLimitExceededException;
  * gone. It also ignores every frame after a limit is passed.
  *
  * <p>No delivery is lost by closing: the server keeps a message until its device confirms it or it
- * is 30 days old. The app does not reconnect by itself yet (Feature 4, part 2): it says the
- * connection was lost, and its next backlog sync brings the message. A receipt is not sent again,
- * and the app shows its message as failed. Sending the same id again is safe: the server keeps one
- * copy and answers "accepted".
+ * is 30 days old. The app reconnects by itself and fetches the backlog after every connect. A
+ * receipt is not sent again: the app sends the message again with the same id until a receipt
+ * comes, giving up after 5 failed tries or 24 hours. The server keeps one copy and answers
+ * "accepted".
  *
  * <p>The decorator's {@code close} returns silently, closing nothing, while another thread holds
  * its close lock. On a failed write Tomcat closes the session itself, so that gap is narrow.
@@ -54,6 +54,21 @@ public class SessionFrameSender {
   }
 
   /**
+   * Closes a session, after which nothing more is sent on it. A failure is logged and never thrown.
+   *
+   * @param session a session the registry returned
+   * @param status why, for the client
+   * @param messageId the message it is closed for, for the log
+   */
+  void close(WebSocketSession session, CloseStatus status, String messageId) {
+    try {
+      session.close(status);
+    } catch (IOException | RuntimeException e) {
+      log.warn("Session not closed, message {}: {}", loggable(messageId), e.getClass().getName());
+    }
+  }
+
+  /**
    * A message id as it may be logged. A client chooses it, so anything but a UUID could forge log
    * lines or carry content.
    */
@@ -75,16 +90,5 @@ public class SessionFrameSender {
       return limit.getStatus();
     }
     return CloseStatus.SESSION_NOT_RELIABLE;
-  }
-
-  private void close(WebSocketSession session, CloseStatus status, String messageId) {
-    try {
-      session.close(status);
-    } catch (IOException | RuntimeException e) {
-      log.warn(
-          "Unreliable session not closed, message {}: {}",
-          loggable(messageId),
-          e.getClass().getName());
-    }
   }
 }

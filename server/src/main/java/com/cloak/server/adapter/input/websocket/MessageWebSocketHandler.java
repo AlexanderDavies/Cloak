@@ -1,5 +1,7 @@
 package com.cloak.server.adapter.input.websocket;
 
+import com.cloak.server.common.config.DeliveryOutages;
+import com.cloak.server.common.config.LoggableFailure;
 import com.cloak.server.usecase.InvalidFrameException;
 import com.cloak.server.usecase.RouteMessageCommand;
 import com.cloak.server.usecase.RouteMessageUseCase;
@@ -31,6 +33,13 @@ import tools.jackson.databind.json.JsonMapper;
 public class MessageWebSocketHandler extends TextWebSocketHandler {
 
   private static final Logger log = LoggerFactory.getLogger(MessageWebSocketHandler.class);
+
+  /**
+   * The message may be stored later (slice3-message-envelope 1.7). A code of our own, as the
+   * registered one for this, 1013, reaches an app that uses Apple's URLSession as 1005, "no code".
+   */
+  private static final CloseStatus CANNOT_STORE_NOW =
+      new CloseStatus(4503, "cannot store messages for now");
 
   private final RouteMessageUseCase useCase;
   private final WebSocketSessionRegistry registry;
@@ -136,46 +145,73 @@ public class MessageWebSocketHandler extends TextWebSocketHandler {
                     SessionFrameSender.loggable(receipt.messageId())));
   }
 
+  /**
+   * Tells the client to keep the message and try later, and logs that here, within the trace.
+   * Spring would log what is thrown outside it, with a stack trace.
+   *
+   * @return whether the session is closed. If not, the failure has to be thrown on: Spring then
+   *     closes with 1011
+   */
+  private boolean closeForNow(WebSocketSession session, String messageId, RuntimeException outage) {
+    log.warn(
+        "Message {} cannot be stored for now: {}",
+        SessionFrameSender.loggable(messageId),
+        LoggableFailure.describe(outage));
+    registry
+        .find(sub(session), session.getId())
+        .ifPresent(registered -> sender.close(registered, CANNOT_STORE_NOW, messageId));
+    return !session.isOpen();
+  }
+
   @Override
   protected void handleTextMessage(WebSocketSession session, TextMessage message) {
+    // Frames read before the close still arrive. They could not be answered, each would wait for
+    // the database again, and one could be stored before the message that failed.
+    if (!session.isOpen()) {
+      return;
+    }
     // Open the message trace at the WS hop so the whole path (route → JDBC → Kafka → delivery)
     // forms one connected trace. Never attach ciphertext or message content (§0.6.4 privacy).
-    Observation.createNotStarted("cloak.ws.ingest", observationRegistry)
-        .observe(
-            () -> {
-              InboundEnvelope env = envelope(message.getPayload());
-              // Read outside the try below, so that an unreadable frame is never mistaken for a
-              // rejected one.
-              byte[] ciphertext = ciphertext(env.ciphertext());
-              try {
-                var cmd =
-                    new RouteMessageCommand(
-                        env.messageId(),
-                        sub(session), // sender = authenticated principal, never a client field
-                        env.toSub(),
-                        env.conversationId(),
-                        env.fromDeviceId(),
-                        env.toDeviceId(),
-                        env.messageType(),
-                        ciphertext,
-                        identityKey(env.toIdentityKey()));
-                useCase.route(
-                    cmd,
-                    outcome -> sendReceipt(session, ReceiptFrame.of(env.messageId(), outcome)));
-              } catch (InvalidFrameException e) {
-                // Validation rejection only — the frame was never persisted or published, so this
-                // log line is true. Anything else propagates and closes the connection: a message
-                // id that is missing or not a UUID, or the database failing while the message is
-                // checked or stored. Log routing context only, never the sub, ciphertext, or any
-                // message content (§0.6.4 privacy).
-                log.warn(
-                    "Dropped inbound frame {}: {}",
-                    SessionFrameSender.loggable(env.messageId()),
-                    e.getMessage());
-                if (env.messageId() != null) { // without one there is nothing to answer
-                  sendReceipt(session, ReceiptFrame.rejected(env.messageId()));
-                }
-              }
-            });
+    var observation = Observation.createNotStarted("cloak.ws.ingest", observationRegistry);
+    observation.observe(
+        () -> {
+          InboundEnvelope env = envelope(message.getPayload());
+          // Read outside the try below, so that an unreadable frame is never mistaken for a
+          // rejected one.
+          byte[] ciphertext = ciphertext(env.ciphertext());
+          try {
+            var cmd =
+                new RouteMessageCommand(
+                    env.messageId(),
+                    sub(session), // sender = authenticated principal, never a client field
+                    env.toSub(),
+                    env.conversationId(),
+                    env.fromDeviceId(),
+                    env.toDeviceId(),
+                    env.messageType(),
+                    ciphertext,
+                    identityKey(env.toIdentityKey()));
+            useCase.route(
+                cmd, outcome -> sendReceipt(session, ReceiptFrame.of(env.messageId(), outcome)));
+          } catch (InvalidFrameException e) {
+            // Validation rejection only — the frame was never persisted or published, so this
+            // log line is true. Anything else propagates and closes the connection. Log routing
+            // context only, never the sub, ciphertext, or any message content (§0.6.4 privacy).
+            log.warn(
+                "Dropped inbound frame {}: {}",
+                SessionFrameSender.loggable(env.messageId()),
+                e.getMessage());
+            if (env.messageId() != null) { // without one there is nothing to answer
+              sendReceipt(session, ReceiptFrame.rejected(env.messageId()));
+            }
+          } catch (RuntimeException e) {
+            // The message could not be checked or stored, or its id is missing or not a UUID.
+            if (DeliveryOutages.isOutage(e) && closeForNow(session, env.messageId(), e)) {
+              observation.error(e);
+              return;
+            }
+            throw e; // logged by Spring and recorded on the observation
+          }
+        });
   }
 }

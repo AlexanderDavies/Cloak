@@ -15,7 +15,8 @@ import LibSignalClient
 /// value types. Swift cannot verify this automatically because the class is not an `actor`.
 final class SignalKeyStore: IdentityKeyStore, PreKeyStore, SignedPreKeyStore, SessionStore,
     KyberPreKeyStore, @unchecked Sendable {
-    private let database: DatabaseQueue
+    /// Also holds the messages, so that one can be saved in the transaction that decrypts it.
+    let database: DatabaseQueue
     private let identity: IdentityKeyPair
     private let registrationId: UInt32
     private let keyChanges: KeyChangeLog
@@ -25,6 +26,8 @@ final class SignalKeyStore: IdentityKeyStore, PreKeyStore, SignedPreKeyStore, Se
     /// Each store call is individually serialised by `DatabaseQueue`, but the operation as a whole
     /// is not: concurrent encrypts/decrypts on one session (backlog sync, live receive, sending)
     /// would otherwise overwrite each other's ratchet state. Not reentrant — never nest.
+    ///
+    /// Lock order: this first, then the database queue.
     func exclusively<T>(_ operation: () throws -> T) rethrows -> T {
         try sessionLock.withLock(operation)
     }
@@ -81,10 +84,16 @@ final class SignalKeyStore: IdentityKeyStore, PreKeyStore, SignedPreKeyStore, Se
 
     /// Persists this device's in-memory identity keypair + registration id into the encrypted store
     /// so a later launch can rebuild the store from disk via ``loadLocalIdentity(_:)``.
+    ///
+    /// A new identity also drops the confirmations not yet answered: a sender may since have replaced a message with a
+    /// copy for the new key under the same id, which a late confirmation would delete
+    /// (docs/contracts/feature4-saved-messages.md).
     func saveLocalIdentity() throws {
         let serialized = identity.serialize()
         let regId = registrationId
         try database.write { connection in
+            let stored = try Data.fetchOne(connection, sql: "SELECT keypair FROM local_identity WHERE id = 0")
+            if stored != serialized { try ConfirmationRows.removeAll(in: connection) }
             try connection.execute(
                 sql: """
                     INSERT OR REPLACE INTO local_identity(id, keypair, registration_id)
@@ -106,6 +115,22 @@ final class SignalKeyStore: IdentityKeyStore, PreKeyStore, SignedPreKeyStore, Se
         return (keypair, regId)
     }
 
+    // MARK: - On an open connection
+
+    /// These stores on the caller's open connection, for work that must succeed or fail as a whole.
+    func stores(on connection: Database) -> TransactionKeyStore {
+        TransactionKeyStore(
+            connection: connection, identity: identity, registrationId: registrationId, keyChanges: keyChanges)
+    }
+
+    private func reading<T>(_ operation: (TransactionKeyStore) throws -> T) throws -> T {
+        try database.readUnlessClosed { try operation(stores(on: $0)) }
+    }
+
+    private func writing<T>(_ operation: (TransactionKeyStore) throws -> T) throws -> T {
+        try database.write { try operation(stores(on: $0)) }
+    }
+
     // MARK: - IdentityKeyStore
 
     func identityKeyPair(context: StoreContext) throws -> IdentityKeyPair { identity }
@@ -115,157 +140,74 @@ final class SignalKeyStore: IdentityKeyStore, PreKeyStore, SignedPreKeyStore, Se
     func saveIdentity(
         _ identity: IdentityKey, for address: ProtocolAddress, context: StoreContext
     ) throws -> IdentityChange {
-        try database.write { try saveIdentity(identity, for: address, in: $0) }
-    }
-
-    /// Stores the contact's key and, in the same transaction, records a change when it is new for them.
-    private func saveIdentity(
-        _ identity: IdentityKey, for address: ProtocolAddress, in connection: Database
-    ) throws -> IdentityChange {
-        let serialized = identity.serialize()
-        let existing = try Data.fetchOne(
-            connection, sql: "SELECT key FROM peer_identity WHERE name = ?", arguments: [address.name])
-        let replacesStoredKey = existing != nil && existing != serialized
-        try connection.execute(
-            sql: "INSERT OR REPLACE INTO peer_identity(name, key) VALUES (?, ?)",
-            arguments: [address.name, serialized])
-        try keyChanges.record(
-            serialized, for: address.name, replacesStoredKey: replacesStoredKey, in: connection)
-        return replacesStoredKey ? .replacedExisting : .newOrUnchanged
+        try writing { try $0.saveIdentity(identity, for: address, context: context) }
     }
 
     func isTrustedIdentity(
         _ identity: IdentityKey, for address: ProtocolAddress, direction: Direction,
         context: StoreContext
     ) throws -> Bool {
-        // A contact who reinstalls, or signs out and in again, writes with a new key, and libsignal saves it only once
-        // the message has decrypted.
-        if direction == .receiving { return true }
-        // Sending, which includes starting a session from a bundle, trusts a first key and then only the stored one.
-        // A changed key is accepted for sending only through `replaceSession`.
-        guard let stored = try self.identity(for: address, context: context) else { return true }
-        return stored == identity
+        try reading { try $0.isTrustedIdentity(identity, for: address, direction: direction, context: context) }
     }
 
     func identity(for address: ProtocolAddress, context: StoreContext) throws -> IdentityKey? {
-        let data = try database.readUnlessClosed {
-            try Data.fetchOne(
-                $0, sql: "SELECT key FROM peer_identity WHERE name = ?", arguments: [address.name])
-        }
-        return try data.map { try IdentityKey(bytes: $0) }
+        try reading { try $0.identity(for: address, context: context) }
     }
 
     // MARK: - PreKeyStore
 
     func storePreKey(_ record: PreKeyRecord, id: UInt32, context: StoreContext) throws {
-        try database.write {
-            try $0.execute(
-                sql: "INSERT OR REPLACE INTO prekey(id, record) VALUES (?, ?)",
-                arguments: [Int(id), record.serialize()])
-        }
+        try writing { try $0.storePreKey(record, id: id, context: context) }
     }
 
     func loadPreKey(id: UInt32, context: StoreContext) throws -> PreKeyRecord {
-        guard
-            let data = try database.readUnlessClosed({
-                try Data.fetchOne(
-                    $0, sql: "SELECT record FROM prekey WHERE id = ?", arguments: [Int(id)])
-            })
-        else { throw SignalError.invalidKeyIdentifier("no prekey \(id)") }
-        return try PreKeyRecord(bytes: data)
+        try reading { try $0.loadPreKey(id: id, context: context) }
     }
 
     func removePreKey(id: UInt32, context: StoreContext) throws {
-        try database.write {
-            try $0.execute(sql: "DELETE FROM prekey WHERE id = ?", arguments: [Int(id)])
-        }
+        try writing { try $0.removePreKey(id: id, context: context) }
     }
 
     // MARK: - SignedPreKeyStore
 
-    // Fully qualified: the app defines its own value-type `SignedPreKeyRecord` (Task E3), which
-    // would otherwise shadow libsignal's record type inside this module.
     func storeSignedPreKey(
         _ record: LibSignalClient.SignedPreKeyRecord, id: UInt32, context: StoreContext
     ) throws {
-        try database.write {
-            try $0.execute(
-                sql: "INSERT OR REPLACE INTO signed_prekey(id, record) VALUES (?, ?)",
-                arguments: [Int(id), record.serialize()])
-        }
+        try writing { try $0.storeSignedPreKey(record, id: id, context: context) }
     }
 
-    func loadSignedPreKey(id: UInt32, context: StoreContext) throws
-        -> LibSignalClient.SignedPreKeyRecord {
-        guard
-            let data = try database.readUnlessClosed({
-                try Data.fetchOne(
-                    $0, sql: "SELECT record FROM signed_prekey WHERE id = ?", arguments: [Int(id)])
-            })
-        else { throw SignalError.invalidKeyIdentifier("no signed prekey \(id)") }
-        return try LibSignalClient.SignedPreKeyRecord(bytes: data)
+    func loadSignedPreKey(id: UInt32, context: StoreContext) throws -> LibSignalClient.SignedPreKeyRecord {
+        try reading { try $0.loadSignedPreKey(id: id, context: context) }
     }
 
     // MARK: - SessionStore
 
-    /// Composite key for a `ProtocolAddress`: `"<name>.<deviceId>"`.
-    private func sessionKey(_ address: ProtocolAddress) -> String {
-        "\(address.name).\(address.deviceId)"
-    }
-
     func storeSession(
         _ record: SessionRecord, for address: ProtocolAddress, context: StoreContext
     ) throws {
-        try database.write { try saveSession(record, for: address, in: $0) }
-    }
-
-    private func saveSession(
-        _ record: SessionRecord, for address: ProtocolAddress, in connection: Database
-    ) throws {
-        try connection.execute(
-            sql: "INSERT OR REPLACE INTO session(address, record) VALUES (?, ?)",
-            arguments: [sessionKey(address), record.serialize()])
+        try writing { try $0.storeSession(record, for: address, context: context) }
     }
 
     func loadSession(for address: ProtocolAddress, context: StoreContext) throws -> SessionRecord? {
-        let data = try database.readUnlessClosed {
-            try Data.fetchOne(
-                $0, sql: "SELECT record FROM session WHERE address = ?",
-                arguments: [sessionKey(address)])
-        }
-        return try data.map { try SessionRecord(bytes: $0) }
+        try reading { try $0.loadSession(for: address, context: context) }
     }
 
     func loadExistingSessions(
         for addresses: [ProtocolAddress], context: StoreContext
     ) throws -> [SessionRecord] {
-        try addresses.map { address in
-            guard let session = try loadSession(for: address, context: context) else {
-                throw SignalError.sessionNotFound(sessionKey(address))
-            }
-            return session
-        }
+        try reading { try $0.loadExistingSessions(for: addresses, context: context) }
     }
 
     // MARK: - KyberPreKeyStore (PQXDH last-resort key)
 
     func storeKyberPreKey(_ record: KyberPreKeyRecord, id: UInt32, context: StoreContext) throws {
-        try database.write {
-            try $0.execute(
-                sql: "INSERT OR REPLACE INTO kyber_prekey(id, record) VALUES (?, ?)",
-                arguments: [Int(id), record.serialize()])
-        }
+        try writing { try $0.storeKyberPreKey(record, id: id, context: context) }
     }
 
     func loadKyberPreKey(id: UInt32, context: StoreContext) throws -> KyberPreKeyRecord {
-        guard let data = try database.readUnlessClosed({
-            try Data.fetchOne(
-                $0, sql: "SELECT record FROM kyber_prekey WHERE id = ?", arguments: [Int(id)])
-        }) else { throw SignalError.invalidKeyIdentifier("no kyber prekey \(id)") }
-        return try KyberPreKeyRecord(bytes: data)
+        try reading { try $0.loadKyberPreKey(id: id, context: context) }
     }
 
-    /// Last-resort Kyber prekeys are reusable — this is intentionally a no-op.
     func markKyberPreKeyUsed(
         id: UInt32, signedPreKeyId: UInt32, baseKey: PublicKey, context: StoreContext
     ) throws {
@@ -301,9 +243,9 @@ extension SignalKeyStore {
             guard let session = try staging.loadSession(for: address, context: context) else {
                 throw SignalError.sessionNotFound("no session was established")
             }
-            try database.write { connection in
-                _ = try saveIdentity(identity, for: address, in: connection)
-                try saveSession(session, for: address, in: connection)
+            try writing { stores in
+                _ = try stores.saveIdentity(identity, for: address, context: context)
+                try stores.storeSession(session, for: address, context: context)
             }
         }
     }

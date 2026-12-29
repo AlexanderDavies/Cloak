@@ -8,27 +8,25 @@ import UIKit
     private static let earlierMessages = "Messages from before you signed in on this iPhone"
 
     @Test func keyChange_showsTheNoticeInTheChat() async throws {
-        let repository = try repositoryWithAMessage()
-        let model = ChatThreadViewModel(
-            recipient: ResolvedRecipient(sub: "bob", deviceId: 1), myDeviceId: 1, repository: repository,
-            mySub: "alice", bundleClient: UnreachableBundleClient(), establisher: FixedSessions(exists: true),
-            crypto: ReadableCrypto(), keyChangeLog: OneKeyChange(), transport: ScriptedTransport(),
-            tokens: FakeAccessTokens())
-        let window = try TestWindow(ChatThreadView(model: model, signedInAgain: 0, syncCount: 0))
+        let test = try MessagingScenario()
+        try test.save("hello", at: 10)
+        let window = try TestWindow(ChatThreadView(model: test.makeChat(keyChangeLog: OneKeyChange())))
         defer { window.close() }
 
         _ = try await window.text(showing: "hello", "security keys changed")
     }
 
     @Test func earlierMessages_showTheLineAboveTheConversations() async throws {
-        let window = try TestWindow(list(repository: try repositoryWithAMessage()))
+        let test = try MessagingScenario(backlog: EarlierMessagesSync())
+        try test.save("hello", at: 10)
+        let window = try await fetchedList(test)
         defer { window.close() }
 
         try await expect(Self.earlierMessages, above: "hello", in: window)
     }
 
     @Test func earlierMessages_withNoConversations_showTheLineAboveTheEmptyState() async throws {
-        let window = try TestWindow(list(repository: try WatchedRepository()))
+        let window = try await fetchedList(MessagingScenario(backlog: EarlierMessagesSync()))
         defer { window.close() }
 
         try await expect(Self.earlierMessages, above: "No conversations yet", in: window)
@@ -36,8 +34,8 @@ import UIKit
 
     /// It shows only once, so it must not wait below the fold for someone to scroll.
     @Test func earlierMessages_atTheLargestTextSizeWithAnError_showWithoutScrolling() async throws {
-        let window = try TestWindow(
-            list(repository: try WatchedRepository(), outcome: .skippedUndecryptable(count: 3)),
+        let window = try await fetchedList(
+            MessagingScenario(backlog: EarlierMessagesSync()), unopened: "a", "b", "c",
             textSize: .accessibilityExtraExtraExtraLarge)
         defer { window.close() }
 
@@ -52,18 +50,15 @@ import UIKit
         #expect(upperRange.lowerBound < lowerRange.lowerBound, "\(text)")
     }
 
-    private func repositoryWithAMessage() throws -> WatchedRepository {
-        let repository = try WatchedRepository()
-        try repository.save(StoredMessage(
-            messageId: "m1", conversationId: ConversationKey.of(["alice", "bob"]), peerSub: "bob", isMine: false,
-            sentAt: Date(timeIntervalSince1970: 10), body: "hello", status: .sent))
-        return repository
-    }
-
-    private func list(
-        repository: WatchedRepository, outcome: BacklogSyncOutcome = .completed
-    ) -> ConversationListView {
-        .onFakes(repository: repository, sync: EarlierMessagesSync(outcome: outcome))
+    /// The conversation list after its first fetch.
+    private func fetchedList(
+        _ test: MessagingScenario, unopened: String..., textSize: UIContentSizeCategory = .large
+    ) async throws -> TestWindow {
+        for id in unopened { try test.receiveUnopenable(id) }
+        let window = try TestWindow(test.makeListView(), textSize: textSize)
+        await test.repository.listReads.wait(for: 1)
+        await test.fetch()
+        return window
     }
 }
 
@@ -75,9 +70,7 @@ private struct OneKeyChange: KeyChangeReading {
 
 /// Finds messages from before a reinstall.
 private struct EarlierMessagesSync: BacklogSyncing {
-    let outcome: BacklogSyncOutcome
-
     func sync() async -> BacklogSyncResult {
-        BacklogSyncResult(outcome: outcome, explainsEarlierMessages: true)
+        BacklogSyncResult(outcome: .completed, explainsEarlierMessages: true)
     }
 }

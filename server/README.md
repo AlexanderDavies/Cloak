@@ -52,6 +52,9 @@ docker exec cloak-kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-serv
   --group cloak-server --topic cloak.messages.outbound --reset-offsets --to-latest --execute
 ```
 
+It worked only if it lists a new offset for each partition. If it says that the group is not inactive, wait a minute and
+run it again; it exits 0 either way.
+
 Only live delivery is skipped: the messages stay in the database, and the backlog brings them.
 
 ## Configuration
@@ -66,8 +69,11 @@ topic and cause only, and Spring Kafka's DEBUG lines name a record by its topic,
 its producer factory prints whole records there.
 
 A database call ends after 5 s and a wait for a lock after 2 s, by the server's own timeouts in Postgres. When the
-database hangs or the network to it is gone, those never run out, so the driver gives up on an answer after 10 s and closes
-the connection (`socketTimeout`, `DatabaseOutageIntegrationTest`). Flyway's connections have no such limit.
+database hangs or the network to it is gone, those never run out, so the driver gives up on an answer after 7 s and closes
+the connection (`socketTimeout`, `DatabaseOutageIntegrationTest`). Flyway's connections have no such limit. A call waits
+at most 3 s for a free connection (`connection-timeout`), up to 5 s longer if the database hangs. Keep these under the 10 s
+after which the app gives up on a receipt: it has to hear before then that its message cannot be stored for now. Each limit
+holds for one wait, not for a whole frame: several in a row can pass the 10 s, which costs the message one of its tries.
 
 Settings for stored messages and their delivery:
 
@@ -98,7 +104,7 @@ The server exports **metrics, traces, and logs over OTLP** to a local `grafana/o
 
   | Metric | Meaning |
   |--------|---------|
-  | `cloak.outbox.oldest.age` | Age in seconds of the oldest message still to be published; 0 when there is none. It grows while publishing is stuck. `NaN` while unknown: before the first look at the database and from a failed look to the next good one. A comparison with `NaN` is never true, so an alert has to check for it too |
+  | `cloak.outbox.oldest.age` | Age in seconds of the oldest message still to be published; 0 when there is none. It grows while publishing is stuck. `NaN` while unknown: before the first look at the database and from a failed look to the next good one. A comparison with `NaN` is never true, so an alert on `x > N` misses it: use `x unless x <= N`, which catches both. `max_over_time` skips `NaN` |
   | `cloak.outbox.failures` | Failed attempts to publish |
   | `cloak.messages.dead_lettered` | Records moved to `cloak.messages.dlq` |
   | `cloak.messages.confirmed` | Messages deleted because their device saved them |
@@ -110,7 +116,9 @@ The server exports **metrics, traces, and logs over OTLP** to a local `grafana/o
   to an idle server. A database call is traced, and timed as `jdbc.*`, only within something that is itself observed
   (`ObservabilityConfig`, `IdleOutboxTracingIntegrationTest`).
 - **Privacy:** no ciphertext, message body, key or PII is ever exported; `sub` is never a metric label, nor in a
-  message's trace or logs (asserted by `TelemetryPrivacyIntegrationTest`, on that message's own trace).
+  message's trace or logs (asserted by `TelemetryPrivacyIntegrationTest`, on that message's own trace). A path can hold a
+  `sub`, so a failed request is logged with its method and route (`GET /v1/keys/{sub}`), or as "no route" when none took
+  it, and its span has the route but not the raw path (`http.url`).
 - **Fail-open:** the OTLP exporters are non-blocking — if the stack is down the server keeps serving.
   Spans and logs are batched off the request path (span queue 2048, dropped when full); every span
   and log export gives up after 10 s (2 s to connect) and the span processor waits 10 s at most, set
@@ -133,7 +141,12 @@ non-empty array of `{ code, message, field? }`, one element per distinct problem
 validation yields one per field). `traceId` is on every body and also returned as the
 `X-Trace-Id` response header (set by `CorrelationFilter`, which echoes an inbound `X-Trace-Id`
 or generates one). Error `message`s are sanitised, stable text — never stack traces, SQL,
-ciphertext, or PII. Auth failures (401/403) emit the same envelope from the Spring Security
+ciphertext, or PII. While the database cannot be reached or cannot answer for now (`DeliveryOutages`), every endpoint that
+needs it answers 503 with the code `DEPENDENCY_UNAVAILABLE`, after 3 s when no connection can be had; the same request may
+be sent again. The advice logs one warning for each such request, with the route (`/v1/keys/{sub}`, never the `sub`), the
+exception's class and the SQLState if there is one: 08001 is a database that cannot be reached, 57014 a slow statement,
+55P03 a lock. Any other fault is a 500 `INTERNAL_ERROR`, logged with its stack trace
+(`DatabaseOutageIntegrationTest`). Auth failures (401/403) emit the same envelope from the Spring Security
 entry point / access-denied handler. A 401 also carries `WWW-Authenticate` (RFC 6750), set by
 Spring's bearer entry point. With no token it is `Bearer resource_metadata="…"`, the URL of the open
 `/.well-known/oauth-protected-resource` (RFC 9728: the realm as authorization server, plain bearer
@@ -198,6 +211,8 @@ Authorization: Bearer <Keycloak access token>
         "errors": null, "traceId": "<id>" }
 → 404 Not Found    when no device is registered for {sub}
 → 401 Unauthorized when the token is missing, expired, or fails audience validation
+→ 503 Service Unavailable (code DEPENDENCY_UNAVAILABLE) while the database cannot answer. No one-time prekey was
+      consumed, unless the connection was lost while the fetch was being committed: then one may be used up unseen
 ```
 
 ### `GET /v1/users/lookup?handle=`
@@ -269,13 +284,25 @@ repeated as received. `accepted` is sent once the message is committed and never
 without a `messageId` gets none, and nor does one that closes the connection (a frame that cannot be parsed,
 ciphertext that is not base64, an id that is not a UUID) or one that could not be stored.
 
+**When a message cannot be stored** the connection closes, and the close code says whether trying again helps
+(`DatabaseOutageIntegrationTest`). Frames answered before keep their receipts; frames behind it are not looked at.
+
+| Close code | Why | What the app does |
+|------------|-----|-------------------|
+| 4503 (private: Apple's URLSession reports the registered 1013 as 1005, "no code") | It may pass: the database cannot be reached or drops the connection, no connection is free, a statement or lock timeout, a deadlock or serialization failure (`DeliveryOutages`) | Keeps the message and sends it again later with the same id |
+| 1011 | Anything else: a missing right, a broken constraint, a bug, and also a frame that cannot be read or an id that is not a UUID | Counts a failed try |
+
+For a 4503 the server logs one warning with the message id, the exception's class and the SQLState, under the frame's
+trace id; the frame's span and timer (`cloak.ws.ingest`) carry the error. If the connection cannot be closed with 4503, it
+is closed with 1011. Spring logs a 1011 as an error with a stack trace.
+
 Receipts and deliveries share each session through Spring's `ConcurrentWebSocketSessionDecorator` (send limit 10 s,
 buffer 512 KiB). The limits are checked only when a frame is sent while another write is under way; a session found over
 either is closed then. Any other failed send closes it too, because the failure may be of an earlier buffered frame,
-which is then gone (`SessionFrameSender`). The app does not reconnect by itself yet (Feature 4, part 2): it says the
-connection was lost, and the next backlog sync brings the message. A `messageId` is logged only if it is a UUID, also when a bad
-one closes the connection. A frame that cannot be read (one that cannot be parsed, or with ciphertext missing or not
-base64) closes the connection with a fixed message in the log and the trace, quoting nothing from it.
+which is then gone (`SessionFrameSender`). The app reconnects by itself and fetches the backlog after every connect,
+which brings the message. A `messageId` is logged only if it is a UUID, also when a bad one closes the connection. A
+frame that cannot be read (one that cannot be parsed, or with ciphertext missing or not base64) closes the connection
+with a fixed message in the log and the trace, quoting nothing from it.
 
 **Delivery frame (server → recipient):** the consumer reads the message a record names from the database and sends
 `{ messageId, toSub, fromSub, toDeviceId, fromDeviceId, messageType, conversationId,
@@ -283,13 +310,13 @@ ciphertext(base64) }` to every open WebSocket session of the recipient. `fromSub
 server-stamped sender `sub` (not client-supplied); `conversationId` is forwarded unchanged from
 the validated inbound frame. A message that is no longer stored, or was made for a key the recipient has since
 replaced, is not delivered. Delivery is at least once: a client has to skip an id it has already stored (the
-app: Feature 4, part 2).
+app does, and confirms it again).
 
 **When delivery fails** (`DeliveryFailureIntegrationTest`, `DatabaseOutageIntegrationTest`):
 
 | Failure | What happens |
 |---------|--------------|
-| The database or the Schema Registry is down, or the registry refuses the server (401, 403, 408, 429) | The record is tried again every 5 s and not set aside, for as long as Kafka keeps it: about 1 hour. After that the backlog brings the message |
+| The database or the Schema Registry is down, or the registry refuses the server (401, 403, 408, 429); also a lock or statement timeout, a deadlock or a serialization failure in the database | The record is tried again every 5 s and not set aside, for as long as Kafka keeps it: about 1 hour. After that the backlog brings the message |
 | The record cannot be decoded | It goes straight to `cloak.messages.dlq` |
 | Anything else | Three tries, 1 s and 2 s apart, then `cloak.messages.dlq` |
 | One of the recipient's connections fails | That connection is closed; the others still get the message, and the record is not repeated |
@@ -351,8 +378,9 @@ window. A message stored without a key is returned as before (`EarlierKeysBacklo
 
 **Expiry:** an hourly job deletes messages stored more than 30 days ago, on the database clock.
 `messagesExpiredAt` is the time of the latest such deletion of a message the caller's device could still have opened, or
-`null`. It is the same on every page, and a new identity key sets it back to `null`. Today's app confirms nothing yet
-(Feature 4, part 2), so messages it already has expire and are reported too (`MessageExpiryIntegrationTest`).
+`null`. It is the same on every page, and a new identity key sets it back to `null`. The app confirms each
+message once it is saved, and one it cannot open once the user has been told. A message saved but not confirmed for 30
+days still expires and is reported (`MessageExpiryIntegrationTest`).
 
 ### `POST /v1/messages/saved`
 

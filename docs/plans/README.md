@@ -38,5 +38,6 @@ approved change spec, starting from keel-core's plan header template (used by `/
 | [`2026-12-24-contact-key-change`](2026-12-24-contact-key-change.md) | `changes/archive/2026-12-24-contact-key-change` | ✅ |
 | [`2026-12-26-sign-out`](2026-12-26-sign-out.md) | `changes/archive/2026-12-26-sign-out` | ✅ |
 | [`2026-12-26-reliable-delivery`](2026-12-26-reliable-delivery.md) | `changes/archive/2026-12-26-reliable-delivery` | ✅ |
+| [`2026-12-29-offline-delivery-app`](2026-12-29-offline-delivery-app.md) | `changes/archive/2026-12-29-offline-delivery-app` | ✅ |
 
 Status: ⬜ not started · 🟨 in progress · ✅ done (definition of done passed)

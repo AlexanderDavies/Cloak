@@ -213,7 +213,7 @@ class ConcurrentRegistrationIntegrationTest extends IntegrationTestBase {
     var mine = Bundle.random(1);
     assertThat(publish(mine).status()).isEqualTo(204);
 
-    assertInternalError(
+    assertUnavailable(
         tx.execute(
             status -> {
               lockDevice();
@@ -230,7 +230,7 @@ class ConcurrentRegistrationIntegrationTest extends IntegrationTestBase {
     assertThat(publish(mine).status()).isEqualTo(204);
     long before = version();
 
-    assertInternalError(
+    assertUnavailable(
         tx.execute(
             status -> {
               jdbc.queryForList(
@@ -288,6 +288,12 @@ class ConcurrentRegistrationIntegrationTest extends IntegrationTestBase {
   private static void assertInternalError(Answer answer) {
     assertThat(answer.status()).isEqualTo(500);
     assertThat(answer.body()).contains("\"code\":\"INTERNAL_ERROR\"");
+  }
+
+  /** A lock that is not free in time may be free later. */
+  private static void assertUnavailable(Answer answer) {
+    assertThat(answer.status()).isEqualTo(503);
+    assertThat(answer.body()).contains("\"code\":\"DEPENDENCY_UNAVAILABLE\"");
   }
 
   private Answer publish(Bundle bundle) {

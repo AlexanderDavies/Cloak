@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 import os
 @testable import Cloak
 
@@ -79,6 +80,12 @@ final class ScriptedTransport: MessageTransport {
     let reads = EventCount()
     let readingEnded = EventCount()
     let disconnects = EventCount()
+    /// Each frame given to whoever asked for it.
+    let framesGiven = EventCount()
+    /// Every ping, whether answered or not.
+    let pings = EventCount()
+    /// Each held ping that has been answered.
+    let pingsAnswered = EventCount()
     private(set) var acceptedTokens: [String] = []
     private(set) var sent: [MessageEnvelope] = []
     private let refused: Set<String>
@@ -93,6 +100,13 @@ final class ScriptedTransport: MessageTransport {
     var failsSends: Bool
     /// Answers each written message instead of `receipt`, unless it returns `nil`.
     var answerTo: ((MessageEnvelope) -> MessageReceipt.Outcome?)?
+    /// Called when asked for the frames, before giving them.
+    var onSubscribe: (() -> Void)?
+    /// Pings get no answer until ``answerPings()``.
+    var holdsPings = false
+    /// No ping can be written.
+    var failsPings = false
+    private var heldPings: [CheckedContinuation<Void, Never>] = []
     private var held: CheckedContinuation<Void, Never>?
     private var inboundContinuation: AsyncThrowingStream<InboundFrame, Error>.Continuation?
     /// Frames that arrived before the chat subscribed.
@@ -150,15 +164,19 @@ final class ScriptedTransport: MessageTransport {
 
     /// The chat subscribes once its connection is open.
     func inbound() async -> AsyncThrowingStream<InboundFrame, Error> {
+        onSubscribe?()
         let (stream, continuation) = AsyncThrowingStream<InboundFrame, Error>.makeStream()
         inboundContinuation = continuation
         early.forEach { continuation.yield($0) }
         early = []
         continuation.onTermination = { [readingEnded] _ in Task { @MainActor in readingEnded.record() } }
         opened.record()
-        return AsyncThrowingStream(unfolding: { @MainActor [reads] in
+        return AsyncThrowingStream(unfolding: { @MainActor [reads, framesGiven] in
             reads.record()
-            for try await frame in stream { return frame }
+            for try await frame in stream {
+                framesGiven.record()
+                return frame
+            }
             return nil
         })
     }
@@ -169,6 +187,24 @@ final class ScriptedTransport: MessageTransport {
             held = continuation
             disconnects.record()
         }
+    }
+
+    func ping() async throws {
+        if holdsPings {
+            await withCheckedContinuation { continuation in
+                heldPings.append(continuation)
+                pings.record()
+            }
+            pingsAnswered.record()
+        } else {
+            pings.record()
+        }
+        if failsPings { throw URLError(.networkConnectionLost) }
+    }
+
+    func answerPings() {
+        heldPings.forEach { $0.resume() }
+        heldPings = []
     }
 
     func deliver(_ envelope: MessageEnvelope) { receive(.message(envelope)) }
@@ -186,9 +222,17 @@ final class ScriptedTransport: MessageTransport {
         held = nil
     }
 
-    func drop() {
-        inboundContinuation?.finish(throwing: URLError(.networkConnectionLost))
+    func drop() { endReading(throwing: URLError(.networkConnectionLost)) }
+
+    /// The server closes the connection because of what it was sent.
+    func closeByServer() { endReading(throwing: WebSocketTransportError.closedByServer) }
+
+    /// The server closes the connection with this code, reported as `WebSocketMessageTransport` reports it.
+    func close(code: Int) {
+        endReading(throwing: WebSocketTransportError(closeCode: code) ?? URLError(.networkConnectionLost))
     }
+
+    func endReading(throwing error: (any Error)?) { inboundContinuation?.finish(throwing: error) }
 }
 
 /// Serves `missed` to the new sign-in's token only, and the empty backlog to any other.
@@ -223,16 +267,14 @@ final class WatchedRepository: MessageRepository {
     private let stored: GRDBMessageRepository
     private let state = OSAllocatedUnfairLock(initialState: (read: Set<String>(), waiters: [Waiter]()))
 
-    init() throws {
-        stored = try GRDBMessageRepository(
-            database: EncryptedDatabase.open(path: ":memory:", passphrase: "test-pass"))
+    convenience init() throws {
+        try self.init(database: EncryptedDatabase.open(path: ":memory:", passphrase: "test-pass"))
     }
+
+    init(database: DatabaseQueue) throws { stored = try GRDBMessageRepository(database: database) }
 
     nonisolated func save(_ message: StoredMessage) throws { try stored.save(message) }
     nonisolated func contains(messageId: String) throws -> Bool { try stored.contains(messageId: messageId) }
-    nonisolated func updateStatus(messageId: String, status: MessageStatus) throws {
-        try stored.updateStatus(messageId: messageId, status: status)
-    }
     /// Only the list's view model reads this, on the main actor.
     nonisolated func latestPerConversation() throws -> [StoredMessage] {
         MainActor.assumeIsolated { listReads.record() }
@@ -289,6 +331,4 @@ struct ReadableCrypto: MessageCrypting {
     func encrypt(_ plaintext: Data, to recipientSub: String, deviceId: UInt32) throws -> EncryptedPayload {
         EncryptedPayload(ciphertext: plaintext, type: .normal, recipientIdentityKey: Data())
     }
-    func decrypt(_ ciphertext: Data, type: SignalMessageType, from senderSub: String, deviceId: UInt32) throws
-        -> Data { ciphertext }
 }
