@@ -1,5 +1,6 @@
 package com.cloak.server.common.web;
 
+import com.cloak.server.common.config.DeliveryOutages;
 import com.cloak.server.usecase.ConcurrentRegistrationException;
 import com.cloak.server.usecase.DependencyUnavailableException;
 import com.cloak.server.usecase.DeviceNotFoundException;
@@ -25,6 +26,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
+import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /**
@@ -172,6 +174,10 @@ public class GlobalExceptionHandler {
   public ResponseEntity<WrappedResponse<Void>> onDependencyUnavailable(
       DependencyUnavailableException ex, HttpServletRequest request) {
     log.warn("Upstream dependency unavailable on {}: {}", request.getRequestURI(), ex.getMessage());
+    return dependencyUnavailable();
+  }
+
+  private static ResponseEntity<WrappedResponse<Void>> dependencyUnavailable() {
     return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
         .body(
             WrappedResponse.error(
@@ -207,10 +213,22 @@ public class GlobalExceptionHandler {
         .body(WrappedResponse.error(ApiError.of("INVALID_REQUEST", msg)));
   }
 
-  /** Catch-all — never leak the cause; log the stack trace server-side only. */
+  /**
+   * Catch-all — never leak the cause; log the stack trace server-side only. A database that cannot
+   * answer for now is no surprise: 503, and one line in the log for each request, with no stack
+   * trace. It names the route, as the path can hold a sub.
+   */
   @ExceptionHandler(Exception.class)
   public ResponseEntity<WrappedResponse<Void>> onUnexpected(
       Exception ex, HttpServletRequest request) {
+    if (DeliveryOutages.isOutage(ex)) {
+      log.warn(
+          "Database unavailable on {} {}: {}",
+          request.getMethod(),
+          request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE),
+          ex.getClass().getName());
+      return dependencyUnavailable();
+    }
     log.error("Unexpected error on {}", request.getRequestURI(), ex);
     return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
         .body(

@@ -139,7 +139,11 @@ non-empty array of `{ code, message, field? }`, one element per distinct problem
 validation yields one per field). `traceId` is on every body and also returned as the
 `X-Trace-Id` response header (set by `CorrelationFilter`, which echoes an inbound `X-Trace-Id`
 or generates one). Error `message`s are sanitised, stable text — never stack traces, SQL,
-ciphertext, or PII. Auth failures (401/403) emit the same envelope from the Spring Security
+ciphertext, or PII. While the database cannot be reached or cannot answer for now (`DeliveryOutages`), every endpoint that
+needs it answers 503 with the code `DEPENDENCY_UNAVAILABLE`, after 3 s when no connection can be had; the same request may
+be sent again. The advice logs one warning for each such request, with the route (`/v1/keys/{sub}`, never the `sub`) and the
+exception's class. Any other fault is a 500 `INTERNAL_ERROR`, logged with its stack trace
+(`DatabaseOutageIntegrationTest`). Auth failures (401/403) emit the same envelope from the Spring Security
 entry point / access-denied handler. A 401 also carries `WWW-Authenticate` (RFC 6750), set by
 Spring's bearer entry point. With no token it is `Bearer resource_metadata="…"`, the URL of the open
 `/.well-known/oauth-protected-resource` (RFC 9728: the realm as authorization server, plain bearer
@@ -204,6 +208,8 @@ Authorization: Bearer <Keycloak access token>
         "errors": null, "traceId": "<id>" }
 → 404 Not Found    when no device is registered for {sub}
 → 401 Unauthorized when the token is missing, expired, or fails audience validation
+→ 503 Service Unavailable (code DEPENDENCY_UNAVAILABLE) while the database cannot answer. No one-time prekey was
+      consumed, unless the connection was lost while the fetch was being committed: then one may be used up unseen
 ```
 
 ### `GET /v1/users/lookup?handle=`
@@ -303,7 +309,7 @@ app does, and confirms it again).
 
 | Failure | What happens |
 |---------|--------------|
-| The database or the Schema Registry is down, or the registry refuses the server (401, 403, 408, 429) | The record is tried again every 5 s and not set aside, for as long as Kafka keeps it: about 1 hour. After that the backlog brings the message |
+| The database or the Schema Registry is down, or the registry refuses the server (401, 403, 408, 429); also a lock or statement timeout, a deadlock or a serialization failure in the database | The record is tried again every 5 s and not set aside, for as long as Kafka keeps it: about 1 hour. After that the backlog brings the message |
 | The record cannot be decoded | It goes straight to `cloak.messages.dlq` |
 | Anything else | Three tries, 1 s and 2 s apart, then `cloak.messages.dlq` |
 | One of the recipient's connections fails | That connection is closed; the others still get the message, and the record is not repeated |

@@ -29,12 +29,18 @@ import java.io.UncheckedIOException;
 import java.net.ServerSocket;
 import java.net.URI;
 import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpRequest.BodyPublishers;
+import java.net.http.HttpResponse;
+import java.net.http.HttpResponse.BodyHandlers;
 import java.net.http.WebSocket;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -293,7 +299,7 @@ class DatabaseOutageIntegrationTest extends IntegrationTestBase {
     assertThat(alice.receipts()).isEmpty();
   }
 
-  /** The rollback then fails as well, and its exception takes the place of the first one. */
+  /** The rollback then fails as well, and must not take the place of the first failure. */
   @Test
   void connectionLostWhileStoring_connectionClosesWith4503() throws Exception {
     Alice alice = connectAlice();
@@ -303,19 +309,7 @@ class DatabaseOutageIntegrationTest extends IntegrationTestBase {
       watcher.setAutoCommit(true); // in a transaction, Postgres would repeat its first answer
       lockMessages(admin);
       alice.send(during.value());
-      await()
-          .atMost(RECEIPT_TIMEOUT)
-          .pollInterval(Duration.ofMillis(20))
-          .until(
-              () -> {
-                try (var ended =
-                    statement.executeQuery(
-                        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity"
-                            + " WHERE usename = 'cloak_app' AND wait_event_type = 'Lock'"
-                            + " AND query ILIKE 'INSERT INTO encrypted_message%'")) {
-                  return ended.next();
-                }
-              });
+      endConnectionWaitingIn("INSERT INTO encrypted_message%", statement);
 
       assertThat(alice.awaitClose()).isEqualTo(CANNOT_STORE_NOW);
     }
@@ -367,6 +361,199 @@ class DatabaseOutageIntegrationTest extends IntegrationTestBase {
       }
     }
     assertThat(alice.receipts()).isEmpty();
+  }
+
+  @Test
+  void databaseDown_restAnswers503_andKeysComeAgainAfterwards(CapturedOutput output)
+      throws Exception {
+    String token = Tokens.accessToken(issuerUri(), "alice");
+    String keys = "/v1/keys/" + Tokens.subject(token);
+    publishKeys(token);
+    assertThat(call(token, "GET", keys, "").join().statusCode()).isEqualTo(200);
+
+    docker.stopContainerCmd(DATABASE.getContainerId()).exec();
+    try {
+      assertUnavailable(call(token, "GET", keys, "").join(), token, "/v1/keys/{sub}", output);
+
+      // From here the pool has not even a broken connection.
+      pool.unwrap(HikariDataSource.class).getHikariPoolMXBean().softEvictConnections();
+      var saved = "{\"deviceId\":1,\"messageIds\":[\"%s\"]}".formatted(UUID.randomUUID());
+      var answers =
+          List.of(
+              call(token, "GET", keys, ""),
+              call(token, "PUT", "/v1/keys", bundle()),
+              call(token, "GET", "/v1/messages", ""),
+              call(token, "POST", "/v1/messages/saved", saved));
+      assertUnavailable(answers.get(0).join(), token, "/v1/keys/{sub}", output);
+      assertUnavailable(answers.get(1).join(), token, "/v1/keys", output);
+      assertUnavailable(answers.get(2).join(), token, "/v1/messages", output);
+      assertUnavailable(answers.get(3).join(), token, "/v1/messages/saved", output);
+    } finally {
+      docker.startContainerCmd(DATABASE.getContainerId()).exec();
+      awaitDatabaseAnswers();
+    }
+
+    var again = call(token, "GET", keys, "").join();
+    assertThat(again.statusCode()).isEqualTo(200);
+    // The first fetch took key 1, and the failed ones none.
+    assertThat(json.readTree(again.body()).at("/data/oneTimePreKey/keyId").asInt()).isEqualTo(2);
+  }
+
+  /** The prekey is claimed and not committed yet when the connection goes. */
+  @Test
+  void connectionLostWhileFetchingKeys_answers503_andConsumesNoPreKey(CapturedOutput output)
+      throws Exception {
+    String token = Tokens.accessToken(issuerUri(), "alice");
+    String keys = "/v1/keys/" + Tokens.subject(token);
+    publishKeys(token);
+    try (var admin = admin();
+        var statement = admin.createStatement()) {
+      admin.setAutoCommit(true);
+      statement.execute("SELECT pg_advisory_lock(1)");
+      afterEachClaim(statement, "PERFORM pg_advisory_xact_lock(1); RETURN NULL;");
+      try {
+        var fetching = call(token, "GET", keys, "");
+        endConnectionWaitingIn("UPDATE one_time_prekey%", statement);
+
+        assertUnavailable(fetching.join(), token, "/v1/keys/{sub}", output);
+      } finally {
+        statement.execute("DROP FUNCTION after_claim() CASCADE");
+      }
+    }
+
+    var again = call(token, "GET", keys, "").join();
+    assertThat(json.readTree(again.body()).at("/data/oneTimePreKey/keyId").asInt()).isEqualTo(1);
+  }
+
+  @Test
+  void missingRight_keysAnswer500() throws Exception {
+    String token = Tokens.accessToken(issuerUri(), "alice");
+    publishKeys(token);
+    try (var admin = admin();
+        var statement = admin.createStatement()) {
+      admin.setAutoCommit(true);
+      statement.execute("REVOKE UPDATE ON one_time_prekey FROM cloak_app");
+      try {
+        assertUnexpected(call(token, "GET", "/v1/keys/" + Tokens.subject(token), "").join());
+      } finally {
+        statement.execute("GRANT UPDATE ON one_time_prekey TO cloak_app");
+      }
+    }
+  }
+
+  /** The pool drops the connection for this state, so the rollback fails as in an outage. */
+  @Test
+  void lastingFaultThatCostsTheConnection_keysAnswer500() throws Exception {
+    String token = Tokens.accessToken(issuerUri(), "alice");
+    publishKeys(token);
+    try (var admin = admin();
+        var statement = admin.createStatement()) {
+      admin.setAutoCommit(true);
+      afterEachClaim(statement, "RAISE EXCEPTION 'no' USING ERRCODE = '0A000';");
+      try {
+        assertUnexpected(call(token, "GET", "/v1/keys/" + Tokens.subject(token), "").join());
+      } finally {
+        statement.execute("DROP FUNCTION after_claim() CASCADE");
+      }
+    }
+  }
+
+  private CompletableFuture<HttpResponse<String>> call(
+      String token, String method, String path, String body) {
+    var request =
+        HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+            .header("Authorization", "Bearer " + token)
+            .header("Content-Type", "application/json")
+            .timeout(PATIENCE)
+            .method(method, BodyPublishers.ofString(body))
+            .build();
+    return http.sendAsync(request, BodyHandlers.ofString());
+  }
+
+  private void publishKeys(String token) {
+    assertThat(call(token, "PUT", "/v1/keys", bundle()).join().statusCode()).isEqualTo(204);
+  }
+
+  /** Device 1 with the one-time prekeys 1 and 2. */
+  private static String bundle() {
+    String key = base64(33, 0x05);
+    return """
+        { "registrationId": 1, "deviceId": 1, "identityKey": "%1$s",
+          "signedPreKey": { "keyId": 1, "publicKey": "%1$s", "signature": "%2$s" },
+          "kyberPreKey": { "keyId": 1, "publicKey": "%3$s", "signature": "%2$s" },
+          "oneTimePreKeys": [
+            { "keyId": 1, "publicKey": "%1$s" }, { "keyId": 2, "publicKey": "%1$s" } ] }
+        """
+        .formatted(key, base64(64, 1), base64(1569, 8));
+  }
+
+  private static String base64(int length, int firstByte) {
+    byte[] bytes = new byte[length];
+    bytes[0] = (byte) firstByte;
+    return Base64.getEncoder().encodeToString(bytes);
+  }
+
+  /** Runs PL/pgSQL each time a one-time prekey has been claimed, in the same transaction. */
+  private static void afterEachClaim(Statement statement, String body) throws SQLException {
+    statement.execute(
+        "CREATE FUNCTION after_claim() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN "
+            + body
+            + " END$$");
+    statement.execute(
+        "CREATE TRIGGER after_claim AFTER UPDATE ON one_time_prekey"
+            + " FOR EACH ROW EXECUTE FUNCTION after_claim()");
+  }
+
+  /** Ends the server's connection whose statement, like this pattern, waits for a lock. */
+  private static void endConnectionWaitingIn(String statementPattern, Statement admin) {
+    await()
+        .atMost(RECEIPT_TIMEOUT)
+        .pollInterval(Duration.ofMillis(20))
+        .until(
+            () -> {
+              try (var ended =
+                  admin.executeQuery(
+                      "SELECT pg_terminate_backend(pid) FROM pg_stat_activity"
+                          + " WHERE usename = 'cloak_app' AND wait_event_type = 'Lock'"
+                          + " AND query ILIKE '%s'".formatted(statementPattern))) {
+                return ended.next();
+              }
+            });
+  }
+
+  private void assertUnexpected(HttpResponse<String> response) {
+    assertThat(response.statusCode()).isEqualTo(500);
+    assertThat(json.readTree(response.body()).at("/errors/0/code").asString())
+        .isEqualTo("INTERNAL_ERROR");
+  }
+
+  /** The envelope, and in the log one warning that names the route and nobody. */
+  private void assertUnavailable(
+      HttpResponse<String> response, String token, String route, CapturedOutput output) {
+    assertThat(response.statusCode()).isEqualTo(503);
+    var body = json.readTree(response.body());
+    String traceId = body.path("traceId").asString();
+    assertThat(traceId).isNotBlank();
+    assertThat(body.path("data").isNull()).isTrue();
+    assertThat(body.path("errors")).hasSize(1);
+    assertThat(body.at("/errors/0/code").asString()).isEqualTo("DEPENDENCY_UNAVAILABLE");
+    // Not the pool's: it logs each connection it finds broken, once and with a stack trace.
+    var logged =
+        output
+            .getAll()
+            .lines()
+            .filter(
+                line -> line.contains(traceId) && !line.contains("\"logger\":\"com.zaxxer.hikari"))
+            .toList();
+    assertThat(logged)
+        .noneMatch(line -> line.contains("stack_trace"))
+        .noneMatch(line -> line.contains("one_time_prekey") || line.contains("SELECT "))
+        .noneMatch(line -> line.contains(Tokens.subject(token)));
+    assertThat(logged)
+        .filteredOn(line -> line.contains("GlobalExceptionHandler"))
+        .singleElement()
+        .asString()
+        .contains("\"WARN\"", " " + route + ":", "Exception");
   }
 
   /** The container's superuser, in a transaction. */

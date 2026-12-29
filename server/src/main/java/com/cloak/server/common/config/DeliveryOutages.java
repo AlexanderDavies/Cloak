@@ -6,7 +6,6 @@ import java.io.IOException;
 import java.sql.SQLException;
 import java.util.Set;
 import org.apache.avro.InvalidNumberEncodingException;
-import org.hibernate.TransactionException;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.RecoverableDataAccessException;
 import org.springframework.dao.TransientDataAccessException;
@@ -14,8 +13,9 @@ import org.springframework.kafka.support.serializer.DeserializationException;
 import org.springframework.transaction.CannotCreateTransactionException;
 
 /**
- * Tells an outage of the database or the Schema Registry from a fault in a record or a message. A
- * failure it does not know is a fault: waiting for one that never passes holds up what is behind.
+ * Tells an outage of the database or the Schema Registry from a fault in a record, a message or a
+ * request. A failure it does not know is a fault: waiting for one that never passes holds up what
+ * is behind.
  */
 public final class DeliveryOutages {
 
@@ -33,24 +33,17 @@ public final class DeliveryOutages {
   private DeliveryOutages() {}
 
   /**
-   * Whether a delivery or a save failed only because something it needs is down, so that waiting
-   * cures it.
+   * Whether a delivery, a save or a request failed only because something it needs is down, so that
+   * waiting cures it.
    *
    * @param failure the failure; its causes are searched too
    * @return true for an outage, false for anything else
    */
   public static boolean isOutage(Throwable failure) {
     boolean decoding = false;
-    Throwable beforeRollback = null;
     for (Throwable each = failure; each != null; each = each.getCause()) {
       if (each instanceof DeliveryFailure known) {
         return known.isOutage();
-      }
-      if (each.getSuppressed().length > 0) {
-        beforeRollback = each.getSuppressed()[0];
-      }
-      if (isRollbackOnLostConnection(each)) {
-        return beforeRollback == null || isOutage(beforeRollback);
       }
       if ((each instanceof DataAccessResourceFailureException && !hasSqlState(each.getCause()))
           || each instanceof TransientDataAccessException
@@ -71,18 +64,6 @@ public final class DeliveryOutages {
    */
   private static boolean hasSqlState(Throwable cause) {
     return cause instanceof SQLException answer && answer.getSQLState() != null;
-  }
-
-  /**
-   * When a statement loses its connection, the rollback fails too, and Spring throws the rollback's
-   * exception instead of the statement's. It comes from the pool, which gives no state. The pool
-   * also drops a connection for a few states that no wait cures, such as 0A000 (not supported), so
-   * the statement's own failure decides where {@link PersistenceConfig} kept it.
-   */
-  private static boolean isRollbackOnLostConnection(Throwable failure) {
-    return failure instanceof TransactionException
-        && failure.getCause() instanceof SQLException refusal
-        && refusal.getSQLState() == null;
   }
 
   /** Spring has no type of its own for most of these: they arrive as a JpaSystemException. */

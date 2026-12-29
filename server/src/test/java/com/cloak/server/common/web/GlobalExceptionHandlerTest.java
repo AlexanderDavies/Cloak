@@ -19,6 +19,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.mock.http.MockHttpInputMessage;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.validation.BeanPropertyBindingResult;
 import org.springframework.validation.FieldError;
 import org.springframework.validation.method.MethodValidationResult;
@@ -271,6 +272,22 @@ class GlobalExceptionHandlerTest {
         .isEqualTo("A required service is temporarily unavailable. Please try again.");
     // The upstream cause's message must never surface on the wire (privacy: root CLAUDE.md §0.6).
     assertThat(error.message()).doesNotContain("admin-secret-leak");
+  }
+
+  @Test
+  void databaseOutage_returns503_likeAnyDependency() {
+    var outage = new CannotCreateTransactionException("connection to db:5432 refused");
+
+    ResponseEntity<WrappedResponse<Void>> response = handler.onUnexpected(outage, request);
+
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+    assertThat(response.getBody().errors())
+        .isEqualTo(
+            handler
+                .onDependencyUnavailable(
+                    new DependencyUnavailableException("unused", null), request)
+                .getBody()
+                .errors());
   }
 
   @Test

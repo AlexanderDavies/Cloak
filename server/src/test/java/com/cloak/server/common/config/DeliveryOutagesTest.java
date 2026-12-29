@@ -17,7 +17,6 @@ import org.hibernate.exception.internal.SQLStateConversionDelegate;
 import org.hibernate.exception.internal.StandardSQLExceptionConverter;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.dao.DataAccessException;
@@ -129,23 +128,6 @@ class DeliveryOutagesTest {
     assertThat(DeliveryOutages.isOutage(translatedByJdbc(sqlState))).isFalse();
   }
 
-  /** The pool answers for a connection it found broken, and gives no state. */
-  @Test
-  void rollbackOnLostConnection_isAnOutage() {
-    assertThat(DeliveryOutages.isOutage(failedRollback())).isTrue();
-  }
-
-  /** The pool drops a connection for some states that no wait cures, such as 0A000. */
-  @ParameterizedTest
-  @CsvSource({"08006, true", "57P01, true", "0A000, false"})
-  void rollbackOnLostConnection_isJudgedByTheFailureBeforeIt(String sqlState, boolean outage) {
-    var rollback = failedRollback();
-    rollback.addSuppressed(translatedByJdbc(sqlState));
-
-    assertThat(DeliveryOutages.isOutage(rollback)).isEqualTo(outage);
-    assertThat(DeliveryOutages.isOutage(nested(rollback))).isEqualTo(outage);
-  }
-
   @Test
   void databaseFailureWithoutState_isNoOutage() {
     assertThat(DeliveryOutages.isOutage(new IllegalStateException(new SQLException("no state"))))
@@ -171,13 +153,6 @@ class DeliveryOutagesTest {
             instanceof DataAccessException known
         ? known
         : new UncategorizedSQLException("statement", "INSERT", sqlFailure(sqlState));
-  }
-
-  private static JpaSystemException failedRollback() {
-    return new JpaSystemException(
-        new TransactionException(
-            "Unable to rollback against JDBC Connection",
-            new SQLException("Connection is closed")));
   }
 
   private static TransactionException commitFailure(String sqlState) {
