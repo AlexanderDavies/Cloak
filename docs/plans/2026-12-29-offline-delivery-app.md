@@ -129,12 +129,6 @@ Swift Testing. No new dependency.
   whose behaviour the deltas removed is deleted, and the commit message says so.
 - iOS rules digest (`.claude/rules/app/ios.md`), verbatim. Until R1 there are no packages, no `scripts/check-layers` and no
   UI-test target, so keep the folder layering by hand; `X-App-Version` is H10:
-  paths: ["app/**"]
-  ---
-  
-  <!-- keel:begin ios-rules -->
-  # iOS app rules digest
-  
   - Layers are compiled: App → Feature → Data → Foundation, with `<App>UI` at Foundation level; no feature imports
     another feature or a Foundation package other than `<App>UI`. `scripts/check-layers` fails a wrong-way dependency.
   - Packages are named `<App><Layer><Feature>`; a type's suffix (`View`, `ViewModel`, `Route`, `Router`, `Repository`,
