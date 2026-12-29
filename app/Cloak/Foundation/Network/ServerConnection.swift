@@ -5,7 +5,7 @@ import Observation
 enum ConnectionLoss: Equatable, Sendable {
     /// The server closed it, perhaps because of a message.
     case closedByServer
-    /// Any other end: the network, a restarting server, or no answer to a check.
+    /// Any other end: the network, a server that goes away or cannot store messages for now, or no answer to a check.
     case lost
 }
 

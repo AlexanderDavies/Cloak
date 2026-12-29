@@ -81,15 +81,17 @@ extension MessageEnvelope {
 enum WebSocketTransportError: Error {
     /// `send`, `ping` or `inbound` was called without a connection.
     case notConnected
-    /// The server ended the connection with a close frame, other than for going away or restarting: it may have
-    /// objected to what it was sent.
+    /// The server ended the connection with a close frame, other than for going away or for being unable to store: it
+    /// may have objected to what it was sent.
     case closedByServer
 
-    /// `nil` when the server went away (1001) or restarts (1012), and when no close frame came: then the connection
-    /// was lost. That is 0, or the codes 1006 and 1015, which no frame carries.
+    /// `nil` when the server went away (1001) or cannot store messages for now (4503), and when no close frame came:
+    /// then the connection was lost. No close frame is 0, or the codes 1006 and 1015, which no frame carries.
+    /// URLSession reports 1012 (restart), 1013 and 1014 as 1005, like a frame without a code, so those count as closed
+    /// by the server; codes from 4000 up arrive as sent. 1012 is `nil` too, should it ever arrive.
     init?(closeCode: Int) {
         switch closeCode {
-        case 0, 1001, 1006, 1012, 1015: return nil
+        case 0, 1001, 1006, 1012, 1015, 4503: return nil
         default: self = .closedByServer
         }
     }

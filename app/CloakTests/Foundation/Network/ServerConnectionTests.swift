@@ -139,6 +139,31 @@ struct ServerConnectionTests {
         #expect(test.losses == [.closedByServer, .lost])
     }
 
+    /// A server that cannot store closes each connection soon after it opens. Each is lost, and none lasts long enough
+    /// for the backoff to start again.
+    @Test func serverCannotStore_eachTime_waitsLongerBeforeConnecting() async {
+        let test = Scenario()
+        await test.open()
+
+        for (number, seconds) in [1, 2, 4, 8, 16, 30, 30].enumerated() {
+            test.transport(number).close(code: 4503)
+            await test.lost.wait(for: number + 1)
+            // The next attempt, and the 3 seconds after which the app counts as away.
+            await test.clock.sleeps.wait(for: 3 * number + 4)
+            var left = Duration.seconds(seconds)
+            if left > .seconds(3) {
+                test.clock.advance(by: .seconds(3))
+                await settle()
+                left -= .seconds(3)
+            }
+            #expect(await test.expectAttempt(after: left))
+            await test.opened.wait(for: number + 2)
+            await test.clock.sleeps.wait(for: 3 * number + 5)
+        }
+
+        #expect(test.losses == Array(repeating: .lost, count: 7))
+    }
+
     // MARK: - Signing in
 
     @Test("spec:sign-in-session/refused-chat-connection-is-retried-once")

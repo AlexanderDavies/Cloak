@@ -152,6 +152,59 @@ private typealias Scenario = OutgoingScenario
         #expect(test.link.writes.isEmpty)
     }
 
+    // MARK: - A server that cannot store
+
+    /// What the server does once it can store again.
+    enum Recovery: CaseIterable { case accepts, givesNoReceipt }
+
+    @Test("spec:messaging/server-that-cannot-store-uses-no-tries", arguments: Recovery.allCases)
+    func serverCannotStore_messageWaits_andUsesNoTry(recovery: Recovery) async throws {
+        let test = try MessagingScenario(then: { ScriptedTransport(receipt: nil) })
+        await test.open()
+        let ids = [try test.add("m1"), try test.add("m2", to: "carol")]
+        // More connections than there are tries.
+        let delays = [1, 2, 4, 8, 16, 30, 30]
+
+        for (number, seconds) in delays.enumerated() {
+            await test.transport(number).writes.wait(for: 2)
+            test.transport(number).close(code: 4503)
+            await test.wait { test.connection.state == .closed }
+            #expect(ids.map { test.queue.state(of: $0) } == [.waiting, .waiting])
+            #expect(try test.store.stored.queued().map(\.tries) == [0, 0])
+            await test.pass(.seconds(seconds))
+            await test.waitUntilOpen()
+        }
+        let last = test.transport(delays.count)
+        await last.writes.wait(for: 2)
+        #expect(Set(last.sent.map(\.messageId)) == Set(ids))
+
+        switch recovery {
+        case .accepts:
+            ids.forEach { last.answer($0, .accepted) }
+            await test.wait { ids.allSatisfy { test.store.message($0)?.status == .sent } }
+        case .givesNoReceipt:
+            await test.pass(until: { ids.allSatisfy { test.store.message($0)?.status == .failed } })
+            // All five tries were left.
+            #expect(ids.map { id in last.sent.filter { $0.messageId == id }.count } == [5, 5])
+        }
+    }
+
+    @Test func serverCannotStore_for24Hours_isNotSent() async throws {
+        let test = try MessagingScenario(then: { ScriptedTransport(receipt: nil) })
+        await test.open()
+        let id = try test.add("m1")
+        await test.transport(0).writes.wait(for: 1)
+        test.transport(0).close(code: 4503)
+        await test.wait { test.connection.state == .closed }
+        #expect(test.queue.state(of: id) == .waiting)
+        #expect(try test.store.stored.queued().map(\.tries) == [0])
+
+        await test.pass(.seconds(24 * 60 * 60))
+
+        await test.wait { test.store.message(id)?.status == .failed }
+        #expect(test.transports.dropFirst().allSatisfy { $0.sent.isEmpty })
+    }
+
     // MARK: - Late answers
 
     @Test("spec:message-history/late-refusal-leaves-the-message-not-sent",

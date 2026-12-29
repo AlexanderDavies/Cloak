@@ -117,8 +117,8 @@ conversation list:
 **Connection.** `Messaging` runs one connection for the whole app (`ServerConnection`), whichever screen shows, and
 tells the screens what happens through `MessageEvents`. It connects when the app comes to the front. A lost connection,
 or a failed attempt, is followed by another by itself after 1, 2, 4, 8, 16 and then 30 seconds, each up to a fifth
-shorter at random; at once when the network returns, the app comes to the front, the user signs in again or pulls the
-list down. It pings the server every 30 seconds, after a missed receipt, and at once when the network returns while the
+shorter at random (the waits start again at 1 second only after a connection has lasted 30 seconds); at once when the
+network returns, the app comes to the front, the user signs in again or pulls the list down. It pings the server every 30 seconds, after a missed receipt, and at once when the network returns while the
 connection is open, because that may have been made over the network that is gone; without an answer within 5 seconds the
 connection counts as lost. The app lock does not close it. In the background it closes once the messages being tried
 have their answer, or stays open when the time iOS grants ends first, and iOS then suspends the app. After 3 seconds
@@ -148,7 +148,8 @@ tries take about a minute. The number of failed tries is stored, the wait is not
 soon as the app is connected. Three things use up no try:
 
 - **No connection.** The message waits ("Waiting to send"), and so do those behind it. A try that failed on a connection
-  that turns out to be lost does not count either.
+  that turns out to be lost does not count either. A server that cannot store messages for now closes with code 4503,
+  which counts as a lost connection, not as closed on the message; the 24 hours still apply.
 - **An ended sign-in.** When the keys cannot be fetched because of it, the contact's messages wait until the user has
   signed in again or a new connection opens.
 - **Changed keys.** When the server refuses a message because the contact has new keys, or the stored key is not the

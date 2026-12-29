@@ -47,7 +47,8 @@ struct SessionAgeTests {
     }
 
     /// Alice's app stays open from the first message on. Encrypting uses the real time, which is that of ``today``.
-    @Test @MainActor func unansweredFor31Days_whileTheAppStaysOpen_getsOneNewSession() async throws {
+    @Test("spec:messaging/unanswered-session-gets-new-keys") @MainActor
+    func unansweredFor31Days_whileTheAppStaysOpen_getsOneNewSession() async throws {
         let (alice, bob) = (try Install("alice"), try Install("bob"))
         let today = Date()
         let time = OSAllocatedUnfairLock(initialState: today.addingTimeInterval(-31 * Self.day))

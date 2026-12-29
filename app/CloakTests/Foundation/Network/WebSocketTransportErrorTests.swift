@@ -10,7 +10,7 @@ import Testing
     }
 
     /// 0, 1006 and 1015 mean that no close frame came.
-    @Test(arguments: [0, 1001, 1006, 1012, 1015])
+    @Test(arguments: [0, 1001, 1006, 1012, 1015, 4503])
     func goingAwayRestartOrNoFrame_isNot(code: Int) {
         #expect(WebSocketTransportError(closeCode: code) == nil)
     }

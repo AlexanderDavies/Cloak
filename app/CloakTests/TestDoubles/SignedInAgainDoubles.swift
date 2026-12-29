@@ -227,6 +227,11 @@ final class ScriptedTransport: MessageTransport {
     /// The server closes the connection because of what it was sent.
     func closeByServer() { endReading(throwing: WebSocketTransportError.closedByServer) }
 
+    /// The server closes the connection with this code, reported as `WebSocketMessageTransport` reports it.
+    func close(code: Int) {
+        endReading(throwing: WebSocketTransportError(closeCode: code) ?? URLError(.networkConnectionLost))
+    }
+
     func endReading(throwing error: (any Error)?) { inboundContinuation?.finish(throwing: error) }
 }
 
