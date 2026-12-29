@@ -2,28 +2,28 @@ import Foundation
 import Testing
 @testable import Cloak
 
+/// A scheduler whose results are counted, so that a test can wait for one.
+@MainActor
+private final class Scenario {
+    let scheduler: SyncScheduler
+    let sync: GatedSync
+    let synced = EventCount()
+    private(set) var outcomes: [BacklogSyncOutcome] = []
+
+    init(_ outcomes: [BacklogSyncOutcome], gated: Bool, clock: ManualClock) {
+        sync = GatedSync(outcomes, gated: gated)
+        scheduler = SyncScheduler(sync: sync, clock: clock, backoff: Backoff(jitter: { 1 }))
+        scheduler.onSynced = { [weak self] result in
+            self?.outcomes.append(result.outcome)
+            self?.synced.record()
+        }
+    }
+}
+
 @MainActor
 @Suite(.timeLimit(.minutes(1)))
 struct SyncSchedulerTests {
     private let clock = ManualClock()
-
-    /// A scheduler whose results are counted, so that a test can wait for one.
-    @MainActor
-    private final class Scenario {
-        let scheduler: SyncScheduler
-        let sync: GatedSync
-        let synced = EventCount()
-        private(set) var outcomes: [BacklogSyncOutcome] = []
-
-        init(_ outcomes: [BacklogSyncOutcome], gated: Bool, clock: ManualClock) {
-            sync = GatedSync(outcomes, gated: gated)
-            scheduler = SyncScheduler(sync: sync, clock: clock, backoff: Backoff(jitter: { 1 }))
-            scheduler.onSynced = { [weak self] result in
-                self?.outcomes.append(result.outcome)
-                self?.synced.record()
-            }
-        }
-    }
 
     private func scenario(_ outcomes: [BacklogSyncOutcome] = [], gated: Bool = false) -> Scenario {
         Scenario(outcomes, gated: gated, clock: clock)
@@ -169,6 +169,25 @@ struct SyncSchedulerTests {
         #expect(clock.sleeping == 0)
     }
 
+    /// A fetch that does not reach the server says nothing about the store.
+    @Test(arguments: [false, true])
+    func unreachableAfterAStoreFailure_staysBlockedUntilAFetchCompletes(liveMessage: Bool) async {
+        let outcomes: [BacklogSyncOutcome] = [.unreachable, .completed]
+        let test = await settled(then: liveMessage ? outcomes : [.blocked] + outcomes)
+        if liveMessage {
+            test.scheduler.storeFailed()
+        } else {
+            await test.scheduler.syncNow()
+        }
+
+        await test.scheduler.syncNow()
+        #expect(test.scheduler.isFailing)
+        #expect(test.scheduler.isBlocked)
+
+        await test.scheduler.syncNow()
+        #expect(!test.scheduler.isBlocked)
+    }
+
     /// A live message is withheld from the backlog for the settle window, so an earlier repeat cannot bring it back.
     @Test func storeFailed_isFetchedWithBackoff_andAgainAfterTheSettleWindow() async {
         let test = await settled(then: [])
@@ -229,7 +248,8 @@ struct SyncSchedulerTests {
     // MARK: - Failing for long
 
     @Test func failingFor3Seconds_isLong_untilTheConnectionCloses() async {
-        let test = await settled(then: [.unreachable, .unreachable])
+        // The repeat due at the 3 seconds fails too, or its success would end the long failure at once.
+        let test = await settled(then: [.unreachable, .unreachable, .unreachable])
         await test.scheduler.syncNow()
         await clock.sleeps.wait(for: 3)
         await expectFetch(test, after: .seconds(1), number: 4)

@@ -12,7 +12,8 @@ final class SyncScheduler {
 
     /// The last fetch could not reach the server.
     private(set) var isFailing = false
-    /// The last fetch could not save, or a live message could not be saved since.
+    /// Saving failed, in a fetch or for a live message, and no fetch has completed since. One that cannot reach the
+    /// server says nothing about the store.
     private(set) var isBlocked = false
     /// Fetching has been failing to reach the server for 3 seconds, while the connection is open.
     private(set) var hasBeenFailingLong = false
@@ -91,9 +92,9 @@ final class SyncScheduler {
 
     private func take(_ outcome: BacklogSyncOutcome) {
         isFailing = outcome == .unreachable
-        isBlocked = outcome == .blocked
         switch outcome {
         case .completed:
+            isBlocked = false
             backoff.reset()
             nextRepeat?.cancel()
             nextRepeat = nil
@@ -102,6 +103,7 @@ final class SyncScheduler {
             startLongFailureTimer()
             repeatLater()
         case .blocked:
+            isBlocked = true
             endLongFailure()
             repeatLater()
         }
