@@ -1,8 +1,8 @@
 # Current state
 
-- **Updated:** 2026-12-30T07:49
+- **Updated:** 2026-12-30T08:09
 - **Phase:** feature
 - **Active change:** 2026-12-29-offline-delivery-app
-- **Current step:** definition of done: task 11's app part built, server review fixes under way
-- **Next step:** check the server fixes, run the gates, then every reviewer re-reviews from 5d5575c and records again
+- **Current step:** definition of done: review round 2
+- **Next step:** record the verdicts of round 2, then ledger, commit, memory, archive, gate, push and PR
 - **Execution ledger:** .superpowers/sdd/2026-12-29-offline-delivery-app/progress.md

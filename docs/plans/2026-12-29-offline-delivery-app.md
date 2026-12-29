@@ -244,6 +244,15 @@ Swift Testing. No new dependency.
 | 2026-12-30 | added | `server/README.md` also got the two sentences that part 1 left for the next change there: the offset reset and the `NaN` age gauge. |
 | 2026-12-30 | deviation | Task 11: close code 4503 instead of 1013. A trial on macOS and on the iOS 26.5 simulator showed that URLSession reports 1012, 1013 and 1014 as 1005 without a reason, and 1001, 1008, 1009, 1011 and 4000 and above as sent. |
 | 2026-12-30 | added | Task 11: the wait for a free database connection is 3 s (was 30 s) and for an answer 7 s (was 10 s), for the whole server, because the app gives up on a receipt after 10 s. `DeliveryOutages`, shared with the Kafka consumer, now knows lock timeouts, collisions and a failed rollback, and no longer takes a program limit or a dropped database for an outage. |
+| 2026-12-30 | deferred | DoD round 1: minor (deferred): SignInView, SetupKeysView and StartConversationView still use .red (3.57:1 on white); older, not in this change |
+| 2026-12-30 | deferred | DoD round 1: minor (deferred): a switch from Wi-Fi to mobile data that iOS does not report as away and back is noticed only by the next ping (up to 35 s); needs a real iPhone |
+| 2026-12-30 | deferred | DoD round 1: minor (deferred): after a failed store read, one more read can run just after the queue has ended; harmless |
+| 2026-12-30 | ruling | Task 11: Ruling: close code 4503 instead of 1013, because URLSession reports 1013 as 1005 (tried on macOS and iOS 26.5) — the contract is unreleased — spec, contract and plan amended at 66a1d5ebab3f |
+| 2026-12-30 | ruling | Task 11: Ruling: the two server-wide database timeouts and the corrected outage classification are accepted — with the old ones the app gives up before it hears of the outage — under load a REST call now fails after 3 s without a free connection |
+| 2026-12-30 | deferred | Task 11: minor (deferred): a commit that takes 7 to 10 s is now cut off where it was not before; the repeat is answered "accepted", and the other statements are safe to repeat |
+| 2026-12-30 | ruling | Task 11: Ruling: its app part gets no review of its own; the code, spec and iOS reviewers of round 2 review it with the other fixes (5d5575c..HEAD) — it is small, and they follow at once |
+| 2026-12-30 | ruling | Task 11: Ruling: these fixes are re-reviewed in round 2 by the Spring Boot, Kafka and code reviewers |
+| 2026-12-30 | deferred | Task 11: minor (deferred): in the Kafka consumer's reads a failed rollback still counts as an outage, as before |
 
 ---
 
