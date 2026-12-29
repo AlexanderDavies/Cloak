@@ -246,10 +246,27 @@ import Testing
     @Test func pageWithoutProgress_isFetchedOnce() async {
         let client = FakeMessageHistoryClient(pages: [BacklogPage(messages: [], hasMore: true)])
 
-        _ = await sync(client)
+        #expect(await sync(client) == .completed)
 
         #expect(client.requestedCursors.count == 1)
         #expect(cursor.highWaterMark() == nil)
+    }
+
+    /// The mark is where it was, so the pages that follow cannot be asked for. Nor is the sync over: saying so would
+    /// use up the one explanation of earlier messages.
+    @Test(arguments: [true, false])
+    func cursorCannotBeSaved_isBlocked(hasMore: Bool) async throws {
+        let expiry = FakeExpiryStore()
+        let client = FakeMessageHistoryClient(pages: [BacklogPage(
+            messages: [try bobWrites("one", id: "m1", cursor: "cur-1")], hasMore: hasMore,
+            hasMessagesForEarlierKeys: true)])
+        try phone.refuse("INSERT ON backlog_cursor")
+
+        #expect(await sync(client, expiry: expiry) == .blocked)
+
+        #expect(client.requestedCursors.count == 1)
+        #expect(expiry.notes.isEmpty)
+        #expect(!cursor.isToldAboutEarlierMessages())
     }
 
     @Test func moreThanOnePage_isFetchedWithTheAdvancedCursor() async throws {

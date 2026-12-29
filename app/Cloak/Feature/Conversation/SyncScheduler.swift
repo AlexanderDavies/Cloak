@@ -29,6 +29,8 @@ final class SyncScheduler {
     /// The wait before a failed fetch is made again.
     @ObservationIgnored private(set) var nextRepeat: Task<Void, Never>?
     @ObservationIgnored private var settleFetch: Task<Void, Never>?
+    /// Whether the settle fetch is waiting for a running one. A test awaits it, so as to close the connection then.
+    @ObservationIgnored private(set) var isSettleFetchWaiting = false
     @ObservationIgnored private var longFailureTimer: Task<Void, Never>?
 
     init(sync: any BacklogSyncing, clock: any Clock<Duration>, backoff: Backoff) {
@@ -125,7 +127,11 @@ final class SyncScheduler {
         settleFetch = Task {
             guard await waited(Self.settleWindow) else { return }
             // One already running began too early to see what has settled since.
-            await run?.value
+            if let run {
+                isSettleFetchWaiting = true
+                await run.value
+                isSettleFetchWaiting = false
+            }
             guard !Task.isCancelled else { return }
             await syncNow()
         }

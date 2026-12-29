@@ -73,10 +73,11 @@ import Foundation
         #expect(page.messagesExpiredAt == nil)
     }
 
-    /// The page's messages matter more than the notice.
-    @Test func unreadableExpiryTime_readsNil_andKeepsThePage() async throws {
+    /// The page's messages matter more than the notice: failing the page would have it fetched again for ever.
+    @Test(arguments: [#""yesterday""#, "1798340645", "true", "[]", "{}"])
+    func unreadableExpiryTime_readsNil_andKeepsThePage(value: String) async throws {
         let page = try await fetchPage("""
-        { "data": { "messages": [], "hasMore": true, "messagesExpiredAt": "yesterday" } }
+        { "data": { "messages": [], "hasMore": true, "messagesExpiredAt": \(value) } }
         """)
 
         #expect(page.messagesExpiredAt == nil)
@@ -105,6 +106,7 @@ import Foundation
 
         let request = try #require(stub.lastRequest)
         #expect(request.httpMethod == "GET")
+        #expect(request.timeoutInterval == 15)
         #expect(request.url?.path == "/v1/messages")
         #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer my-token")
         let requestURL = try #require(request.url)

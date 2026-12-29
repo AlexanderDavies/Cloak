@@ -274,10 +274,8 @@ struct SyncSchedulerTests {
         clock.advance(by: .milliseconds(999))
         await test.scheduler.syncNow()
 
-        // The 3 seconds are not counted any more.
-        clock.advance(by: .seconds(3))
-        await clock.sleeps.wait(for: 3)
-
+        // The 3 seconds are not counted any more: all that can be left asleep is the repeat.
+        #expect(clock.sleeping == (outcome == .completed ? 0 : 1))
         #expect(!test.scheduler.hasBeenFailingLong)
     }
 
@@ -333,5 +331,52 @@ struct SyncSchedulerTests {
         test.scheduler.end()
 
         #expect(clock.sleeping == 0)
+    }
+}
+
+// MARK: - The settle fetch behind a running one
+
+extension SyncSchedulerTests {
+    /// Open, with the first fetch still running and the settle window over.
+    private func settleFetchWaiting() async -> Scenario {
+        let test = scenario(gated: true)
+        test.scheduler.connectionChanged(isOpen: true)
+        await test.sync.started.wait(for: 1)
+        await clock.sleeps.wait(for: 1)
+        clock.advance(by: .seconds(4))
+        while !test.scheduler.isSettleFetchWaiting, !Task.isCancelled { await Task.yield() }
+        return test
+    }
+
+    /// Lets the running fetch end, and returns once the settle fetch behind it has decided what to do.
+    private func endRunningFetch(_ test: Scenario) async {
+        test.sync.release()
+        while test.scheduler.isSettleFetchWaiting, !Task.isCancelled { await Task.yield() }
+    }
+
+    @Test func closedWhileTheSettleFetchWaits_nothingFollows() async {
+        let test = await settleFetchWaiting()
+
+        test.scheduler.connectionChanged(isOpen: false)
+        await endRunningFetch(test)
+
+        #expect(test.scheduler.run == nil)
+        #expect(test.sync.started.count == 1)
+    }
+
+    /// Reopening has its own settle fetch, a whole window later.
+    @Test func reopenedWhileTheSettleFetchWaits_onlyTheNewOneFollows() async {
+        let test = await settleFetchWaiting()
+
+        test.scheduler.connectionChanged(isOpen: false)
+        test.scheduler.connectionChanged(isOpen: true)
+        await endRunningFetch(test)
+
+        #expect(test.scheduler.run == nil)
+        await clock.sleeps.wait(for: 2)
+        clock.advance(by: .seconds(4))
+        await test.sync.started.wait(for: 2)
+        test.sync.release()
+        await test.synced.wait(for: 2)
     }
 }

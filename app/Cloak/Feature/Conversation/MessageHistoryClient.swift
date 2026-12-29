@@ -39,16 +39,26 @@ extension BacklogPage {
     init(from decoder: any Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         let earlierKeys = try fields.decodeIfPresent(Bool.self, forKey: .hasMessagesForEarlierKeys)
-        let expiredAt = try fields.decodeIfPresent(String.self, forKey: .messagesExpiredAt)
         self.init(
             messages: try fields.decode([BacklogMessage].self, forKey: .messages),
             hasMore: try fields.decode(Bool.self, forKey: .hasMore),
             hasMessagesForEarlierKeys: earlierKeys ?? false,
-            messagesExpiredAt: expiredAt.flatMap(Self.instant))
+            messagesExpiredAt: Self.expiryTime(in: fields))
     }
 
-    /// An ISO 8601 instant, with or without a fraction of a second. One that cannot be read costs the notice, not the
-    /// page's messages.
+    /// Missing or null is none. So is one that cannot be read: it costs the notice, not the page's messages.
+    private static func expiryTime(in fields: KeyedDecodingContainer<CodingKeys>) -> Date? {
+        do {
+            guard let text = try fields.decodeIfPresent(String.self, forKey: .messagesExpiredAt) else { return nil }
+            if let time = instant(text) { return time }
+        } catch {
+            // Not a string.
+        }
+        Log.logger(category: "network").error("Unreadable message expiry time")
+        return nil
+    }
+
+    /// An ISO 8601 instant, with or without a fraction of a second.
     private static func instant(_ text: String) -> Date? {
         for fractional in [true, false] {
             do {
@@ -57,7 +67,6 @@ extension BacklogPage {
                 continue
             }
         }
-        Log.logger(category: "network").error("Unreadable message expiry time")
         return nil
     }
 }
@@ -70,6 +79,7 @@ protocol MessageHistoryClient: Sendable {
 /// is logged with the server's codes and `traceId` and rethrown unchanged.
 struct HTTPMessageHistoryClient: MessageHistoryClient {
     private static let log = Log.logger(category: "network")
+    private static let timeout: TimeInterval = 15
 
     let baseURL: URL
     let runner: HTTPGetRunner
@@ -83,7 +93,7 @@ struct HTTPMessageHistoryClient: MessageHistoryClient {
         if let cursor { items.append(URLQueryItem(name: "cursor", value: cursor)) }
         components.queryItems = items
         guard let url = components.url else { preconditionFailure("URLComponents must produce a URL") }
-        var request = URLRequest(url: url)
+        var request = URLRequest(url: url, timeoutInterval: Self.timeout)
         request.httpMethod = "GET"
         request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
         do {

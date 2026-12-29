@@ -62,6 +62,12 @@ struct BacklogSync: BacklogSyncing {
                 guard receive(page.messages) else {
                     return BacklogSyncResult(outcome: .blocked, explainsEarlierMessages: false)
                 }
+                let moved = cursor.highWaterMark() != before
+                // `advance` never throws: a mark that stayed behind the page's messages is how its failure shows.
+                guard moved || page.messages.isEmpty else {
+                    Self.log.error("The backlog cursor did not move past a page")
+                    return BacklogSyncResult(outcome: .blocked, explainsEarlierMessages: false)
+                }
                 if !page.hasMore {
                     do {
                         try expiry.note(page.messagesExpiredAt, isBaseline: isBaseline)
@@ -70,9 +76,8 @@ struct BacklogSync: BacklogSyncing {
                     }
                     explainsEarlierMessages = settleEarlierMessages(lastPage: page)
                 }
-                // A cursor write that silently fails (or an empty hasMore:true page) would otherwise
-                // re-fetch the same page forever, since `advance` is fail-safe and never throws.
-                guard cursor.highWaterMark() != before else { break }
+                // An empty hasMore: true page is the server's fault, and would otherwise be fetched for ever.
+                guard moved else { break }
                 hasMore = page.hasMore
             }
         } catch {
