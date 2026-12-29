@@ -47,6 +47,8 @@ private extension ChatBubble {
     /// Shown for one inbound message that cannot be opened; the error's own text never reaches the screen.
     private static let unreadableMessage = "A message couldn't be opened on this device and was skipped."
     private static let sendFailedMessage = "Your message couldn't be sent."
+    private static let historyFailedMessage =
+        "Couldn't load this conversation from this device. Reopen it to retry."
 
     /// Ordered (by `sentAt`) list of message bubbles in this thread.
     private(set) var bubbles: [ChatBubble] = []
@@ -152,9 +154,10 @@ private extension ChatBubble {
                 let shown = Set(bubbles.map(\.id))
                 stored.filter { !shown.contains($0.id) }.forEach(insert)
             }
+            clearError(Self.historyFailedMessage)
         } catch {
             Self.log.error("History read failed \(Log.kind(of: error), privacy: .public)")
-            self.error = "Couldn't load this conversation from this device. Reopen it to retry."
+            self.error = Self.historyFailedMessage
         }
     }
 
@@ -181,7 +184,7 @@ private extension ChatBubble {
             self.error = Self.sendFailedMessage
             return false
         }
-        clearSendError()
+        clearError(Self.sendFailedMessage)
         return true
     }
 
@@ -196,12 +199,13 @@ private extension ChatBubble {
             self.error = Self.sendFailedMessage
             return
         }
-        clearSendError()
+        clearError(Self.sendFailedMessage)
         showAtItsNewTime(messageId)
     }
 
-    private func clearSendError() {
-        if error == Self.sendFailedMessage { error = nil }
+    /// Another error stays until its own cause is over.
+    private func clearError(_ message: String) {
+        if error == message { error = nil }
     }
 
     /// Only the store knows the message's new time. When it cannot be read, the message is queued all the same and

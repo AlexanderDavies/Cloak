@@ -93,7 +93,7 @@ Message bubbles use `radius-md` with a single tightened corner (5) on the "tail"
 - **Button — primary:** `primary` fill, `on-primary` text, `radius-sm`, `space-3` vertical padding, Headline/Body weight. Pressed → `primary-pressed`.
 - **Button — secondary:** `surface` fill or tinted `primary` at low opacity; `primary` text.
 - **Text input:** `surface` fill, `separator` border, `radius-sm`, `text-tertiary` placeholder.
-- **Message bubble:** outgoing = `primary`/`on-primary`; incoming = `surface`/`text-primary`; radii per Shape.
+- **Message bubble:** outgoing = `primary` (the `BrandPrimary` asset colour)/`on-primary`; incoming = `surface`/`text-primary`; radii per Shape.
 - **Avatar:** `radius-full`; initials on `primary` when no image.
 - **Chip / badge:** `radius-xs`; e.g. "Encrypted" = `success` text on `success` @15% fill.
 - **List row (conversation):** avatar + Headline name + Subheadline preview + Footnote timestamp; `space-4` padding. When the latest message was not sent, `exclamationmark.circle.fill` in red stands before the preview, which reads "Not sent: " and the message, on up to 3 lines at accessibility text sizes and 1 otherwise. No other state is marked in the list.
@@ -112,7 +112,8 @@ The outgoing-message lifecycle, using a **progressive green fill** so the langua
 | Read | **filled** green circle | "Read" | `success` / `success-text-on-light` |
 | Not sent | red circle with **!** | "Not sent" + **Try again** (not for one that was rejected or is too long) | `danger` / `danger-text-on-light` |
 
-In the chat the states sit on the outgoing bubble, so their text is white there. "Try again" is a text button under the
+In the chat the states sit on the outgoing bubble, so their text is `on-primary` there, as is the time: at 75% opacity,
+which is 4.6:1 on `primary`, except "Not sent", which is at full strength. "Try again" is a text button under the
 bubble, at least 44 × 44 pt, in the `TextAction` asset colour (`primary` on light, `#BF5AF2` on dark, where `primary`
 is too dim to read). "Sent" shows on the latest outgoing message only; the other states show on every message.
 
@@ -125,8 +126,12 @@ The count of messages that couldn't be opened comes first, because it counts as 
 | Line | Look | VoiceOver |
 |------|------|-----------|
 | Count of messages that couldn't be opened (`UnopenedNoticeView`) | `ProblemTextView` | Said when it appears and when it rises, on the screen in front |
-| Something went wrong, such as a failed read or save | `ProblemTextView`: centred caption in red, which wraps | Read like any text |
+| Something went wrong, such as a failed read or save | `ProblemTextView`: centred caption in the `TextDanger` asset colour (`danger-text-on-light` on light, 4.8:1; `danger` on dark, 5.6:1), which wraps | Read like any text |
 | "Connecting…" after 3 seconds without a connection, or of fetches that cannot reach the server (`ConnectingLineView`) | Quiet: centred footnote in `text-secondary` | Said once per outage, by the screen in front |
+
+In the compose bar, above the text field, a line says when the text is too long to send. It looks like a notice
+(`NoticeTextView`), and VoiceOver says it once each time it appears, on the screen in front. The Send button is a symbol
+without text, labelled "Send" for VoiceOver, whose target of at least 44 × 44 pt reaches beyond the symbol.
 
 ## Accessibility
 

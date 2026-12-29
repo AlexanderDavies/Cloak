@@ -5,6 +5,8 @@ import SwiftUI
 /// Pure view — all behaviour lives in ``ChatThreadViewModel`` (verified by units);
 /// excluded from coverage (keel-ios:testing).
 struct ChatThreadView: View {
+    private static let sendTitle: LocalizedStringResource = "Send"
+
     @State var model: ChatThreadViewModel
     @State var composer = Composer()
     var announce: @MainActor (String) -> Void = ConnectingLineView.announce
@@ -108,22 +110,36 @@ struct ChatThreadView: View {
 
     private var composeBar: some View {
         VStack(spacing: 4) {
-            if let notice = composer.notice { NoticeTextView(text: Text(notice)) }
+            if let notice = composer.notice {
+                NoticeTextView(text: Text(notice))
+                    .onChange(of: isInFront, initial: true) {
+                        if isInFront, let text = composer.takeAnnouncement() { announce(text) }
+                    }
+            }
             HStack(spacing: 8) {
                 TextField("Message", text: $composer.draft)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit { sendDraft() }
-                Button(action: sendDraft) {
-                    Image(systemName: "arrow.up.circle.fill")
-                        .font(.title2)
-                }
-                // A tint, not a foreground style, which would look the same while disabled.
-                .tint(.purple)
-                .disabled(!composer.canSend)
+                // The button lies over its hidden symbol, so that its larger target does not make the bar taller.
+                sendSymbol.hidden().overlay { sendButton }
             }
         }
         .padding()
         .background(.regularMaterial)
+    }
+
+    private var sendSymbol: some View { Image(systemName: "arrow.up.circle.fill").font(.title2) }
+
+    private var sendButton: some View {
+        Button(action: sendDraft) {
+            sendSymbol
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        // A tint, not a foreground style, which would look the same while disabled.
+        .tint(.purple)
+        .disabled(!composer.canSend)
+        .accessibilityLabel(Text(Self.sendTitle))
     }
 
     private func sendDraft() {
@@ -156,7 +172,7 @@ private struct ListEnd: Equatable {
 // MARK: - ListBottom
 
 /// The bottom of the visible part of the list, for the last bubble to say whether it ends above it.
-private struct ListBottom {
+struct ListBottom {
     static let space = "messages"
     /// The list still counts as at its end when a line under the compose bar has taken this much of it.
     private static let slack: CGFloat = 44
@@ -206,7 +222,7 @@ private struct DayHeaderView: View {
 
 /// The time (and, where shown, the state's glyph + label) sits inside the bubble on its own line
 /// beneath the text, right-aligned. "Try again" sits under the bubble.
-private struct ChatBubbleView: View {
+struct ChatBubbleView: View {
     private static let tryAgainTitle: LocalizedStringResource = "Try again"
 
     let bubble: ChatBubble
@@ -226,7 +242,7 @@ private struct ChatBubbleView: View {
                 }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
-                    .background(bubble.isMine ? Color.purple : Color(.systemGray5))
+                    .background(bubble.isMine ? Color(.brandPrimary) : Color(.systemGray5))
                     .foregroundStyle(bubble.isMine ? Color.white : Color.primary)
                     .clipShape(RoundedRectangle(cornerRadius: 16))
                     .accessibilityElement(children: .ignore)

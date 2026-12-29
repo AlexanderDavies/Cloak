@@ -11,6 +11,7 @@ final class Composer {
     private(set) var canSend = false
     /// Why a text that is not blank cannot be sent.
     private(set) var notice: LocalizedStringResource?
+    @ObservationIgnored private var isNoticeAnnounced = false
 
     /// The draft without the space around it.
     private var text: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -21,11 +22,19 @@ final class Composer {
         draft = ""
     }
 
+    /// The notice, if VoiceOver has not said it since it appeared.
+    func takeAnnouncement() -> String? {
+        guard let notice, !isNoticeAnnounced else { return nil }
+        isNoticeAnnounced = true
+        return String(localized: notice)
+    }
+
     private func judge() {
         let text = text
         // Only the size counts, which does not depend on the moment.
         let isTooLong = MessageContent(sentAt: Date(), text: text).isTooLong
         canSend = !text.isEmpty && !isTooLong
         notice = isTooLong ? Self.tooLong : nil
+        if !isTooLong { isNoticeAnnounced = false }
     }
 }

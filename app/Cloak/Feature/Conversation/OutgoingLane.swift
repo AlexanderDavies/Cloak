@@ -34,7 +34,8 @@ final class OutgoingLane {
         var failures: Int
         /// A try was started since the message joined.
         var hasBegun = false
-        /// The contact's keys were fetched because of this message, which is done once: refused again, it fails.
+        /// The contact's keys were fetched because of this message over the current connection, which is done once:
+        /// refused again, it fails.
         var hasFetchedKeys = false
         /// The state last told.
         var told: OutgoingState?
@@ -157,9 +158,11 @@ final class OutgoingLane {
 
     // MARK: - What happens meanwhile
 
-    /// Whatever was under way over an earlier connection no longer counts. A new one proves that the user is signed in.
+    /// Whatever was under way over an earlier connection no longer counts, nor do keys fetched then: the contact may
+    /// have changed them again since. A new connection proves that the user is signed in.
     func connectionOpened() {
         needsSignIn = false
+        if !entries.isEmpty { entries[0].hasFetchedKeys = false }
         connectionLost(.lost)
     }
 

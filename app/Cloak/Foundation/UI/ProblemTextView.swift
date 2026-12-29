@@ -9,7 +9,7 @@ struct ProblemTextView: View {
     var body: some View {
         text
             .font(.caption)
-            .foregroundStyle(.red)
+            .foregroundStyle(Color(.textDanger))
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal)

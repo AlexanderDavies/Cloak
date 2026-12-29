@@ -301,6 +301,31 @@ import Testing
     @Test func backlogCannotBeFetched_isUnreachable() async {
         #expect(await sync(FailingMessageHistoryClient()) == .unreachable)
     }
+
+    /// The second request is refused, and the token cannot be renewed.
+    @Test func laterPageCannotBeFetched_isLoggedWithItsKind_andTheFirstPageIsKept() async throws {
+        let client = FakeMessageHistoryClient(pages: [
+            BacklogPage(messages: [try bobWrites("secret words", id: "m1", cursor: "cur-1")], hasMore: true)
+        ], refusedRequest: 2)
+        let start = Date()
+
+        let result = await BacklogSync(
+            client: client, receiver: phone.receiver, cursor: cursor, confirmations: FakeHistoryConfirmations(),
+            expiry: FakeExpiryStore(), tokens: EndedSignIn()
+        ).sync()
+
+        #expect(result.outcome == .unreachable)
+        #expect(cursor.highWaterMark() == "cur-1")
+        // Other suites log to this category at the same time, but none of them ends a sign-in.
+        let kind = Log.kind(of: RenewalError.rejected)
+        #expect(try logged(category: "backlog", since: start).contains("Backlog fetch failed page=2 \(kind)"))
+    }
+}
+
+/// Its token is refused, and so is the renewal.
+private struct EndedSignIn: AccessTokens {
+    func token() async throws -> String { "ended" }
+    func token(replacing refused: String) async throws -> String { throw RenewalError.rejected }
 }
 
 private extension BacklogMessage {

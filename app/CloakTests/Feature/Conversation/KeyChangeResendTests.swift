@@ -322,3 +322,49 @@ import Testing
         #expect(try !logged(since: start).contains { $0.contains("secret words") })
     }
 }
+
+// MARK: - Refused over more than one connection
+
+extension KeyChangeResendTests {
+    /// Bob changes his keys twice, the second time while Alice has no connection.
+    @Test func keysChangeAgainBetweenConnections_areFetchedAgain() async throws {
+        let chat = try KeyChangeQueue()
+        try await sentAgainWithoutReceipt(chat)
+
+        chat.test.queue.connectionLost(.lost)
+        chat.server.withheld = []
+        chat.server.withholdsReceipts = false
+        try chat.bobReinstalls()
+        chat.test.queue.connectionOpened()
+        await chat.test.wait(for: "m1 sent")
+
+        #expect(chat.server.fetches.count == 2)
+        #expect(chat.test.link.writes.count == 4)
+        #expect(try chat.server.openStored().last == "m1")
+    }
+
+    /// Each connection allows one fetch, so a server that always refuses ends it on the first that lasts.
+    @Test func refusedTwiceOnALaterConnection_isNotSent() async throws {
+        let chat = try KeyChangeQueue()
+        try await sentAgainWithoutReceipt(chat)
+
+        chat.test.queue.connectionLost(.lost)
+        chat.server.withheld = []
+        chat.server.withholdsReceipts = false
+        chat.server.refusesEverything = true
+        chat.test.queue.connectionOpened()
+        await chat.test.wait(for: "m1 failed")
+
+        #expect(chat.server.fetches.count == 2)
+        #expect(chat.test.link.writes.count == 4)
+    }
+
+    /// "m1" was refused and written again with the new keys, which was not answered yet.
+    private func sentAgainWithoutReceipt(_ chat: KeyChangeQueue) async throws {
+        try chat.bobReinstalls()
+        _ = try await chat.addWithoutReceipt("m1")
+        chat.server.withholdsReceipts = true
+        chat.giveReceipts()
+        await chat.test.link.writes.wait(for: 2)
+    }
+}

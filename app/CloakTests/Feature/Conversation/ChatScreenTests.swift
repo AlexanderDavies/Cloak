@@ -197,17 +197,6 @@ import UIKit
 
         try await window.untilDrawn("the button") { list.contentSize.height > height + 40 && list.isAtEnd }
     }
-
-    // MARK: - Composing
-
-    @Test func tooLongDraft_showsWhyItCannotBeSent() async throws {
-        let composer = Composer()
-        composer.draft = String(repeating: "a", count: MessageContent.maximumSize)
-        let window = try TestWindow(ChatThreadView(model: test.makeChat(), composer: composer))
-        defer { window.close() }
-
-        _ = try await window.text(showing: "This message is too long. Shorten it to send.")
-    }
 }
 
 // MARK: - Too long to try again
@@ -263,6 +252,40 @@ extension ChatScreenTests {
         chat.tryAgain("lost")
 
         #expect(chat.bubbles.map(\.state) == [.waiting])
+    }
+}
+
+// MARK: - An unreadable history that can be read again
+
+extension ChatScreenTests {
+    private static let unreadable = "Couldn't load this conversation from this device. Reopen it to retry."
+
+    /// Every sync reads the history again.
+    @Test func historyReadAgain_takesTheErrorAway() async throws {
+        try test.save("hello", at: 1)
+        let repository = BreakableThreads(test.repository)
+        repository.isBroken = true
+        let chat = test.makeChat(repository: repository)
+        chat.open()
+        await test.fetch()
+        #expect(chat.error == Self.unreadable)
+
+        repository.isBroken = false
+        await test.fetch()
+
+        #expect(chat.error == nil)
+        #expect(texts(chat) == ["hello"])
+    }
+
+    @Test func historyReadAgain_keepsAnotherError() async throws {
+        let chat = test.openChat()
+        await test.fetch()
+        test.store.failing = [.enqueue]
+        chat.send("hello")
+
+        await test.fetch()
+
+        #expect(chat.error == "Your message couldn't be sent.")
     }
 }
 

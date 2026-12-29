@@ -118,7 +118,8 @@ conversation list:
 tells the screens what happens through `MessageEvents`. It connects when the app comes to the front. A lost connection,
 or a failed attempt, is followed by another by itself after 1, 2, 4, 8, 16 and then 30 seconds, each up to a fifth
 shorter at random; at once when the network returns, the app comes to the front, the user signs in again or pulls the
-list down. It pings the server every 30 seconds, and after a missed receipt; without an answer within 5 seconds the
+list down. It pings the server every 30 seconds, after a missed receipt, and at once when the network returns while the
+connection is open, because that may have been made over the network that is gone; without an answer within 5 seconds the
 connection counts as lost. The app lock does not close it. In the background it closes once the messages being tried
 have their answer, or stays open when the time iOS grants ends first, and iOS then suspends the app. After 3 seconds
 without a connection, or of fetches that cannot reach the server, the list and an open chat show "Connecting…".
@@ -133,7 +134,8 @@ contact waits for another. A message ends in one of these ways:
 - **Sent:** the server's receipt says "accepted". That counts whenever it comes, also for a message already marked not
   sent.
 - **Not sent, with "Try again":** 5 tries failed, or 24 hours passed since it was written or last tried again by hand,
-  time with Cloak closed included; or the server refused it for changed keys although the new ones had been fetched.
+  time with Cloak closed included; or the server refused it for changed keys although the new ones had been fetched
+  over the same connection.
   "Try again" sends it with the same id, 5 new tries and 24 new hours, and moves it to the end of the chat with the new
   time.
 - **Not sent, without it:** the server rejected it, or it is too long.
@@ -150,10 +152,12 @@ soon as the app is connected. Three things use up no try:
 - **An ended sign-in.** When the keys cannot be fetched because of it, the contact's messages wait until the user has
   signed in again or a new connection opens.
 - **Changed keys.** When the server refuses a message because the contact has new keys, or the stored key is not the
-  session's, the app fetches the new keys, starts a new session and sends the message again with the same id, once.
+  session's, the app fetches the new keys, starts a new session and sends the message again with the same id, once for
+  each connection.
 
 Its time and text together may be 40,000 bytes before encryption (`MessageContent.maximumSize`), so that every frame
-stays under the server's 64 KB. Over that, Send is disabled and a line says why (`Composer`).
+stays under the server's 64 KB. Over that, Send is disabled and a line says why (`Composer`), which
+VoiceOver says when it appears.
 
 **App lock.** Cloak locks when it launches with a saved sign-in, and after 60 seconds or more in the background;
 Face ID, Touch ID or the iPhone's passcode opens it. `AppLock` decides, and `SceneCover` keeps an opaque window over

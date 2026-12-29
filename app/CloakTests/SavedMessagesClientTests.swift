@@ -3,7 +3,7 @@ import Testing
 @testable import Cloak
 
 /// `POST /v1/messages/saved` (docs/contracts/feature4-saved-messages.md).
-@Suite struct SavedMessagesClientTests {
+@Suite @MainActor struct SavedMessagesClientTests {
     private let runner = RecordingRunner()
     private var client: HTTPSavedMessagesClient {
         HTTPSavedMessagesClient(baseURL: URL(string: "https://api")!, runner: runner)
@@ -36,8 +36,8 @@ import Testing
     }
 }
 
-private final class RecordingRunner: HTTPRunner, @unchecked Sendable {
-    // Each test awaits its one request before reading these.
+@MainActor
+private final class RecordingRunner: HTTPRunner {
     var requests: [URLRequest] = []
     var failure: (any Error)?
 

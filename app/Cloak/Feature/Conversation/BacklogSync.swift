@@ -9,7 +9,7 @@ import OSLog
 enum BacklogSyncOutcome: Equatable, Sendable {
     /// Every available message was consumed (or there was nothing to consume).
     case completed
-    /// The backlog could not be fetched at all — no token, or the request failed. Transient.
+    /// A page of the backlog could not be fetched — no token, or the request failed. Transient.
     case unreachable
     /// This iPhone's store failed. The high-water mark stays before the message that met the failure, so the next sync
     /// fetches it again.
@@ -52,9 +52,11 @@ struct BacklogSync: BacklogSyncing {
         } catch {
             return storeFailed("Reading the unconfirmed history failed", error)
         }
+        var pageNumber = 0
         do {
             var hasMore = true
             while hasMore {
+                pageNumber += 1
                 let before = cursor.highWaterMark()
                 let page = try await tokens.authorized {
                     try await client.fetchHistory(cursor: before, limit: 50, accessToken: $0)
@@ -81,7 +83,8 @@ struct BacklogSync: BacklogSyncing {
                 hasMore = page.hasMore
             }
         } catch {
-            Self.log.error("Backlog sync aborted before any page could be fetched")
+            Self.log.error(
+                "Backlog fetch failed page=\(pageNumber, privacy: .public) \(Log.kind(of: error), privacy: .public)")
             return BacklogSyncResult(outcome: .unreachable, explainsEarlierMessages: false)
         }
         return BacklogSyncResult(outcome: .completed, explainsEarlierMessages: explainsEarlierMessages)

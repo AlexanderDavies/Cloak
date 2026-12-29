@@ -94,7 +94,7 @@ final class ServerConnection {
         isStarted = true
         let returns = network.returns()
         networkReturns = Task {
-            for await _ in returns { connectForNewReason() }
+            for await _ in returns { await networkReturned() }
         }
         startAwayTimer()
         connect()
@@ -124,6 +124,12 @@ final class ServerConnection {
 
     /// An attempt in progress may be the ended sign-in's.
     func signedInAgain() { connectForNewReason() }
+
+    /// An open connection may have been made over the network that is gone, so it is checked at once rather than with
+    /// the next ping.
+    private func networkReturned() async {
+        if state == .open { _ = await check() } else { connectForNewReason() }
+    }
 
     /// Like ``connectNow()``. If an attempt is in progress and fails, another follows at once.
     private func connectForNewReason() {
