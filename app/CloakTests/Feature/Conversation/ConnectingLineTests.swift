@@ -6,16 +6,21 @@ import Testing
 @Suite(.serialized, .timeLimit(.minutes(1))) @MainActor struct ConnectingLineTests {
     @Test("spec:messaging/disconnection-shows-quietly")
     func disconnectedFor3Seconds_showsConnecting_andNoError() async throws {
+        // Without it no SwiftUI text is among the labels, so the line would never be missed.
+        let accessibility = try AccessibilitySwitch(turningOn: .automation)
+        defer { accessibility.turnOff() }
         let test = try MessagingScenario([ScriptedTransport(holdsFirst: true)])
         let chat = test.makeChat()
         let window = try TestWindow(ChatThreadView(model: chat))
         defer { window.close() }
         test.messaging.enterForeground()
         await test.clock.sleeps.wait(for: 1)
-        await #expect(throws: NotOnScreen.self) { try await window.text(showing: "Connecting", readings: 2) }
+        _ = try await window.text(showing: "Message")  // drawn
+        #expect(!window.accessibilityLabels().contains("Connecting…"))
 
         test.clock.advance(by: .seconds(3))
         _ = try await window.text(showing: "Connecting")  // Vision reads the ellipsis as three dots.
+        #expect(window.accessibilityLabels().contains("Connecting…"))
         #expect(chat.error == nil)
 
         test.transport(0).release()

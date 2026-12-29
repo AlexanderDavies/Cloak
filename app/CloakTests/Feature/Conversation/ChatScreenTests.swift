@@ -196,6 +196,112 @@ import UIKit
     }
 }
 
+// MARK: - Too long to try again
+
+extension ChatScreenTests {
+    private var tooLong: String { String(repeating: "a", count: MessageContent.maximumSize) }
+
+    /// An earlier build can have left one: it would only be refused again.
+    @Test func storedUnsentMessageThatIsTooLong_hasNoTryAgain() throws {
+        try saveMine(tooLong, at: 1, as: .failed)
+        try saveMine("short", at: 2, as: .failed)
+
+        let chat = test.openChat()
+        chat.tryAgain(tooLong)
+
+        #expect(chat.bubbles.map(\.state) == [.notSent(canTryAgain: false), .notSent(canTryAgain: true)])
+        #expect(try test.statuses()[tooLong] == .failed)
+    }
+
+    /// The queue gives up on one that is 24 hours old before it looks at its length.
+    @Test func oldMessageThatIsTooLong_failsInTheOpenChat_withoutTryAgain() async throws {
+        let written = OutgoingScenario.start.addingTimeInterval(-25 * 60 * 60)
+        for (id, body) in [("long", tooLong), ("short", "short")] {
+            try test.store.stored.enqueue(StoredMessage(
+                messageId: id, conversationId: ConversationKey.of(["alice", "bob"]), peerSub: "bob", isMine: true,
+                sentAt: written, body: body, status: .sending))
+        }
+        let chat = test.openChat()
+        #expect(chat.bubbles.map(\.state) == [.waiting, .waiting])
+
+        await test.open()
+
+        #expect(chat.bubbles.first { $0.id == "long" }?.state == .notSent(canTryAgain: false))
+        #expect(chat.bubbles.first { $0.id == "short" }?.state == .notSent(canTryAgain: true))
+    }
+}
+
+// MARK: - An unreadable history while offline
+
+extension ChatScreenTests {
+    /// The second time the queue cannot read the store either, so it knows nothing of the message.
+    @Test(arguments: [false, true])
+    func tryAgainOffline_withAnUnreadableHistory_showsTheMessageWaiting(queueFailsToo: Bool) throws {
+        try saveMine("lost", at: 1, as: .failed)
+        let repository = BreakableThreads(test.repository)
+        let chat = test.makeChat(repository: repository)
+        chat.open()
+        // The queue reads the store once before it takes anything.
+        try test.queue.resume()
+        repository.isBroken = true
+        if queueFailsToo { test.store.failing = [.queued] }
+
+        chat.tryAgain("lost")
+
+        #expect(chat.bubbles.map(\.state) == [.waiting])
+    }
+}
+
+// MARK: - Reading older messages
+
+extension ChatScreenTests {
+    /// A long chat whose last message is the user's, read from its top.
+    private func openAtTheTop(lastMessage status: MessageStatus) async throws -> (TestWindow, UIScrollView) {
+        for second in 1...40 { try test.save("message \(second)", at: TimeInterval(second)) }
+        try saveMine("lost", at: 41, as: status)
+        let window = try TestWindow(ChatThreadView(model: test.makeChat()))
+        let list = try await window.shown(UIScrollView.self)
+        try await window.untilDrawn("the opened chat at its end") { list.isLong && list.isAtEnd }
+        list.setContentOffset(CGPoint(x: 0, y: -list.adjustedContentInset.top), animated: false)
+        try await window.untilDrawn("the top of the chat") { !list.isAtEnd }
+        return (window, list)
+    }
+
+    /// Longer than a scroll takes.
+    private func letAScrollHappen(in window: TestWindow) async throws {
+        var frames = 0
+        try await window.untilDrawn("a second more") {
+            frames += 1
+            return frames > 60
+        }
+    }
+
+    @Test func lastMessageFails_whileReadingOlderOnes_theListStays() async throws {
+        let (window, list) = try await openAtTheTop(lastMessage: .sending)
+        defer { window.close() }
+        let (height, offset) = (list.contentSize.height, list.contentOffset.y)
+
+        test.messaging.events.post(.outgoing(messageId: "lost", peerSub: "bob", .notSent(canTryAgain: true)))
+        try await window.untilDrawn("the button") { list.contentSize.height > height + 40 }
+        try await letAScrollHappen(in: window)
+
+        #expect(list.contentOffset.y == offset)
+    }
+
+    /// A late "accepted" takes the button away, which shows nothing new.
+    @Test func buttonGoes_whileReadingOlderMessages_theListStays() async throws {
+        let (window, list) = try await openAtTheTop(lastMessage: .failed)
+        defer { window.close() }
+        let (height, offset) = (list.contentSize.height, list.contentOffset.y)
+
+        test.messaging.events.post(.outgoing(messageId: "lost", peerSub: "bob", .sent))
+        try await window.untilDrawn("no button") { list.contentSize.height < height - 40 }
+        try await letAScrollHappen(in: window)
+
+        #expect(list.contentOffset.y == offset)
+    }
+}
+
 /// A repository whose threads can be read until the test says otherwise.
 private final class BreakableThreads: MessageRepository {
     struct Failure: Error {}

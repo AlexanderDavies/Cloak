@@ -113,8 +113,8 @@ conversation list:
    failed try either: the contact's messages wait until the user has signed in again or a new connection opens, still
    for 24 hours at most. A message's time and text may be 40,000 bytes (`MessageContent.maximumSize`), so that every
    frame stays under the server's 64 KB. Over that, Send is disabled and a line says why (`Composer`).
-   A message that is not sent has "Try again" under it, unless it was rejected: it is sent with the same id and 5 new
-   tries, and moves to the end of the chat with the new time. While there has been no connection for 3 seconds, the chat
+   A message that is not sent has "Try again" under it, unless it was rejected or is too long: it is sent with the same
+   id and 5 new tries, and moves to the end of the chat with the new time. While there has been no connection for 3 seconds, the chat
    shows "Connecting…".
    When the server refuses a message because the contact has new keys, or the stored key is not the session's, the app
    fetches the new keys, starts a new session and sends the message again with the same id.
@@ -122,9 +122,9 @@ conversation list:
    When the contact's identity key is replaced by one not seen before, the chat shows a centred notice at the time it
    was noticed. The change is stored with the new key (`KeyChangeLog`), and an open chat reads the changes again after
    a received message is saved, when sending replaces the key, and after a fetch of missed messages.
-   The chat scrolls to its last row whenever rows are added, another row becomes the last, or "Try again" appears under
-   it. SwiftUI drops a scroll asked for during another, so rows added meanwhile are scrolled to when that one has ended. Every row is drawn, not only the visible ones: a lazy stack
-   guesses heights, and a message taller than the screen made the scroll miss the end, or hang the app with VoiceOver on.
+   The chat scrolls to its last row whenever rows are added or another row becomes the last, and, if it was at its end,
+   when "Try again" appears under the last one. SwiftUI drops a scroll asked for during another, so rows added meanwhile
+   are scrolled to when that one has ended. Every row is drawn, not only the visible ones: a lazy stack guesses heights, and a message taller than the screen made the scroll miss the end, or hang the app with VoiceOver on.
    Messages are grouped under centred day separators ("Today", "Yesterday", weekday, then date). Each
    bubble shows its time inside, on its own line beneath the text, right-aligned; the Sent mark + label joins it
    only on the latest outgoing message, and a "Waiting to send", "Sending…" or "Not sent" mark + label on every message

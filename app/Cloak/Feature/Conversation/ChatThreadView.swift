@@ -11,6 +11,9 @@ struct ChatThreadView: View {
     @State private var scrolledEnd: ListEnd?
     @State private var scrolls = 0
     @State private var isScrolling = false
+    /// Whether the last message's bubble ends within the visible part, so that the list is at its end.
+    @State private var isAtEnd = false
+    @State private var listHeight: CGFloat = 0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -49,13 +52,19 @@ struct ChatThreadView: View {
                         case .message(let bubble, let time, let showsStatus):
                             ChatBubbleView(
                                 bubble: bubble, time: time, state: showsStatus ? bubble.state : nil,
-                                tryAgain: { model.tryAgain(bubble.id) })
+                                tryAgain: { model.tryAgain(bubble.id) },
+                                end: bubble.id == items.last?.id
+                                    ? ListBottom(height: listHeight) { isAtEnd = $0 } : nil)
                                 .id(bubble.id)
                         }
                     }
                 }
                 .padding()
             }
+            .coordinateSpace(.named(ListBottom.space))
+            .background(GeometryReader { list in
+                Color.clear.onChange(of: list.size.height, initial: true) { listHeight = $1 }
+            })
             .modifier(AnimatedValue(value: Double(scrolls)))
             .onChange(of: ListEnd(items)) { scrollToEnd(of: items, with: proxy) }
             .onChange(of: isScrolling) { scrollToEnd(of: items, with: proxy) }
@@ -69,6 +78,12 @@ struct ChatThreadView: View {
     private func scrollToEnd(of items: [ChatTimelineItem], with proxy: ScrollViewProxy) {
         let end = ListEnd(items)
         guard !isScrolling, end != scrolledEnd, let lastId = end.lastId else { return }
+        // The same rows: only "Try again" came or went. Its coming is shown to whoever is at the end, and nothing else
+        // moves whoever reads older messages.
+        if let scrolledEnd, end.hasSameRows(as: scrolledEnd), !(end.offersTryAgain && isAtEnd) {
+            self.scrolledEnd = end
+            return
+        }
         isScrolling = true
         withAnimation {
             proxy.scrollTo(lastId, anchor: .bottom)
@@ -106,8 +121,8 @@ struct ChatThreadView: View {
 
 // MARK: - ListEnd
 
-/// What makes the list scroll to its end when it changes: a row more, another row last, as when a message is tried
-/// again, or "Try again" under the last one.
+/// What the list's end is like. It scrolls there for a row more or another row last, as when a message is tried
+/// again, and for "Try again" appearing under the last one.
 private struct ListEnd: Equatable {
     let rows: Int
     let lastId: String?
@@ -120,6 +135,28 @@ private struct ListEnd: Equatable {
             offersTryAgain = bubble.state == .notSent(canTryAgain: true)
         } else {
             offersTryAgain = false
+        }
+    }
+
+    func hasSameRows(as other: ListEnd) -> Bool { rows == other.rows && lastId == other.lastId }
+}
+
+// MARK: - ListBottom
+
+/// The bottom of the visible part of the list, for the last bubble to say whether it ends above it.
+private struct ListBottom {
+    static let space = "messages"
+    /// The list still counts as at its end when a line under the compose bar has taken this much of it.
+    private static let slack: CGFloat = 44
+
+    let height: CGFloat
+    let report: (Bool) -> Void
+
+    func watch() -> some View {
+        GeometryReader { bubble in
+            Color.clear.onChange(
+                of: bubble.frame(in: .named(Self.space)).maxY <= height + Self.slack, initial: true
+            ) { report($1) }
         }
     }
 }
@@ -164,6 +201,8 @@ private struct ChatBubbleView: View {
     let time: String
     let state: OutgoingState?
     let tryAgain: () -> Void
+    /// Given to the last message only.
+    let end: ListBottom?
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 0) {
@@ -180,6 +219,7 @@ private struct ChatBubbleView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 16))
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(accessibilityText)
+                    .background { end?.watch() }
                 if !bubble.isMine { Spacer(minLength: 48) }
             }
             if state == .notSent(canTryAgain: true) { tryAgainButton }

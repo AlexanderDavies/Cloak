@@ -8,7 +8,22 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
     let isMine: Bool
     let sentAt: Date
     /// How far one of the user's messages is; `nil` for a received one.
-    var state: OutgoingState?
+    private(set) var state: OutgoingState?
+
+    init(id: String, text: String, isMine: Bool, sentAt: Date, state: OutgoingState?) {
+        self.id = id
+        self.text = text
+        self.isMine = isMine
+        self.sentAt = sentAt
+        show(state)
+    }
+
+    /// Every state, stored or just told, comes through here: a message that is too long would only be refused again,
+    /// so it is never offered for another try.
+    mutating func show(_ state: OutgoingState?) {
+        let isHopeless = state == .notSent(canTryAgain: true) && MessageContent(sentAt: sentAt, text: text).isTooLong
+        self.state = isHopeless ? .notSent(canTryAgain: false) : state
+    }
 }
 
 private extension ChatBubble {
@@ -80,7 +95,7 @@ private extension ChatBubble {
             insert(ChatBubble(message))
         case .outgoing(let messageId, recipient.sub, let state):
             guard let index = bubbles.firstIndex(where: { $0.id == messageId }) else { return }
-            bubbles[index].state = state
+            bubbles[index].show(state)
         case .unopened(recipient.sub):
             error = Self.unreadableMessage
         case .keysChanged(recipient.sub):
@@ -161,8 +176,9 @@ private extension ChatBubble {
         if error == Self.sendFailedMessage { error = nil }
     }
 
-    /// Only the store knows the message's new time. When it cannot be read, the message is sent all the same and takes
-    /// its place when the chat is opened again.
+    /// Only the store knows the message's new time. When it cannot be read, the message is queued all the same and
+    /// takes its place when the chat is opened again. Meanwhile it shows what the queue knows of it, and waits if the
+    /// queue could not read it either.
     private func showAtItsNewTime(_ messageId: String) {
         do {
             let stored = try repository.loadThread(conversationId: conversationId)
@@ -171,13 +187,16 @@ private extension ChatBubble {
             insert(bubble(for: message))
         } catch {
             Self.log.error("History read failed \(Log.kind(of: error), privacy: .public)")
+            guard let index = bubbles.firstIndex(where: { $0.id == messageId }) else { return }
+            bubbles[index].show(messaging.queue.state(of: messageId) ?? .waiting)
         }
     }
 
     /// The queue knows more of a message being sent than its row does: its result may not be saved yet.
     private func bubble(for message: StoredMessage) -> ChatBubble {
         var bubble = ChatBubble(message)
-        if message.isMine, let state = messaging.queue.state(of: message.messageId) { bubble.state = state }
+        guard message.isMine, let state = messaging.queue.state(of: message.messageId) else { return bubble }
+        bubble.show(state)
         return bubble
     }
 
