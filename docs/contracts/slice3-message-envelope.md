@@ -116,9 +116,10 @@ not a UUID, or the message could not be stored. A frame rejected for another rea
 receipt either.
 
 When a message could not be stored for a reason that may pass, such as the database being unreachable or out of
-connections, the connection closes with code 1013 (try again later) (1.7). The client keeps the message, connects again
+connections, the connection closes with code 4503 (1.7). It is a private code
+because Apple's WebSocket client reports the registered one for this, 1013, as 1005, "no code". The client keeps the message, connects again
 after a growing wait and sends it again. Any other fault while storing closes with another code, normally 1011. A client
-that does not know 1013 treats it as any other close.
+that does not know 4503 treats it as any other close.
 
 Receipts come in the order in which the server received the frames, one for each frame that gets one (1.6). When a
 receipt cannot be sent, no later one is sent on that connection either. So a client can match receipts to the frames it
@@ -206,4 +207,4 @@ Unchanged from Slice 2 — contact discovery remains outside this slice's scope 
 | 1.4 | A repeated `messageId` is safe to send; frames of up to 64 KB; delivery stated as at least once. |
 | 1.5 | Wording only: the `rejected` row also names an id stored for another message, as 1.4 already said. |
 | 1.6 | Wording only: `sentAt` is in milliseconds since 1970, and receipts come in the order of the frames. |
-| 1.7 | The server closes with 1013 when a message could not be stored for a reason that may pass. Additive: any older client reconnects as before. |
+| 1.7 | The server closes with 4503 when a message could not be stored for a reason that may pass. Additive: any older client reconnects as before. |

@@ -8,7 +8,7 @@
 - **Builds on:** `changes/archive/2026-12-26-reliable-delivery` (the server half), `changes/archive/2026-12-24-contact-key-change`
 - **Capabilities:** modified `messaging`, `message-history`
 - **Contracts:** `docs/contracts/slice3-message-envelope.md` 1.6 (receipts come in the order of the frames) and 1.7 (the
-  server closes with 1013 while it cannot store messages). The app starts to use `docs/contracts/feature4-saved-messages.md` (1.2) and
+  server closes with 4503 while it cannot store messages). The app starts to use `docs/contracts/feature4-saved-messages.md` (1.2) and
   `messagesExpiredAt` in `docs/contracts/slice3-message-history.md` (1.4)
 
 ## Why
@@ -53,7 +53,7 @@ safe for messages sent again; no app uses that yet.
 |----------|--------|-------------------------|-----|
 | What waiting costs (user) | Waiting while offline is not a try | Count time only | Being offline is not a failure |
 | What offline means | No open connection to Cloak's server, whatever the cause | The iPhone has no network | A server outage should not use up tries either |
-| The server is reachable but cannot store messages for now (user, 2026-12-30) | It says so when it closes the connection (1013), and the app treats that as a lost connection | Count it as a try, so a minute's outage ends in "Not sent" | The user should not have to repair an outage |
+| The server is reachable but cannot store messages for now (user, 2026-12-30) | It says so when it closes the connection (close code 4503), and the app treats that as a lost connection | Count it as a try, so a minute's outage ends in "Not sent" | The user should not have to repair an outage |
 | Tries (user) | Up to 5 over about a minute, with growing gaps, then "Not sent · Try again" | Try for 24 hours | The user learns soon that something is wrong |
 | Gaps | A try starts at least 10, 12, 16 and 22 seconds after the one before it started | Gaps after each failure | About a minute whether tries fail at once or by the 10-second receipt timeout |
 | Age limit (user) | "Not sent" 24 hours after the message was written, or last tried by hand. Time with Cloak closed counts | Only time with Cloak open | A day-old message going out by surprise is worse than being asked |
@@ -137,7 +137,7 @@ safe for messages sent again; no app uses that yet.
 | No network, or the server is down | Messages wait; "Connecting…"; no try is used |
 | No receipt | Tried again with the same id; "Not sent · Try again" after 5 tries |
 | The server closes the connection on a message | Counts as a try, so one message cannot hold up the rest for long |
-| The server is reachable but cannot store messages for now | It closes with 1013. Messages wait and no try is used; reconnecting waits longer each time, up to 30 seconds |
+| The server is reachable but cannot store messages for now | It closes with 4503. Messages wait and no try is used; reconnecting waits longer each time, up to 30 seconds |
 | Cloak is closed or killed while sending | The message is still queued and goes on at the next launch |
 | Saving a new outgoing message fails | "Your message couldn't be sent.", as today; the text stays in the field |
 | Saving a received message fails | Nothing is changed or confirmed, and it is fetched again; the list says so meanwhile |
@@ -186,4 +186,4 @@ No new cleartext field. Logs carry message ids, outcomes and error kinds only.
 
 | Date | Version | Change |
 |------|---------|--------|
-| 2026-12-30 | 1.1 | Approved by the user after the final review: messages wait while the server cannot store them (close code 1013, contract 1.7); a session unanswered for 30 days gets new keys; the contract promises the order of receipts (1.6) |
+| 2026-12-30 | 1.1 | Approved by the user after the final review: messages wait while the server cannot store them (close code 4503, contract 1.7); a session unanswered for 30 days gets new keys; the contract promises the order of receipts (1.6) |
