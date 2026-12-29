@@ -3,7 +3,7 @@ import Testing
 import UIKit
 @testable import Cloak
 
-/// The real conversation list and the lines under it: they come, grow and go without disturbing the list or a notice.
+/// The lines under the real conversation list and chat: they come, grow and go without disturbing the list or a notice.
 @Suite(.serialized, .timeLimit(.minutes(1))) @MainActor struct LinesUnderTheListTests {
     private let test: MessagingScenario
 
@@ -69,5 +69,44 @@ import UIKit
         }
         #expect(window.first(UICollectionView.self) === list)
         #expect(list.contentOffset == place)
+    }
+
+    // MARK: - The chat
+
+    enum ChatLine: String, CaseIterable {
+        case count = "A message couldn't be opened"
+        case error = "Couldn't load this conversation"
+        case connecting = "Connecting"
+    }
+
+    /// The lines are left out unless `hasLines` knows of the one there is.
+    @Test(arguments: ChatLine.allCases) func eachLineOfTheChat_showsWithoutTheOthers(line: ChatLine) async throws {
+        let test = try MessagingScenario([ScriptedTransport(holdsFirst: true)])
+        try test.save("hello", at: 10)
+        let chat = test.makeChat()
+        let window = try TestWindow(ChatThreadView(model: chat))
+        defer { window.close() }
+        _ = try await window.text(showing: "hello")
+        #expect(!chat.hasLines)
+
+        switch line {
+        case .count:
+            try test.receiveUnopenable("b1")
+        case .error:
+            try await test.database.write { try $0.execute(sql: "ALTER TABLE message RENAME TO lost") }
+            test.messaging.events.post(
+                .synced(BacklogSyncResult(outcome: .completed, explainsEarlierMessages: false)))
+        case .connecting:
+            test.messaging.enterForeground()
+            await test.clock.sleeps.wait(for: 1)
+            test.clock.advance(by: .seconds(3))
+            await test.wait { chat.showsConnecting }
+        }
+
+        #expect(chat.hasLines)
+        _ = try await window.text(showing: line.rawValue)
+        #expect((chat.unopenedNotice != nil) == (line == .count))
+        #expect((chat.error != nil) == (line == .error))
+        #expect(chat.showsConnecting == (line == .connecting))
     }
 }

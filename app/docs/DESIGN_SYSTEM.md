@@ -126,7 +126,7 @@ The count of messages that couldn't be opened comes first, because it counts as 
 |------|------|-----------|
 | Count of messages that couldn't be opened (`UnopenedNoticeView`) | `ProblemTextView` | Said when it appears and when it rises, on the screen in front |
 | Something went wrong, such as a failed read or save | `ProblemTextView`: centred caption in red, which wraps | Read like any text |
-| "Connecting…" after 3 seconds without a connection (`ConnectingLineView`) | Quiet: centred footnote in `text-secondary` | Said once per outage, by the screen in front |
+| "Connecting…" after 3 seconds without a connection, or of fetches that cannot reach the server (`ConnectingLineView`) | Quiet: centred footnote in `text-secondary` | Said once per outage, by the screen in front |
 
 ## Accessibility
 

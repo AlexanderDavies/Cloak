@@ -139,9 +139,11 @@ contact waits for another. A message ends in one of these ways:
 - **Not sent, without it:** the server rejected it, or it is too long.
 
 A try fails when no receipt comes within 10 seconds, when the server closes the connection on the message, or when the
-message cannot be made ready: the contact's keys could not be fetched (10 seconds without an answer is a failure too),
-or the session could not be read or used. The second to fifth tries start at least 10, 12, 16 and 22 seconds after the
-one before started, so 5 tries take about a minute. Three things use up no try:
+message cannot be made ready or written: the contact's keys could not be fetched (10 seconds without an answer is a
+failure too), the session could not be read or used, or writing to a connection that still works failed. While the app
+keeps running, the second to fifth tries start at least 10, 12, 16 and 22 seconds after the one before started, so 5
+tries take about a minute. The number of failed tries is stored, the wait is not: after a relaunch the next try starts as
+soon as the app is connected. Three things use up no try:
 
 - **No connection.** The message waits ("Waiting to send"), and so do those behind it. A try that failed on a connection
   that turns out to be lost does not count either.
