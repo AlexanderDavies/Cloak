@@ -52,6 +52,9 @@ docker exec cloak-kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-serv
   --group cloak-server --topic cloak.messages.outbound --reset-offsets --to-latest --execute
 ```
 
+It worked only if it lists a new offset for each partition. If it says that the group is not inactive, wait a minute and
+run it again; it exits 0 either way.
+
 Only live delivery is skipped: the messages stay in the database, and the backlog brings them.
 
 ## Configuration
@@ -98,7 +101,7 @@ The server exports **metrics, traces, and logs over OTLP** to a local `grafana/o
 
   | Metric | Meaning |
   |--------|---------|
-  | `cloak.outbox.oldest.age` | Age in seconds of the oldest message still to be published; 0 when there is none. It grows while publishing is stuck. `NaN` while unknown: before the first look at the database and from a failed look to the next good one. A comparison with `NaN` is never true, so an alert has to check for it too |
+  | `cloak.outbox.oldest.age` | Age in seconds of the oldest message still to be published; 0 when there is none. It grows while publishing is stuck. `NaN` while unknown: before the first look at the database and from a failed look to the next good one. A comparison with `NaN` is never true, so an alert on `x > N` misses it: use `x unless x <= N`, which catches both. `max_over_time` skips `NaN` |
   | `cloak.outbox.failures` | Failed attempts to publish |
   | `cloak.messages.dead_lettered` | Records moved to `cloak.messages.dlq` |
   | `cloak.messages.confirmed` | Messages deleted because their device saved them |
