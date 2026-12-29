@@ -39,7 +39,7 @@ Swift Testing. No new dependency.
 | `messaging` / One connection serves every chat | Task 7 | `MessagingTests.movingBetweenChats_usesOneConnection` | `spec:messaging/one-connection-serves-every-chat` |
 | `messaging` / Lost connection comes back | Task 5 | `ServerConnectionTests.lostConnection_connectsAgain` | `spec:messaging/lost-connection-comes-back` |
 | `messaging` / Network return reconnects at once | Task 5 | `ServerConnectionTests.networkReturns_whileWaiting_connectsAtOnce` | `spec:messaging/network-return-reconnects-at-once` |
-| `messaging` / Silent connection is replaced | Task 5 | `ServerConnectionTests.unansweredPing_replacesTheConnection` | `spec:messaging/silent-connection-is-replaced` |
+| `messaging` / Silent connection is replaced | Task 5 | `ServerConnectionCheckTests.unansweredPing_replacesTheConnection` | `spec:messaging/silent-connection-is-replaced` |
 | `messaging` / Disconnection shows quietly | Task 8 | `ConnectingLineTests.disconnectedFor3Seconds_showsConnecting_andNoError` | `spec:messaging/disconnection-shows-quietly` |
 | `messaging` / Connection closes in the background | Task 7 | `MessagingTests.background_finishesTheTry_thenCloses` | `spec:messaging/connection-closes-in-the-background` |
 | `messaging` / Offline message waits | Task 6 | `OutgoingQueueTests.noConnection_messageWaits_thenIsSent` | `spec:messaging/offline-message-waits` |
@@ -165,6 +165,7 @@ Swift Testing. No new dependency.
 | 2026-12-29 | deviation | Task 2: `MessageCrypting.open(…saving:)` was not kept. `MessageReceiver` looks for the id in the same transaction, so it uses `MessageCrypto.decrypt(…, in:)`, and `MessageCrypting` only encrypts. |
 | 2026-12-29 | deviation | Task 3: `ConfirmationStore` gives and takes `PendingConfirmation` (row id, message id and copies), so an answer removes only what was asked and a copy that arrives meanwhile is confirmed again. `stillOwes(_:)` is checked before each send, so nothing dropped for new keys goes out later. `MessageReceiver` uses `crypto.store.database` and takes no database. |
 | 2026-12-29 | deviation | Task 4: `SyncScheduler.isBlocked` stays true through an unreachable fetch and is cleared only by a completed one. `hasBeenFailingLong` was added, and `storeFailed()` also fetches after 4 seconds. |
+| 2026-12-29 | deviation | Task 5: a restart (1012) counts as closed by the server, because URLSession reports it as 1005. The tests are three suites; `unansweredPing_replacesTheConnection` is in `ServerConnectionCheckTests`. |
 
 ---
 
