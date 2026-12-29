@@ -426,7 +426,7 @@ class DatabaseOutageIntegrationTest extends IntegrationTestBase {
   }
 
   @Test
-  void missingRight_keysAnswer500() throws Exception {
+  void missingRight_keysAnswer500_andTheLogNamesNobody(CapturedOutput output) throws Exception {
     String token = Tokens.accessToken(issuerUri(), "alice");
     publishKeys(token);
     try (var admin = admin();
@@ -435,6 +435,9 @@ class DatabaseOutageIntegrationTest extends IntegrationTestBase {
       statement.execute("REVOKE UPDATE ON one_time_prekey FROM cloak_app");
       try {
         assertUnexpected(call(token, "GET", "/v1/keys/" + Tokens.subject(token), "").join());
+        assertThat(output.getAll())
+            .contains("Unexpected error on GET /v1/keys/{sub}")
+            .doesNotContain("/v1/keys/" + Tokens.subject(token));
       } finally {
         statement.execute("GRANT UPDATE ON one_time_prekey TO cloak_app");
       }

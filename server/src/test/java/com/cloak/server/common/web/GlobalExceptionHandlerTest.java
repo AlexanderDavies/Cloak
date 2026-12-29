@@ -9,8 +9,13 @@ import com.cloak.server.usecase.UpstreamRejectedException;
 import com.cloak.server.usecase.UserNotFoundException;
 import java.lang.reflect.Method;
 import java.util.List;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.support.DefaultMessageSourceResolvable;
 import org.springframework.core.MethodParameter;
 import org.springframework.http.HttpStatus;
@@ -29,12 +34,28 @@ import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
+import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
+@ExtendWith(OutputCaptureExtension.class)
 class GlobalExceptionHandlerTest {
 
+  private static final String SUB = "2f6b1c1e-sub-of-somebody";
+
   private final GlobalExceptionHandler handler = new GlobalExceptionHandler();
-  private final MockHttpServletRequest request = new MockHttpServletRequest("GET", "/v1/test");
+  private final MockHttpServletRequest request =
+      new MockHttpServletRequest("GET", "/v1/keys/" + SUB);
+
+  @BeforeEach
+  void matchTheRoute() {
+    request.setAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE, "/v1/keys/{sub}");
+  }
+
+  /** For every handler tested here: the path can hold a sub, so only the route is logged. */
+  @AfterEach
+  void logNamesNobody(CapturedOutput output) {
+    assertThat(output.getAll()).contains("GlobalExceptionHandler").doesNotContain(SUB);
+  }
 
   // A target with a validated method, used to synthesise MethodParameter / validation results.
   @SuppressWarnings("unused")

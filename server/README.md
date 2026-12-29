@@ -116,7 +116,9 @@ The server exports **metrics, traces, and logs over OTLP** to a local `grafana/o
   to an idle server. A database call is traced, and timed as `jdbc.*`, only within something that is itself observed
   (`ObservabilityConfig`, `IdleOutboxTracingIntegrationTest`).
 - **Privacy:** no ciphertext, message body, key or PII is ever exported; `sub` is never a metric label, nor in a
-  message's trace or logs (asserted by `TelemetryPrivacyIntegrationTest`, on that message's own trace).
+  message's trace or logs (asserted by `TelemetryPrivacyIntegrationTest`, on that message's own trace). A path can hold a
+  `sub`, so a failed request is logged with its method and route (`GET /v1/keys/{sub}`), or as "no route" when none took
+  it, and its span has the route but not the raw path (`http.url`).
 - **Fail-open:** the OTLP exporters are non-blocking — if the stack is down the server keeps serving.
   Spans and logs are batched off the request path (span queue 2048, dropped when full); every span
   and log export gives up after 10 s (2 s to connect) and the span processor waits 10 s at most, set
