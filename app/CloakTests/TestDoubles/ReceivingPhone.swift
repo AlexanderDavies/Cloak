@@ -61,7 +61,7 @@ struct ReceivingPhone {
             return
         }
         #expect(saved.body == text, sourceLocation: sourceLocation)
-        #expect(try confirmations.pending(limit: 200).contains(message.messageId), sourceLocation: sourceLocation)
+        #expect(try confirmations.pendingIds().contains(message.messageId), sourceLocation: sourceLocation)
     }
 
     func execute(_ sql: String) throws { try alice.database.write { try $0.execute(sql: sql) } }

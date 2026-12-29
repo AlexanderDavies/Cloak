@@ -18,12 +18,12 @@ import Testing
             sentAt: ReceivingPhone.sentAt, body: "hello", status: .sent)
 
         #expect(try phone.receiver.receive(message) == .saved(expected))
-        try phone.confirmations.remove(["abc-1"])
+        try phone.confirmations.confirmed(["abc-1"])
         // Decrypting it again would fail, because its key is spent.
         #expect(try phone.receiver.receive(message) == .alreadyStored)
 
         #expect(try phone.stored() == [expected])
-        #expect(try phone.confirmations.pending(limit: 200) == ["abc-1"])
+        #expect(try phone.confirmations.pendingIds() == ["abc-1"])
         #expect(try phone.unopened.untold(from: nil).isEmpty)
     }
 
@@ -156,11 +156,11 @@ import Testing
         let message = try phone.tampered(id: "m1")
         #expect(try phone.receiver.receive(message) == .unopenable)
         try phone.unopened.markTold(["m1"])
-        try phone.confirmations.remove(["m1"])
+        try phone.confirmations.confirmed(["m1"])
 
         #expect(try phone.receiver.receive(message) == .unopenable)
 
-        #expect(try phone.confirmations.pending(limit: 200) == ["m1"])
+        #expect(try phone.confirmations.pendingIds() == ["m1"])
         #expect(try phone.unopened.untold(from: nil).isEmpty)
     }
 
@@ -172,7 +172,7 @@ import Testing
         try phone.expectSaved(try phone.bobWrites("hello", id: "m1"), "hello")
 
         #expect(try phone.unopened.untold(from: nil).isEmpty)
-        #expect(try phone.confirmations.pending(limit: 200) == ["m1"])
+        #expect(try phone.confirmations.pendingIds() == ["m1"])
     }
 
     /// Not even the new key that such a message brings is kept.

@@ -52,7 +52,7 @@ struct UnopenedMessageStoreTests {
 
         try store.markTold(["M1", "m3"])
 
-        #expect(try confirmations.pending(limit: 200) == ["m1", "m3"])
+        #expect(try confirmations.pendingIds() == ["m1", "m3"])
         #expect(try confirmations.hasUnconfirmedHistory() == false)
         #expect(try store.untold(from: nil).map(\.messageId) == ["m2"])
         // Still recorded, so it is not news when it arrives again.

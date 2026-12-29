@@ -1,11 +1,20 @@
 import Foundation
 import GRDB
 
+/// One confirmation owed to the server.
+struct PendingConfirmation: Equatable, Sendable {
+    let messageId: String
+    /// How often it has been queued. More than when it was read means another copy arrived since, which the request
+    /// made then may not cover.
+    let copies: Int
+}
+
 /// The confirmations owed to the server: it keeps a message until this app confirms having it.
 protocol ConfirmationStore: Sendable {
     /// Message ids in lower case, those of earlier history first.
-    func pending(limit: Int) throws -> [String]
-    func remove(_ messageIds: [String]) throws
+    func pending(limit: Int) throws -> [PendingConfirmation]
+    /// Removes those not queued again since they were read.
+    func remove(_ confirmations: [PendingConfirmation]) throws
     /// Whether any message stored before confirmations existed is still unconfirmed.
     func hasUnconfirmedHistory() throws -> Bool
 }
@@ -14,8 +23,10 @@ protocol ConfirmationStore: Sendable {
 /// it confirms is stored.
 enum ConfirmationRows {
     static func add(_ messageId: String, in conn: Database) throws {
-        try conn.execute(sql: "INSERT OR IGNORE INTO pending_confirmation(message_id, is_history) VALUES (?, 0)",
-                         arguments: [messageId.lowercased()])
+        try conn.execute(sql: """
+            INSERT INTO pending_confirmation(message_id, is_history) VALUES (?, 0)
+                ON CONFLICT(message_id) DO UPDATE SET copies = copies + 1
+            """, arguments: [messageId.lowercased()])
     }
 
     /// Does nothing when the table has not been created yet, as nothing is owed then.
@@ -28,9 +39,10 @@ enum ConfirmationRows {
     /// received. Needs the `message` table.
     static func createTable(in conn: Database) throws {
         guard try !conn.tableExists("pending_confirmation") else { return }
-        // A row is kept until the server has answered the confirmation, a new identity key or sign-out.
+        // A row is kept until the server has answered for every copy of it, a new identity key or sign-out.
         try conn.execute(sql: """
-            CREATE TABLE pending_confirmation(message_id TEXT PRIMARY KEY, is_history INTEGER NOT NULL);
+            CREATE TABLE pending_confirmation(
+                message_id TEXT PRIMARY KEY, is_history INTEGER NOT NULL, copies INTEGER NOT NULL DEFAULT 1);
             INSERT OR IGNORE INTO pending_confirmation(message_id, is_history)
                 SELECT lower(message_id), 1 FROM message WHERE is_mine = 0 ORDER BY sent_at, message_id;
             """)
@@ -41,19 +53,20 @@ enum ConfirmationRows {
 struct GRDBConfirmationStore: ConfirmationStore {
     let database: DatabaseQueue
 
-    func pending(limit: Int) throws -> [String] {
+    func pending(limit: Int) throws -> [PendingConfirmation] {
         try database.readUnlessClosed { conn in
-            try String.fetchAll(conn, sql: """
-                SELECT message_id FROM pending_confirmation ORDER BY is_history DESC, rowid LIMIT ?
+            try Row.fetchAll(conn, sql: """
+                SELECT message_id, copies FROM pending_confirmation ORDER BY is_history DESC, rowid LIMIT ?
                 """, arguments: [limit])
+                .map { PendingConfirmation(messageId: $0["message_id"], copies: $0["copies"]) }
         }
     }
 
-    func remove(_ messageIds: [String]) throws {
+    func remove(_ confirmations: [PendingConfirmation]) throws {
         try database.write { conn in
-            for messageId in messageIds {
-                try conn.execute(sql: "DELETE FROM pending_confirmation WHERE message_id = ?",
-                                 arguments: [messageId.lowercased()])
+            for confirmation in confirmations {
+                try conn.execute(sql: "DELETE FROM pending_confirmation WHERE message_id = ? AND copies = ?",
+                                 arguments: [confirmation.messageId.lowercased(), confirmation.copies])
             }
         }
     }

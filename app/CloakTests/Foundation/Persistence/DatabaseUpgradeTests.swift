@@ -35,14 +35,14 @@ struct DatabaseUpgradeTests {
         _ = try LocalStore(database: database)
         let store = try LocalStore(database: database)
 
-        #expect(try store.confirmations.pending(limit: 200) == ["received-1", "received-2"])
+        #expect(try store.confirmations.pendingIds() == ["received-1", "received-2"])
         #expect(try store.confirmations.hasUnconfirmedHistory())
         #expect(try store.messages.queued() == [QueuedMessage(
             messageId: "sending", peerSub: "bob", text: "three",
             sentAt: Date(timeIntervalSince1970: 30), queuedAt: Date(timeIntervalSince1970: 30), tries: 0)])
         #expect(try store.messages.loadThread(conversationId: "c1").count == 5)
 
-        try store.confirmations.remove(["received-1", "received-2"])
+        try store.confirmations.confirmed(["received-1", "received-2"])
         let reopened = try LocalStore(database: database)
 
         #expect(try reopened.confirmations.pending(limit: 200).isEmpty)
@@ -58,6 +58,6 @@ struct DatabaseUpgradeTests {
 
         let store = try LocalStore(database: database)
 
-        #expect(try store.confirmations.pending(limit: 200) == ["received-1", "received-2"])
+        #expect(try store.confirmations.pendingIds() == ["received-1", "received-2"])
     }
 }

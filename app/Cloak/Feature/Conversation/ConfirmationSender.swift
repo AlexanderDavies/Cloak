@@ -66,11 +66,12 @@ final class ConfirmationSender {
     private func sendWhatIsOwed() async {
         while isOpen, !isEnded {
             do {
-                let ids = try store.pending(limit: Self.batchLimit)
-                guard !ids.isEmpty else { return }
-                try await confirm(ids)
+                let batch = try store.pending(limit: Self.batchLimit)
+                guard !batch.isEmpty else { return }
+                try await confirm(batch.map(\.messageId))
                 guard !isEnded else { return }
-                try store.remove(ids)
+                // One queued again meanwhile stays, and goes in the next request.
+                try store.remove(batch)
                 backoff.reset()
             } catch {
                 guard !isEnded else { return }

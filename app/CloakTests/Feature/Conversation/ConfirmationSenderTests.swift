@@ -33,7 +33,7 @@ struct ConfirmationSenderTests {
         try phone.alice.database.write { try ConfirmationRows.add(id, in: $0) }
     }
 
-    private func pending() throws -> [String] { try phone.confirmations.pending(limit: 1000) }
+    private func pending() throws -> [String] { try phone.confirmations.pendingIds(limit: 1000) }
 
     /// Lets the sender's next wait begin, then lets its time pass.
     private func pass(_ duration: Duration, wait number: Int) async {
@@ -76,6 +76,26 @@ struct ConfirmationSenderTests {
         await store.emptied.wait(for: 2)
 
         #expect(server.requests == [["m1"], ["m1"]])
+    }
+
+    /// The server may have taken the repeated copy in after it handled the request, so its answer does not cover it.
+    @Test("spec:message-history/repeated-copy-is-confirmed", arguments: [false, true])
+    func repeatedCopyWhileARequestIsOut_isConfirmedAfterItsAnswer(isRefused: Bool) async throws {
+        let message = try phone.bobWrites("hi")
+        try phone.expectSaved(message, "hi")
+        let refusal = HTTPStatusError(status: 400, codes: ["INVALID_REQUEST"], traceId: "t")
+        if isRefused { server.failNext(with: refusal) }
+        server.holdNext()
+        let store = WatchedConfirmationStore(phone.confirmations)
+        sender(store).connectionChanged(isOpen: true)
+        await server.calls.wait(for: 1)
+
+        #expect(try phone.receiver.receive(message) == .alreadyStored)
+        server.answer()
+        await store.emptied.wait(for: 1)
+
+        #expect(server.requests == [["m1"], ["m1"]])
+        #expect(try pending().isEmpty)
     }
 
     @Test("spec:message-history/failed-confirmation-is-repeated")

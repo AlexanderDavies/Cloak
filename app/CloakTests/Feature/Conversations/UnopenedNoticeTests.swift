@@ -48,7 +48,7 @@ import Testing
 
         #expect(list.notice == "Messages from before you signed in on this iPhone can't be shown here.")
         #expect(list.error == "1 message couldn't be opened on this device and was skipped.")
-        #expect(try phone.confirmations.pending(limit: 200) == ["m1"])
+        #expect(try phone.confirmations.pendingIds() == ["m1"])
     }
 
     @Test func markingToldFails_showsTheCountAllTheSame() async throws {

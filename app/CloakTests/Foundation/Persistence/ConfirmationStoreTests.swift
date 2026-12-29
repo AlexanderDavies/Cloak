@@ -31,22 +31,44 @@ struct ConfirmationStoreTests {
         try add("NEW-1", "new-2")
         try addHistory("earlier")
 
-        #expect(try store.pending(limit: 2) == ["earlier", "new-1"])
-        #expect(try store.pending(limit: 200) == ["earlier", "new-1", "new-2"])
+        #expect(try store.pendingIds(limit: 2) == ["earlier", "new-1"])
+        #expect(try store.pendingIds() == ["earlier", "new-1", "new-2"])
     }
 
-    @Test func add_sameIdInEitherCase_isQueuedOnce() throws {
+    @Test func add_sameIdInEitherCase_isOneRowCountingItsCopies() throws {
         try add("abc-1", "ABC-1")
 
-        #expect(try store.pending(limit: 200) == ["abc-1"])
+        #expect(try store.pending(limit: 200) == [PendingConfirmation(messageId: "abc-1", copies: 2)])
+    }
+
+    @Test func add_historyIdAgain_keepsItsPlaceInTheHistory() throws {
+        try add("new")
+        try addHistory("earlier")
+
+        try add("earlier")
+
+        #expect(try store.pendingIds() == ["earlier", "new"])
+        #expect(try store.hasUnconfirmedHistory())
+    }
+
+    @Test func remove_queuedAgainSinceItWasRead_staysUntilReadAgain() throws {
+        try add("m1", "m2")
+        let read = try store.pending(limit: 200)
+        try add("M1")
+
+        try store.remove(read)
+
+        #expect(try store.pending(limit: 200) == [PendingConfirmation(messageId: "m1", copies: 2)])
+        try store.remove(try store.pending(limit: 200))
+        #expect(try store.pending(limit: 200).isEmpty)
     }
 
     @Test func remove_confirmedIds_leavesTheOthers() throws {
         try add("m1", "m2", "m3")
 
-        try store.remove(["M1", "m3"])
+        try store.confirmed(["M1", "m3"])
 
-        #expect(try store.pending(limit: 200) == ["m2"])
+        #expect(try store.pendingIds() == ["m2"])
     }
 
     @Test func hasUnconfirmedHistory_followsTheHistoryRows() throws {
@@ -55,7 +77,7 @@ struct ConfirmationStoreTests {
         try addHistory("earlier")
         #expect(try store.hasUnconfirmedHistory())
 
-        try store.remove(["earlier"])
+        try store.confirmed(["earlier"])
 
         #expect(try store.hasUnconfirmedHistory() == false)
     }
@@ -63,7 +85,7 @@ struct ConfirmationStoreTests {
     @Test func databaseClosed_readsThrow() throws {
         try database.close()
 
-        #expect(throws: DatabaseError.self) { try store.pending(limit: 200) }
+        #expect(throws: DatabaseError.self) { try store.pendingIds() }
         #expect(throws: DatabaseError.self) { try store.hasUnconfirmedHistory() }
     }
 }

@@ -46,14 +46,14 @@ final class WatchedConfirmationStore: ConfirmationStore {
 
     init(_ store: any ConfirmationStore) { self.store = store }
 
-    func pending(limit: Int) throws -> [String] {
-        let ids = try store.pending(limit: limit)
+    func pending(limit: Int) throws -> [PendingConfirmation] {
+        let pending = try store.pending(limit: limit)
         // The sender reads on the main actor.
-        if ids.isEmpty { MainActor.assumeIsolated { emptied.record() } }
-        return ids
+        if pending.isEmpty { MainActor.assumeIsolated { emptied.record() } }
+        return pending
     }
 
-    func remove(_ messageIds: [String]) throws { try store.remove(messageIds) }
+    func remove(_ confirmations: [PendingConfirmation]) throws { try store.remove(confirmations) }
 
     func hasUnconfirmedHistory() throws -> Bool { try store.hasUnconfirmedHistory() }
 }
