@@ -34,7 +34,8 @@ final class OutgoingScenario {
     /// - Parameters:
     ///   - store: an earlier launch's.
     ///   - connection: used instead of ``link``.
-    init(store: FlakyOutgoingStore? = nil, keys: Keys = .ready, connection: (any ServerLink)? = nil) throws {
+    init(store: FlakyOutgoingStore? = nil, keys: Keys = .ready, tokens: any AccessTokens = FakeAccessTokens(),
+         connection: (any ServerLink)? = nil) throws {
         let store = try store ?? FlakyOutgoingStore()
         self.store = store
         var now: () -> Date = { Self.start }
@@ -44,7 +45,7 @@ final class OutgoingScenario {
                 background: background,
                 makeSession: { recipient in
                     SessionSetup(recipient: recipient, bundleClient: keys.bundles, establisher: keys.sessions,
-                                 tokens: FakeAccessTokens())
+                                 tokens: tokens)
                 }),
             clock: clock, now: { now() })
         now = { [unowned self] in Self.start + clock.now.offset.seconds + clockShift }

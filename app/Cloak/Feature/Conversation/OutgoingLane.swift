@@ -47,6 +47,8 @@ final class OutgoingLane {
         /// The contact's key the message was encrypted for.
         var key: Data?
         var isWritten = false
+        /// The user has signed in again since it began, so a fetch that the ended sign-in fails is repeated at once.
+        var isAfterNewSignIn = false
         var task: Task<Void, Never>?
 
         init(pause: @escaping @Sendable () async -> Bool) { self.pause = pause }
@@ -68,6 +70,8 @@ final class OutgoingLane {
     private var current: Try?
     /// The wait for the first message's next try.
     private var pause: Task<Void, Never>?
+    /// The first message needs the contact's keys, which cannot be fetched before the user signs in again.
+    private var needsSignIn = false
 
     var currentTry: Task<Void, Never>? { current?.task }
     var oldestQueuedAt: Date? { entries.map(\.message.queuedAt).min() }
@@ -91,7 +95,8 @@ final class OutgoingLane {
 
     /// Starts the first message's next try, unless something is in its way. Everything that changes the lane ends here.
     func proceed() {
-        while let owner, owner.isConnected, owner.maySend, current == nil, pause == nil, let first = entries.first {
+        while let owner, owner.isConnected, owner.maySend, !needsSignIn, current == nil, pause == nil,
+              let first = entries.first {
             guard let result = resultWithoutTrying(first, owner) else {
                 start(first)
                 break
@@ -127,6 +132,7 @@ final class OutgoingLane {
             abandonTry()
             pause?.cancel()
             pause = nil
+            needsSignIn = false  // the next one may do without new keys
         }
         entries.remove(at: index)
         owner?.finished(entry.message, as: status)
@@ -135,7 +141,7 @@ final class OutgoingLane {
     // MARK: - States
 
     private func state(at index: Int) -> OutgoingState {
-        guard index == 0, let owner, owner.isConnected else { return .waiting }
+        guard index == 0, !needsSignIn, let owner, owner.isConnected else { return .waiting }
         // Between two tries it is still being sent, unless there will be none for now.
         return current != nil || (entries[0].hasBegun && owner.maySend) ? .sending : .waiting
     }
@@ -150,6 +156,18 @@ final class OutgoingLane {
     }
 
     // MARK: - What happens meanwhile
+
+    /// Whatever was under way over an earlier connection no longer counts. A new one proves that the user is signed in.
+    func connectionOpened() {
+        needsSignIn = false
+        connectionLost(.lost)
+    }
+
+    func signedInAgain() {
+        needsSignIn = false
+        current?.isAfterNewSignIn = true
+        proceed()
+    }
 
     /// Only a message that the server may have closed the connection for has failed.
     func connectionLost(_ loss: ConnectionLoss) {
@@ -204,6 +222,9 @@ final class OutgoingLane {
             guard let payload = try encrypted(entries[0].message) else { return recoverKeys(of: attempt) }
             attempt.key = payload.recipientIdentityKey
             try await write(payload, for: attempt)
+        } catch RenewalError.rejected {
+            guard isCurrent(attempt) else { return }
+            signInEnded(during: attempt)
         } catch {
             guard isCurrent(attempt) else { return }
             Self.log.error(
@@ -242,6 +263,14 @@ final class OutgoingLane {
         guard await clock.countdown(Self.receiptLimit)() else { return }
         Self.log.error("No receipt in time messageId=\(messageId, privacy: .public)")
         await failed(attempt)
+    }
+
+    /// The keys could not be fetched because the user is signed out, which is no failure of the message.
+    private func signInEnded(during attempt: Try) {
+        Self.log.notice("Needs a sign-in messageId=\(self.entries[0].message.messageId, privacy: .public)")
+        abandonTry()
+        needsSignIn = !attempt.isAfterNewSignIn
+        proceed()
     }
 
     /// Being without a connection is no failure, so a try fails only if the connection still works.

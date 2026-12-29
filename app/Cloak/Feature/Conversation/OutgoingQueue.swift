@@ -140,8 +140,13 @@ final class OutgoingQueue: OutgoingLaneOwner {
         isConnected = true
         written = [:]
         if !hasRead { readOrLog() }
-        for lane in lanes.values { lane.connectionLost(.lost) }
+        for lane in lanes.values { lane.connectionOpened() }
         goOn()
+    }
+
+    /// Messages whose keys could not be fetched without a sign-in go on.
+    func signedInAgain() {
+        for lane in lanes.values { lane.signedInAgain() }
     }
 
     func connectionLost(_ loss: ConnectionLoss) {

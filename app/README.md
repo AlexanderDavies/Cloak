@@ -112,7 +112,9 @@ conversation list:
    is no connection, and goes on after a relaunch. Each contact's messages go out one at a time, in order
    (`OutgoingLane`), and no contact waits for another. A message without a receipt within 10 seconds, or whose keys could
    not be fetched, is tried up to 5 times in about a minute; one 24 hours old is not sent. A refusal for changed keys is
-   not a failed try, but one straight after new keys were fetched ends the message. A message's time and text may be
+   not a failed try, but one straight after new keys were fetched ends the message. When keys cannot be fetched because
+   the sign-in has ended, that is no failed try either: the contact's messages wait until the user has signed in again
+   or a new connection opens, still for 24 hours at most. A message's time and text may be
    40,000 bytes (`MessageContent.maximumSize`), so that every frame stays under the server's 64 KB.
    Nothing creates either of them yet.
    When the server refuses a message because the contact has new keys, or the stored key is not the session's, the app
