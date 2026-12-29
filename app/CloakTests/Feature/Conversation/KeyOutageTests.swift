@@ -158,8 +158,23 @@ extension OutgoingRetryTests {
     private func answer503(_ server: HeldKeyServer, _ test: OutgoingScenario) async {
         let attempt = test.queue.currentTry(to: "bob")
         await server.fetches.wait(for: server.answered + 1)
-        server.answer(with: HTTPStatusError(status: 503, codes: ["DEPENDENCY_UNAVAILABLE"]))
+        server.answer(with: Self.outage)
         await attempt?.value
+    }
+
+    private static let outage = HTTPStatusError(status: 503, codes: ["DEPENDENCY_UNAVAILABLE"], traceId: "trace-503")
+
+    /// Whoever looks into it needs the server's code and trace, for each fetch once.
+    @Test func eachUnavailableAnswer_isLoggedOnce_withItsCodeAndTrace() async throws {
+        let server = HeldKeyServer()
+        let start = Date()
+        let (test, id) = try await waitingForKeys(from: server)
+        await expectFetch(after: 1, server.fetches, test)
+        await answer503(server, test)
+
+        let lines = try logged(since: start).filter { $0.contains(id) }
+        let line = "Keys unavailable for now messageId=\(id) \(Log.kind(of: Self.outage))"
+        #expect(lines == [line, line])
     }
 
     @Test func otherContacts_doNotWait() async throws {

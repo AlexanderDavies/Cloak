@@ -238,7 +238,7 @@ final class OutgoingLane {
             signInEnded(during: attempt)
         } catch let error as KeysUnavailable {
             guard isCurrent(attempt) else { return }
-            waitForKeys(error.wait)
+            waitForKeys(error)
         } catch {
             guard isCurrent(attempt) else { return }
             Self.log.error(
@@ -358,10 +358,14 @@ extension OutgoingLane {
     }
 
     /// The server is in an outage, which is no failure of the message either.
-    private func waitForKeys(_ duration: Duration) {
-        Self.log.notice("Keys unavailable for now messageId=\(self.entries[0].message.messageId, privacy: .public)")
+    private func waitForKeys(_ outage: KeysUnavailable) {
+        Self.log.notice(
+            """
+            Keys unavailable for now messageId=\(self.entries[0].message.messageId, privacy: .public) \
+            \(Log.kind(of: outage.answer), privacy: .public)
+            """)
         abandonTry()
-        let wait = clock.countdown(duration)
+        let wait = clock.countdown(outage.wait)
         keyWait = Task {
             // Cancelled just as the time passed, it may have been replaced already.
             guard await wait(), !Task.isCancelled else { return }

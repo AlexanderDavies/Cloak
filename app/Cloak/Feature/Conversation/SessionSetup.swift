@@ -4,6 +4,8 @@ import OSLog
 /// The server cannot hand out the contact's keys for now (503). Ask again after `wait`, not sooner without a reason.
 struct KeysUnavailable: Error {
     let wait: Duration
+    /// The server's answer.
+    let answer: HTTPStatusError
 }
 
 /// Sets up the encrypted session with one contact.
@@ -110,7 +112,7 @@ final class SessionSetup {
             return bundle
         } catch let error as HTTPStatusError where error.status == 503 {
             try checkNotGivenUp()  // or nobody would wait that time
-            throw KeysUnavailable(wait: backoff.next())
+            throw KeysUnavailable(wait: backoff.next(), answer: error)
         }
     }
 
