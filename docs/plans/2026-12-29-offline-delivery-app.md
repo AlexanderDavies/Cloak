@@ -21,13 +21,13 @@ Swift Testing. No new dependency.
 
 | Input | Version | Commit |
 |-------|---------|--------|
-| `docs/specs/changes/2026-12-29-offline-delivery-app/design.md` | 1.0 | `28b650fa06d1` |
-| `docs/specs/changes/2026-12-29-offline-delivery-app/specs/messaging/spec.md` | — | `28b650fa06d1` |
+| `docs/specs/changes/2026-12-29-offline-delivery-app/design.md` | 1.1 | `c3bfddedb377` |
+| `docs/specs/changes/2026-12-29-offline-delivery-app/specs/messaging/spec.md` | — | `c3bfddedb377` |
 | `docs/specs/changes/2026-12-29-offline-delivery-app/specs/message-history/spec.md` | — | `28b650fa06d1` |
 | `docs/specs/capabilities/messaging/spec.md` | — | `28b650fa06d1` |
 | `docs/specs/capabilities/message-history/spec.md` | — | `28b650fa06d1` |
 | `docs/contracts/feature4-saved-messages.md` | 1.2 | `28b650fa06d1` |
-| `docs/contracts/slice3-message-envelope.md` | 1.6 | `24db081e18f6` |
+| `docs/contracts/slice3-message-envelope.md` | 1.7 | `c3bfddedb377` |
 | `docs/contracts/slice3-message-history.md` | 1.4 | `28b650fa06d1` |
 
 ## Scenario coverage
@@ -41,7 +41,7 @@ Swift Testing. No new dependency.
 | `messaging` / Network return reconnects at once | Task 5 | `ServerConnectionTests.networkReturns_whileWaiting_connectsAtOnce` | `spec:messaging/network-return-reconnects-at-once` |
 | `messaging` / Silent connection is replaced | Task 5 | `ServerConnectionCheckTests.unansweredPing_replacesTheConnection` | `spec:messaging/silent-connection-is-replaced` |
 | `messaging` / Disconnection shows quietly | Task 8 | `ConnectingLineTests.disconnectedFor3Seconds_showsConnecting_andNoError` | `spec:messaging/disconnection-shows-quietly` |
-| `messaging` / Connection closes in the background | Task 7 | `MessagingTests.background_finishesTheTry_thenCloses` | `spec:messaging/connection-closes-in-the-background` |
+| `messaging` / Connection closes in the background | Task 7 | `MessagingLifecycleTests.background_finishesTheTry_thenCloses` | `spec:messaging/connection-closes-in-the-background` |
 | `messaging` / Offline message waits | Task 6 | `OutgoingQueueTests.noConnection_messageWaits_thenIsSent` | `spec:messaging/offline-message-waits` |
 | `messaging` / Waiting uses no tries | Task 6 | `OutgoingQueueTests.manyFailedConnects_useNoTries` | `spec:messaging/waiting-uses-no-tries` |
 | `messaging` / Queue survives a relaunch | Task 6 | `OutgoingQueueTests.relaunch_sendsWaitingMessagesInOrder` | `spec:messaging/queue-survives-a-relaunch` |
@@ -51,6 +51,7 @@ Swift Testing. No new dependency.
 | `messaging` / Fifth failure marks it not sent | Task 6 | `OutgoingRetryTests.fifthFailure_isNotSent_andTheNextGoesOut` | `spec:messaging/fifth-failure-marks-it-not-sent` |
 | `messaging` / Lost connection is not a try | Task 6 | `OutgoingRetryTests.missedReceipt_onALostConnection_isNoTry` | `spec:messaging/lost-connection-is-not-a-try` |
 | `messaging` / Server closing the connection is a try | Task 6 | `OutgoingRetryTests.serverClosesOnAMessage_countsAsATry` | `spec:messaging/server-closing-the-connection-is-a-try` |
+| `messaging` / Server that cannot store uses no tries | Task 11 | `OutgoingRetryTests.serverCannotStore_messageWaits_andUsesNoTry` | `spec:messaging/server-that-cannot-store-uses-no-tries` |
 | `messaging` / Message expires after 24 hours | Task 6 | `OutgoingRetryTests.waiting24Hours_isNotSent` | `spec:messaging/message-expires-after-24-hours` |
 | `messaging` / User sends it again | Task 6 | `OutgoingRetryTests.tryAgain_movesToTheEnd_withFreshTriesAndTime` | `spec:messaging/user-sends-it-again` |
 | `messaging` / Automatic try keeps the time | Task 6 | `OutgoingRetryTests.automaticTry_keepsTheTimeWritten` | `spec:messaging/automatic-try-keeps-the-time` |
@@ -58,6 +59,9 @@ Swift Testing. No new dependency.
 | `messaging` / Too long a text cannot be sent | Task 8 | `ComposerTests.textOverTheLimit_disablesSend_andSaysWhy` | `spec:messaging/too-long-a-text-cannot-be-sent` |
 | `messaging` / Shortened text can be sent | Task 8 | `ComposerTests.shortenedText_enablesSend` | `spec:messaging/shortened-text-can-be-sent` |
 | `messaging` / Longest first message fits | Task 6 | `MessageLengthTests.longestFirstMessage_fitsOneFrame` | `spec:messaging/longest-first-message-fits` |
+| `messaging` / Concurrent first sends fetch once | Task 6 (existing) | `ChatThreadViewModelTests.firstMessagesAtOnce_fetchKeysOnce` | `spec:messaging/concurrent-first-sends-fetch-once` |
+| `messaging` / Existing session is reused | Task 6 (existing) | `ChatThreadViewModelTests.sessionFromAnEarlierVisit_isUsed` | `spec:messaging/existing-session-is-reused` |
+| `messaging` / Unanswered session gets new keys | Task 6, tag in Task 11 | `SessionAgeTests.unansweredFor31Days_whileTheAppStaysOpen_getsOneNewSession` | `spec:messaging/unanswered-session-gets-new-keys` |
 | `messaging` / Refused message is sent again | Task 6 | `KeyChangeResendTests.refused_isSentAgainWithNewKeys` | `spec:messaging/refused-message-is-sent-again` |
 | `messaging` / Refused after leaving the chat | Task 7 | `MessagingTests.refusedAfterLeavingTheChat_isSentAgain` | `spec:messaging/refused-after-leaving-the-chat` |
 | `messaging` / Several waiting messages keep their order | Task 6 | `KeyChangeResendTests.severalWaiting_fetchKeysOnce_andKeepOrder` | `spec:messaging/several-waiting-messages-keep-their-order` |
@@ -223,9 +227,21 @@ Swift Testing. No new dependency.
 | 2026-12-29 | deferred | Task 9: minor (deferred): build warnings in three older test files (KeycloakTokenClientTests, SignInSessionSignOutTests, TestWindow's tap) |
 | 2026-12-29 | ruling | Task 10: Ruling: the contract gets the receipt order and the form of sentAt, wording only and only if the server's code guarantees the order — the queue relies on it — a version bump and refreshed pins |
 | 2026-12-29 | ruling | Task 10: Ruling: server/README.md (3 places), queue/CLAUDE.md and the comment in SessionFrameSender.java are corrected in this branch — they say what the app does not do yet, which this branch makes untrue — text only |
-| 2026-12-29 | deferred | Task 10: minor (deferred): no server test proves that receipts come in the order of the frames when several are sent at once |
+| 2026-12-29 | deferred | Task 10: minor (deferred): no server test proves that receipts come in the order of the frames when several are sent at once. Done on 2026-12-30: `framesSentWithoutWaiting_areAnsweredInTheirOrder` (`739f21e`) |
 | 2026-12-29 | ruling | Task 10: review 1: approved, 6 minors. Ruling: five are corrected now (README, design system, acceptance, a test for the chat's hasLines) and the server documents with a server test for the receipt order, because the contract now promises it — small; fix base 24db081 |
 | 2026-12-29 | deferred | Task 10: minor (deferred): an exception before SessionFrameSender (such as JSON serialisation) is swallowed without closing, so a later receipt could follow; practically unreachable |
+| 2026-12-30 | deferred | Ledger: every Ruling and minor (deferred) line up to here is copied into the plan's living-plan log |
+| 2026-12-30 | deferred | Task 10: minor (deferred): the order test does not force deliveries and receipts to overlap on one session |
+| 2026-12-30 | deferred | Task 10: minor (deferred): a repeated message whose recipient changed keys in between gets recipientKeysChanged, not "accepted"; the app then sends it with the new keys (older wording, narrow) |
+| 2026-12-30 | ruling | DoD round 1: Ruling: app fixes now: unstable tests, Send label, stale history error, hasFetchedKeys per connection (the delta says "straight after"), check() on network return with an open socket, PathMonitor decision tested, contrast tokens, too-long line announced, BacklogSync log line, @unchecked comment — small and inside the design |
+| 2026-12-30 | deferred | DoD round 1: minor (deferred): a flapping network can use up several one-time prekeys of a contact before the first message goes out |
+| 2026-12-30 | deferred | DoD round 1: minor (deferred): receiving, sending and the list's rereads run on the main actor; not measured on a phone |
+| 2026-12-30 | deferred | DoD round 1: minor (deferred): pull to refresh fetches nothing where WebSockets are blocked but REST works, until the long-poll fallback |
+| 2026-12-30 | deferred | DoD round 1: minor (deferred): UnopenedNoticeView, ChatThreadView and ConversationListView have no preview (roadmap R1) |
+| 2026-12-30 | deferred | DoD round 1: minor (deferred): one refused confirmation request drops up to 200 ids; accepted in the design |
+| 2026-12-30 | ruling | DoD round 1: Ruling (user, 2026-12-30): messages wait while the server cannot store them for now: close code 1013, contract 1.7, design 1.1, Task 11 — the user should not have to repair an outage |
+| 2026-12-30 | ruling | DoD round 1: Ruling (user, 2026-12-30): the 30-day session and the order of receipts are in the approved spec (design 1.1, delta, contract 1.6) |
+| 2026-12-30 | added | `server/README.md` also got the two sentences that part 1 left for the next change there: the offset reset and the `NaN` age gauge. |
 
 ---
 
@@ -657,3 +673,23 @@ Commit: `feat(app): the list marks unsent messages and tells of lost ones`
 Commit: `docs(app): one connection, the queue and confirmations`
 
 - [ ] **Last step: check and commit.** `swiftlint lint --strict` prints no violations and `./scripts/coverage.sh` ends with `PASS`. Commit as below.
+
+### Task 11: Messages wait while the server cannot store them
+
+Added on 2026-12-30 after the final review; design 1.1, contract 1.7.
+
+**Agents:** `keel-spring-boot:implementer` for `server/`, loading `keel-spring-boot:testing` and `keel-spring-boot:resilience`; then
+`keel-ios:implementer` for `app/`, loading `keel-ios:testing` and `keel-ios:api-and-errors`
+
+**Files:**
+- Server, modify: `MessageWebSocketHandler.java`, `server/README.md`; test: `MessageWebSocketHandlerTest`, `DatabaseOutageIntegrationTest`, `MessageReceiptIntegrationTest`
+- App, modify: `Cloak/Foundation/Network/MessageTransport.swift` (`WebSocketTransportError.init?(closeCode:)`), `README.md`; test: `OutgoingRetryTests`, `ServerConnectionTests`, the close-code test, `SessionAgeTests` (tag)
+
+- [ ] **Step 1: Server, failing tests.** With the database unreachable, a valid frame closes the connection with 1013 and gets no receipt. A fault that does not pass by itself (a missing right on the table) still closes with 1011. The answered frames before it keep their receipts.
+- [ ] **Step 2: Server.** Close with `CloseStatus.SERVICE_OVERLOAD` (1013) when checking or storing fails for a reason that may pass: the database cannot be reached, no connection is free, a timeout, or Spring's other transient or recoverable data access errors. The exception is still logged and recorded on the observation as today, without the `sub` or content.
+- [ ] **Step 3: Server, from the review.** `framesSentWithoutWaiting_areAnsweredInTheirOrder` also waits for the deliveries to Bob. A unit test shows that when a receipt cannot be sent, the session is closed and nothing later is sent on it.
+- [ ] **Step 4: App, failing tests.** `serverCannotStore_messageWaits_andUsesNoTry`: closed with 1013 more than 5 times, the message is still waiting with all its tries, and is sent once the server answers. Reconnecting waits 1, 2, 4, 8, 16 and 30 seconds and does not start again at 1 while each connection is short.
+- [ ] **Step 5: App.** Code 1013 counts as lost.
+- [ ] **Step 6: Check and commit** each part: `./gradlew check`; `swiftlint lint --strict` and `./scripts/coverage.sh`.
+
+Commits: `feat(server): say when a message cannot be stored for now`, `feat(app): wait while the server cannot store messages`
