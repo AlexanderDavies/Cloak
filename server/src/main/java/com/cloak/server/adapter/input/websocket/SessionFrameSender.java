@@ -18,8 +18,9 @@ import org.springframework.web.socket.handler.SessionLimitExceededException;
  *
  * <p>No delivery is lost by closing: the server keeps a message until its device confirms it or it
  * is 30 days old. The app reconnects by itself and fetches the backlog after every connect. A
- * receipt is not sent again: the app sends the message again with the same id, up to 5 tries, and
- * gets a new receipt. The server keeps one copy and answers "accepted".
+ * receipt is not sent again: the app sends the message again with the same id until a receipt
+ * comes, giving up after 5 failed tries or 24 hours. The server keeps one copy and answers
+ * "accepted".
  *
  * <p>The decorator's {@code close} returns silently, closing nothing, while another thread holds
  * its close lock. On a failed write Tomcat closes the session itself, so that gap is narrow.
