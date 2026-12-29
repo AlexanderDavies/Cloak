@@ -13,9 +13,13 @@ import Testing
         cursor = try GRDBBacklogCursor(database: phone.alice.database)
     }
 
-    private func sync(_ client: any MessageHistoryClient) async -> BacklogSyncOutcome {
+    private func sync(
+        _ client: any MessageHistoryClient, confirmations: any ConfirmationStore = FakeHistoryConfirmations(),
+        expiry: any ExpiryStore = FakeExpiryStore()
+    ) async -> BacklogSyncOutcome {
         await BacklogSync(
-            client: client, receiver: phone.receiver, cursor: cursor, tokens: FakeAccessTokens()
+            client: client, receiver: phone.receiver, cursor: cursor, confirmations: confirmations, expiry: expiry,
+            tokens: FakeAccessTokens()
         ).sync().outcome
     }
 
@@ -166,6 +170,72 @@ import Testing
 
         #expect(cursor.highWaterMark() == nil)
         #expect(try untoldIds().isEmpty)
+    }
+
+    // MARK: - The expiry time
+
+    private let expiredAt = Date(timeIntervalSince1970: 1_000)
+
+    private func page(expiredAt: Date?, hasMore: Bool = false, cursor: String = "cur-1") -> BacklogPage {
+        BacklogPage(
+            messages: [unreadable(id: cursor, cursor: cursor)], hasMore: hasMore, messagesExpiredAt: expiredAt)
+    }
+
+    @Test(arguments: [false, true])
+    func completedSync_notesTheTimeOfTheLastPageOnly(historyPending: Bool) async {
+        let expiry = FakeExpiryStore()
+        let client = FakeMessageHistoryClient(pages: [
+            page(expiredAt: .distantPast, hasMore: true),
+            page(expiredAt: expiredAt, cursor: "cur-2")
+        ])
+
+        _ = await sync(
+            client, confirmations: FakeHistoryConfirmations(hasUnconfirmedHistory: historyPending), expiry: expiry)
+
+        #expect(expiry.notes == [.init(expiredAt: expiredAt, isBaseline: !historyPending)])
+    }
+
+    /// The server may have answered before it got the last of the history's confirmations.
+    @Test func historyConfirmedDuringTheFetch_isNotABaseline() async {
+        let confirmations = FakeHistoryConfirmations(hasUnconfirmedHistory: true)
+        let expiry = FakeExpiryStore()
+        let client = FakeMessageHistoryClient(
+            pages: [page(expiredAt: expiredAt)],
+            onFetch: { confirmations.setHasUnconfirmedHistory(false) })
+
+        _ = await sync(client, confirmations: confirmations, expiry: expiry)
+
+        #expect(expiry.notes == [.init(expiredAt: expiredAt, isBaseline: false)])
+    }
+
+    @Test func syncStoppedBeforeTheLastPage_notesNothing() async throws {
+        let expiry = FakeExpiryStore()
+        try phone.refuse("INSERT ON unopened_message")
+
+        #expect(await sync(
+            FakeMessageHistoryClient(pages: [page(expiredAt: expiredAt)]), expiry: expiry) == .blocked)
+
+        #expect(expiry.notes.isEmpty)
+    }
+
+    @Test func historyCannotBeRead_isBlocked_andNothingIsFetched() async {
+        let confirmations = FakeHistoryConfirmations()
+        confirmations.failReads()
+        let client = FakeMessageHistoryClient(pages: [page(expiredAt: expiredAt)])
+
+        #expect(await sync(client, confirmations: confirmations) == .blocked)
+
+        #expect(client.requestedCursors.isEmpty)
+    }
+
+    /// The flag about earlier messages waits for a sync that completes, or nobody would be told.
+    @Test func timeCannotBeSaved_isBlocked_andTheEarlierMessagesAreStillToBeExplained() async {
+        let expiry = FakeExpiryStore()
+        expiry.failNotes()
+
+        #expect(await sync(FakeMessageHistoryClient(pages: [page(expiredAt: expiredAt)]), expiry: expiry) == .blocked)
+
+        #expect(!cursor.isToldAboutEarlierMessages())
     }
 
     // MARK: - Pages

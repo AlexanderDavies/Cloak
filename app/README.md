@@ -178,6 +178,12 @@ whether the server left out messages made for this device's earlier keys. If it 
 closed, beside any error, and never again for that database; that is stored next to the mark (`GRDBBacklogCursor`). An
 updated install that already has a mark is not told.
 
+A sync also saves the page's `messagesExpiredAt`, the time the server last deleted a message that was never delivered
+(`expiry`, `ExpiryStore`); no screen says so yet. An install that already held received messages takes the time of its
+first sync after they were all confirmed as already told, since it can be about messages the app has. `SyncScheduler`
+repeats syncs by itself (when the connection opens, 4 seconds later, and with backoff after a failure); nothing creates
+it yet.
+
 Every client decodes the server's `{data, errors, traceId}` envelope through one type,
 `WrappedResponse` (`Foundation/Network`). A failed request throws `HTTPStatusError`, carrying the
 status, the envelope's error codes and its `traceId`, and the client logs it under a fixed operation

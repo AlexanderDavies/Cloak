@@ -18,6 +18,7 @@ import Foundation
 
         #expect(page.hasMore == false)
         #expect(page.hasMessagesForEarlierKeys == false)
+        #expect(page.messagesExpiredAt == nil)
         #expect(page.messages.count == 1)
         let message = try #require(page.messages.first)
         #expect(message.messageId == "11111111-1111-1111-1111-111111111111")
@@ -45,6 +46,41 @@ import Foundation
         """)
 
         #expect(page.hasMessagesForEarlierKeys)
+    }
+
+    /// The server gives 6 or 3 digits of a second, or none when they would be zero.
+    @Test("spec:message-history/time-without-fractional-seconds-is-read", arguments: [
+        ("2026-12-27T03:04:05Z", 1_798_340_645.0),
+        ("2026-12-27T03:04:05.678Z", 1_798_340_645.678),
+        ("2026-12-27T03:04:05.678901Z", 1_798_340_645.678901)
+    ])
+    func expiryTime_isReadWithAndWithoutFraction(text: String, secondsSince1970: Double) async throws {
+        let page = try await fetchPage("""
+        { "data": { "messages": [], "hasMore": false, "messagesExpiredAt": "\(text)" } }
+        """)
+
+        let expiredAt = try #require(page.messagesExpiredAt)
+        // Foundation keeps milliseconds.
+        #expect(abs(expiredAt.timeIntervalSince1970 - secondsSince1970) < 0.001)
+    }
+
+    @Test(arguments: ["", #", "messagesExpiredAt": null"#])
+    func historyWithoutAnExpiryTime_readsNil(field: String) async throws {
+        let page = try await fetchPage("""
+        { "data": { "messages": [], "hasMore": false\(field) } }
+        """)
+
+        #expect(page.messagesExpiredAt == nil)
+    }
+
+    /// The page's messages matter more than the notice.
+    @Test func unreadableExpiryTime_readsNil_andKeepsThePage() async throws {
+        let page = try await fetchPage("""
+        { "data": { "messages": [], "hasMore": true, "messagesExpiredAt": "yesterday" } }
+        """)
+
+        #expect(page.messagesExpiredAt == nil)
+        #expect(page.hasMore)
     }
 
     private func fetchPage(_ body: String) async throws -> BacklogPage {

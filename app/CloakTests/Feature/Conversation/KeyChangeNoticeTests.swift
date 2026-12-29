@@ -219,7 +219,8 @@ private final class NoticeChat {
             conversationId: "c", ciphertext: payload.ciphertext.base64EncodedString(), cursor: "1")
         let list = ConversationListViewModel(repository: repository, backlogSync: BacklogSync(
             client: FakeMessageHistoryClient(pages: [BacklogPage(messages: [served], hasMore: false)]),
-            receiver: receiver, cursor: try GRDBBacklogCursor(database: alice.database), tokens: FakeAccessTokens()))
+            receiver: receiver, cursor: try GRDBBacklogCursor(database: alice.database),
+            confirmations: FakeHistoryConfirmations(), expiry: FakeExpiryStore(), tokens: FakeAccessTokens()))
         await list.refresh()
         #expect(list.syncCount == 1)
         model.loadHistory()

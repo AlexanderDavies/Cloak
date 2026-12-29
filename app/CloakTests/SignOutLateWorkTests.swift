@@ -66,7 +66,7 @@ extension SignOutFlowTests {
             messages: hasMessage ? [message] : [], hasMore: false, hasMessagesForEarlierKeys: true))
         let sync = BacklogSync(
             client: client, receiver: try #require(old.messaging).receiver, cursor: old.store.backlogCursor,
-            tokens: old.session)
+            confirmations: old.store.confirmations, expiry: FakeExpiryStore(), tokens: old.session)
         let syncing = Task { await sync.sync() }
         await client.fetches.wait(for: 1)
 

@@ -278,7 +278,9 @@ private struct ReinstalledPhone {
             wrapping: try GRDBMessageRepository(database: database), failures: failingSaves)
         return ConversationListViewModel(repository: repository, backlogSync: BacklogSync(
             client: PagesClient(pages), receiver: FakeMessageReceiver(repository),
-            cursor: try GRDBBacklogCursor(database: database), tokens: FakeAccessTokens()))
+            cursor: try GRDBBacklogCursor(database: database),
+            confirmations: GRDBConfirmationStore(database: database), expiry: GRDBExpiryStore(database: database),
+            tokens: FakeAccessTokens()))
     }
 }
 

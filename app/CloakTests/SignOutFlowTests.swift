@@ -159,7 +159,8 @@ import Testing
         let page = BacklogPage(messages: [], hasMore: false, hasMessagesForEarlierKeys: true)
         let sync = BacklogSync(
             client: FakeMessageHistoryClient(pages: [page]), receiver: FakeMessageReceiver(graph.messages),
-            cursor: graph.store.backlogCursor, tokens: FakeAccessTokens())
+            cursor: graph.store.backlogCursor, confirmations: graph.store.confirmations, expiry: graph.store.expiry,
+            tokens: FakeAccessTokens())
         return await sync.sync().explainsEarlierMessages
     }
 

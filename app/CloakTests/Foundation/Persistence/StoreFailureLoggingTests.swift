@@ -61,6 +61,7 @@ import GRDB
         let result = await BacklogSync(
             client: FakeMessageHistoryClient(pages: [page]),
             receiver: FakeMessageReceiver(try GRDBMessageRepository(database: queue)), cursor: cursor,
+            confirmations: GRDBConfirmationStore(database: queue), expiry: GRDBExpiryStore(database: queue),
             tokens: FakeAccessTokens()
         ).sync()
 

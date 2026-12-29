@@ -42,7 +42,8 @@ import Testing
         ], hasMore: false, hasMessagesForEarlierKeys: true)
         let list = try makeList(BacklogSync(
             client: FakeMessageHistoryClient(pages: [page]), receiver: phone.receiver,
-            cursor: try GRDBBacklogCursor(database: phone.alice.database), tokens: FakeAccessTokens()), phone.unopened)
+            cursor: try GRDBBacklogCursor(database: phone.alice.database), confirmations: phone.confirmations,
+            expiry: GRDBExpiryStore(database: phone.alice.database), tokens: FakeAccessTokens()), phone.unopened)
 
         await list.refresh()
 

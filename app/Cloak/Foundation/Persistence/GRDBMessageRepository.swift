@@ -13,7 +13,8 @@ import GRDB
 /// returns them in lower case. Stored ids are not rewritten.
 struct GRDBMessageRepository: MessageRepository {
     /// Also creates the tables of ``GRDBConfirmationStore`` and ``GRDBUnopenedMessageStore``, because what goes in
-    /// them is written in the transaction that saves a message.
+    /// them is written in the transaction that saves a message, and of ``GRDBExpiryStore``, which depends on what
+    /// `message` held when it was created.
     private let database: DatabaseQueue
 
     init(database: DatabaseQueue) throws {
@@ -42,6 +43,7 @@ struct GRDBMessageRepository: MessageRepository {
             if try !conn.tableExists("pending_confirmation") { try Self.queueSendingMessages(conn) }
             try ConfirmationRows.createTable(in: conn)
             try UnopenedRows.createTable(in: conn)
+            try ExpiryRows.createTable(in: conn)
         }
     }
 

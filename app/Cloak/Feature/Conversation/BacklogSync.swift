@@ -38,11 +38,20 @@ struct BacklogSync: BacklogSyncing {
     let client: MessageHistoryClient
     let receiver: any MessageReceiving
     let cursor: BacklogCursorStore
+    let confirmations: any ConfirmationStore
+    let expiry: any ExpiryStore
     let tokens: any AccessTokens
 
     @discardableResult
     func sync() async -> BacklogSyncResult {
         var explainsEarlierMessages = false
+        // Read before the first request: the server may answer it before it has the history's last confirmations.
+        let isBaseline: Bool
+        do {
+            isBaseline = try !confirmations.hasUnconfirmedHistory()
+        } catch {
+            return storeFailed("Reading the unconfirmed history failed", error)
+        }
         do {
             var hasMore = true
             while hasMore {
@@ -53,7 +62,14 @@ struct BacklogSync: BacklogSyncing {
                 guard receive(page.messages) else {
                     return BacklogSyncResult(outcome: .blocked, explainsEarlierMessages: false)
                 }
-                if !page.hasMore { explainsEarlierMessages = settleEarlierMessages(lastPage: page) }
+                if !page.hasMore {
+                    do {
+                        try expiry.note(page.messagesExpiredAt, isBaseline: isBaseline)
+                    } catch {
+                        return storeFailed("Saving the expiry time failed", error)
+                    }
+                    explainsEarlierMessages = settleEarlierMessages(lastPage: page)
+                }
                 // A cursor write that silently fails (or an empty hasMore:true page) would otherwise
                 // re-fetch the same page forever, since `advance` is fail-safe and never throws.
                 guard cursor.highWaterMark() != before else { break }
@@ -64,6 +80,12 @@ struct BacklogSync: BacklogSyncing {
             return BacklogSyncResult(outcome: .unreachable, explainsEarlierMessages: false)
         }
         return BacklogSyncResult(outcome: .completed, explainsEarlierMessages: explainsEarlierMessages)
+    }
+
+    private func storeFailed(_ failure: StaticString, _ error: any Error) -> BacklogSyncResult {
+        Self.log.error(
+            "\(String(describing: failure), privacy: .public) \(Log.kind(of: error), privacy: .public)")
+        return BacklogSyncResult(outcome: .blocked, explainsEarlierMessages: false)
     }
 
     /// The first sync to reach the end of the backlog decides whether earlier messages are explained; none after it

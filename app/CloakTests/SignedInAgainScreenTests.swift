@@ -128,7 +128,7 @@ private struct SignedInScreens {
         sync = BacklogSync(
             client: history, receiver: FakeMessageReceiver(repository),
             cursor: try GRDBBacklogCursor(database: EncryptedDatabase.open(path: ":memory:", passphrase: "test-pass")),
-            tokens: app.session)
+            confirmations: FakeHistoryConfirmations(), expiry: FakeExpiryStore(), tokens: app.session)
         connections = ChatConnections(
             services: ChatConnection.Services(
                 mySub: "alice", myDeviceId: 1, repository: repository, bundleClient: UnreachableBundleClient(),

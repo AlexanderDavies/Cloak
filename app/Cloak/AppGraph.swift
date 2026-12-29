@@ -11,6 +11,7 @@ struct LocalStore {
     let messages: GRDBMessageRepository
     let confirmations: GRDBConfirmationStore
     let unopened: GRDBUnopenedMessageStore
+    let expiry: GRDBExpiryStore
     let backlogCursor: GRDBBacklogCursor
     let registration: GRDBRegistrationState
     let owners: GRDBDeviceOwnerStore
@@ -20,6 +21,7 @@ struct LocalStore {
         messages = try GRDBMessageRepository(database: database)
         confirmations = GRDBConfirmationStore(database: database)
         unopened = GRDBUnopenedMessageStore(database: database)
+        expiry = GRDBExpiryStore(database: database)
         backlogCursor = try GRDBBacklogCursor(database: database)
         registration = try GRDBRegistrationState(database: database)
         owners = try GRDBDeviceOwnerStore(database: database)
@@ -147,7 +149,8 @@ final class AppGraph {
             keyChangeLog: keys,
             backlogSync: BacklogSync(
                 client: HTTPMessageHistoryClient(baseURL: baseURL, runner: URLSessionHTTPGetRunner()),
-                receiver: receiver, cursor: store.backlogCursor, tokens: session),
+                receiver: receiver, cursor: store.backlogCursor, confirmations: store.confirmations,
+                expiry: store.expiry, tokens: session),
             mySub: sub)
     }
 }

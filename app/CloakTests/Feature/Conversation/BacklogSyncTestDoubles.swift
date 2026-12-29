@@ -9,14 +9,19 @@ final class FakeMessageHistoryClient: MessageHistoryClient, @unchecked Sendable 
     /// The request (counting from 1) to refuse with 401.
     private let refusedRequest: Int?
 
-    init(pages: [BacklogPage], refusedRequest: Int? = nil) {
+    /// What happens while a request is on its way.
+    private let onFetch: () -> Void
+
+    init(pages: [BacklogPage], refusedRequest: Int? = nil, onFetch: @escaping () -> Void = {}) {
         self.pages = pages
         self.refusedRequest = refusedRequest
+        self.onFetch = onFetch
     }
 
     func fetchHistory(cursor: String?, limit: Int, accessToken: String) async throws -> BacklogPage {
         requestedCursors.append(cursor)
         accessTokens.append(accessToken)
+        onFetch()
         if requestedCursors.count == refusedRequest { throw HTTPStatusError(status: 401) }
         guard !pages.isEmpty else { return BacklogPage(messages: [], hasMore: false) }
         return pages.removeFirst()

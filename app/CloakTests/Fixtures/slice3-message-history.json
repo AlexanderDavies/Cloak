@@ -13,7 +13,8 @@
       }
     ],
     "hasMore": false,
-    "hasMessagesForEarlierKeys": false
+    "hasMessagesForEarlierKeys": false,
+    "messagesExpiredAt": null
   },
   "errors": null,
   "traceId": null
