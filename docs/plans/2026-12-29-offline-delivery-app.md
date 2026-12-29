@@ -166,6 +166,8 @@ Swift Testing. No new dependency.
 | 2026-12-29 | deviation | Task 3: `ConfirmationStore` gives and takes `PendingConfirmation` (row id, message id and copies), so an answer removes only what was asked and a copy that arrives meanwhile is confirmed again. `stillOwes(_:)` is checked before each send, so nothing dropped for new keys goes out later. `MessageReceiver` uses `crypto.store.database` and takes no database. |
 | 2026-12-29 | deviation | Task 4: `SyncScheduler.isBlocked` stays true through an unreachable fetch and is cleared only by a completed one. `hasBeenFailingLong` was added, and `storeFailed()` also fetches after 4 seconds. |
 | 2026-12-29 | deviation | Task 5: a restart (1012) counts as closed by the server, because URLSession reports it as 1005. The tests are three suites; `unansweredPing_replacesTheConnection` is in `ServerConnectionCheckTests`. |
+| 2026-12-29 | deviation | Task 6: a key fetch that fails because the sign-in has ended is not a try; the message waits for `OutgoingQueue.signedInAgain()` or a new connection, as the design says. Every failed try is counted only if the connection answers a check. `OutgoingResults.swift` was added, and the tests are in more files (`OutgoingAgeTests`, `OutgoingEarlierTryTests`, `OutgoingStorageTests`, `OutgoingSignInTests`). |
+| 2026-12-29 | added | Task 6: libsignal refuses to encrypt on a session left unanswered for 30 days (`SessionAgeTests` shows it), so `hasSession` now treats one as missing and new keys are fetched. The app had this fault before this change. |
 
 ---
 
