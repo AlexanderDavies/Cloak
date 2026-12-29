@@ -43,6 +43,26 @@ struct ServerConnectionTests {
         #expect(test.connection.nextAttempt == nil)
     }
 
+    /// The attempt may have begun without a network.
+    @Test func networkReturns_whileConnecting_aFailureIsTriedAgainOnceAtOnce() async {
+        let test = Scenario([ScriptedTransport(failures: 1, holdsFirst: true), ScriptedTransport(failures: 1)])
+        test.connection.start()
+        await test.made.wait(for: 1)
+        await test.transport(0).attempts.wait(for: 1)
+
+        test.network.comeBack()
+        await test.network.reads.wait(for: 2)
+        #expect(test.made.count == 1)
+        test.transport(0).release()
+        await test.made.wait(for: 2)
+        await test.clock.sleeps.wait(for: 2)
+
+        // The second failure is an ordinary one, and the first of the backoff.
+        #expect(test.made.count == 2)
+        #expect(await test.expectAttempt(after: .seconds(1)))
+        await test.opened.wait(for: 1)
+    }
+
     @Test func connectingOrOpen_networkReturnAndConnectNow_doNothing() async {
         let test = Scenario([ScriptedTransport(holdsFirst: true)])
         test.connection.start()

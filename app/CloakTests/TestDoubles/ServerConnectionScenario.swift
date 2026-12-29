@@ -20,6 +20,8 @@ final class ServerConnectionScenario {
     private(set) var losses: [ConnectionLoss] = []
     /// The ids of the messages handed over, in order, when their handling began.
     private(set) var handled: [String] = []
+    /// Whether each held handling had been cancelled when it went on.
+    private(set) var cancellations: [Bool] = []
     /// Handling a message waits for ``finishHandling()``.
     var holdsHandling = false
     private var held: CheckedContinuation<Void, Never>?
@@ -73,6 +75,7 @@ final class ServerConnectionScenario {
                 held = continuation
                 handling.record()
             }
+            cancellations.append(Task.isCancelled)
         } else {
             handling.record()
         }

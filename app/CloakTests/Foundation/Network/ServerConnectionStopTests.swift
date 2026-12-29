@@ -233,6 +233,8 @@ struct ServerConnectionStopTests {
         await run?.value
 
         #expect(test.handled == ["m1"])
+        // Closing must not cancel a save half-way.
+        #expect(test.cancellations == [false])
         await expectClosed(test, way)
     }
 

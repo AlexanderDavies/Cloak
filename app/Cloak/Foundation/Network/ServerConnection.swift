@@ -27,7 +27,8 @@ final class ServerConnection {
     @MainActor
     private final class Attempt {
         let transport: any MessageTransport
-        /// The user has signed in again since it began, so its failure may be the old sign-in's.
+        /// The network has returned or the user has signed in again since it began, so its failure may belong to how
+        /// things were before.
         var isMadeAgainIfItFails = false
 
         init(transport: any MessageTransport) { self.transport = transport }
@@ -53,7 +54,8 @@ final class ServerConnection {
     /// Called once for each connection that was open, unless it was stopped or ended. A failed attempt was not open, so
     /// it shows only in ``state`` and ``hasBeenAwayLong``.
     @ObservationIgnored var onLoss: (@MainActor (ConnectionLoss) -> Void)?
-    /// Called with one frame at a time, also across connections.
+    /// Called with one frame at a time, also across connections, so it must be short: the frames after it wait, and a
+    /// close by the server is reported only after every frame received before it has been handled.
     @ObservationIgnored var onFrame: (@MainActor (InboundFrame) async -> Void)?
 
     private let makeTransport: () -> any MessageTransport
@@ -92,7 +94,7 @@ final class ServerConnection {
         isStarted = true
         let returns = network.returns()
         networkReturns = Task {
-            for await _ in returns { connectNow() }
+            for await _ in returns { connectForNewReason() }
         }
         startAwayTimer()
         connect()
@@ -120,9 +122,11 @@ final class ServerConnection {
         connect()
     }
 
-    /// Like ``connectNow()``. An attempt in progress may be the ended sign-in's, so if it fails, another follows at
-    /// once.
-    func signedInAgain() {
+    /// An attempt in progress may be the ended sign-in's.
+    func signedInAgain() { connectForNewReason() }
+
+    /// Like ``connectNow()``. If an attempt is in progress and fails, another follows at once.
+    private func connectForNewReason() {
         if state == .connecting { current?.isMadeAgainIfItFails = true }
         connectNow()
     }

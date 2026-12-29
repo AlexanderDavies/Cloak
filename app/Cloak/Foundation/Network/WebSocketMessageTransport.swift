@@ -12,6 +12,8 @@ actor WebSocketMessageTransport: MessageTransport {
     private static let openTimeout: TimeInterval = 15
 
     private let url: URL
+    /// Leaks unless it is invalidated.
+    private var session: URLSession?
     private var task: URLSessionWebSocketTask?
     private var continuation: Inbound?
 
@@ -20,12 +22,15 @@ actor WebSocketMessageTransport: MessageTransport {
     func connect(accessToken: String) async throws {
         var request = URLRequest(url: url, timeoutInterval: Self.openTimeout)
         request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
-        let task = URLSession(configuration: .default).webSocketTask(with: request)
+        let session = URLSession(configuration: .default)
+        let task = session.webSocketTask(with: request)
         // Set before it is open, so a message sent meanwhile waits for the connection, or fails with it.
+        self.session = session
         self.task = task
         do {
             try await Self.open(task)
         } catch {
+            session.finishTasksAndInvalidate()
             if self.task === task { self.task = nil }
             try Task.checkCancellation()
             if let status = (task.response as? HTTPURLResponse)?.statusCode, status != 101 {
@@ -80,6 +85,8 @@ actor WebSocketMessageTransport: MessageTransport {
 
     func disconnect() {
         task?.cancel(with: .goingAway, reason: nil)
+        // Lets the close frame out first.
+        session?.finishTasksAndInvalidate()
         continuation?.finish()
     }
 
