@@ -8,6 +8,8 @@ struct ConversationSummary: Identifiable, Equatable, Sendable {
     let peerSub: String
     let lastMessage: String
     let sentAt: Date
+    /// It is one of the user's and was given up. One still waiting or being sent is not.
+    let isNotSent: Bool
 
     var id: String { conversationId }
 }
@@ -30,26 +32,53 @@ struct ConversationSummary: Identifiable, Equatable, Sendable {
         "Messages from before you signed in on this iPhone can't be shown here."
 
     /// The scheduler repeats the fetch until saving works.
-    private static let saveFailedMessage = "Couldn't save new messages on this iPhone. Cloak will keep trying."
+    static let savingFailure: LocalizedStringResource =
+        "Couldn't save new messages on this iPhone. Cloak will keep trying."
+    static let expiryNotice: LocalizedStringResource =
+        "Some messages sent to you weren't delivered within 30 days and were deleted."
+
+    /// How long a message that couldn't be opened is remembered.
+    private static let unopenedRetention: TimeInterval = 30 * 24 * 60 * 60
 
     /// One entry per conversation, newest-message-first (order comes from `latestPerConversation()`).
     private(set) var conversations: [ConversationSummary] = []
-    /// A repository read failure takes precedence: it makes the whole list untrustworthy.
-    var error: String? { readError ?? syncError }
+    /// A repository read failure: it makes the whole list untrustworthy.
+    private(set) var error: String?
     /// Something to know that is not an error. Once set, it stays for as long as this view model lives.
     private(set) var notice: String?
-    private var readError: String?
-    /// What the last sync to reach the server found wrong.
-    private var syncError: String?
+    /// How many messages couldn't be opened, of those the user was first told of here since coming to the list.
+    var unopenedNotice: String? {
+        unopened.text(one: "1 message couldn't be opened on this device and was skipped.")
+    }
+    /// Messages for the user expired on the server. Stays, like the count above, until the user leaves the list.
+    private(set) var showsExpiryNotice = false
+    /// A stuck backlog is otherwise invisible: the list still renders (from local history) and simply stops growing, so
+    /// without a word the user is shown a silently-truncated inbox (root CLAUDE.md — never silently drop).
+    var showsSavingFailure: Bool { messaging.isSavingBlocked }
+    var showsConnecting: Bool { messaging.showsConnecting }
+
+    /// Whether neither the lock nor the sign-in screen covers the app's screens. Asked again before telling the user
+    /// anything, because a screen hears of a change only with its next frame.
+    let isAppInFront: @MainActor () -> Bool
+    private var isInFront = false
+    private var unopened: UnopenedTelling
+    private var hasDeletedOldRecords = false
 
     private let repository: any MessageRepository
     private let messaging: Messaging
-    private let unopened: any UnopenedMessageStore
+    private let unopenedStore: any UnopenedMessageStore
+    private let expiry: any ExpiryStore
+    private let now: () -> Date
 
-    init(repository: any MessageRepository, messaging: Messaging, unopened: any UnopenedMessageStore) {
+    init(repository: any MessageRepository, messaging: Messaging, unopened: any UnopenedMessageStore,
+         expiry: any ExpiryStore, isAppInFront: @escaping @MainActor () -> Bool, now: @escaping () -> Date) {
         self.repository = repository
         self.messaging = messaging
-        self.unopened = unopened
+        unopenedStore = unopened
+        self.unopened = UnopenedTelling(from: nil, store: unopened, messaging: messaging)
+        self.expiry = expiry
+        self.isAppInFront = isAppInFront
+        self.now = now
     }
 
     /// Shows the list and follows what happens from then on. Call when the list appears, not in `init`: SwiftUI also
@@ -57,6 +86,30 @@ struct ConversationSummary: Identifiable, Equatable, Sendable {
     func open() {
         messaging.events.observe(self) { [weak self] in self?.follow($0) }
         load()
+        deleteOldRecords()
+    }
+
+    /// Once for each launch: one list lives as long as the user is signed in.
+    private func deleteOldRecords() {
+        guard !hasDeletedOldRecords else { return }
+        hasDeletedOldRecords = true
+        do {
+            try unopenedStore.deleteNoticed(before: now().addingTimeInterval(-Self.unopenedRetention))
+        } catch {
+            Self.log.error("Old unopened records not deleted \(Log.kind(of: error), privacy: .public)")
+        }
+    }
+
+    /// The list has come to the front, where the user can see it, or has left it.
+    func screenChanged(isInFront: Bool) {
+        self.isInFront = isInFront
+        tell()
+    }
+
+    /// The user has gone to another screen, so what the list told them goes. Being covered by the lock is not leaving.
+    func screenLeft() {
+        unopened.startAfresh()
+        showsExpiryNotice = false
     }
 
     /// Reads the current list from local history.
@@ -67,64 +120,58 @@ struct ConversationSummary: Identifiable, Equatable, Sendable {
                     conversationId: $0.conversationId,
                     peerSub: $0.peerSub,
                     lastMessage: $0.body,
-                    sentAt: $0.sentAt)
+                    sentAt: $0.sentAt,
+                    isNotSent: isNotSent($0))
             }
-            readError = nil
+            error = nil
         } catch {
             Self.log.error("Conversation list read failed \(Log.kind(of: error), privacy: .public)")
-            readError = Self.readFailureMessage
+            self.error = Self.readFailureMessage
         }
+    }
+
+    /// The queue knows more of a message being sent than its row does: its result may not be saved yet.
+    private func isNotSent(_ message: StoredMessage) -> Bool {
+        guard message.isMine else { return false }
+        let state = messaging.queue.state(of: message.messageId) ?? OutgoingState(result: message.status)
+        return state?.isNotSent ?? false
     }
 
     /// The user pulled the list down.
     func refresh() async { await messaging.refresh() }
 
+    /// Whether the list is to have VoiceOver say "Connecting…".
+    func takeConnectingAnnouncement() -> Bool { messaging.takeConnectingAnnouncement() }
+
     private func follow(_ event: MessageEvent) {
         switch event {
         case .received, .outgoing: load()
-        case .synced(let result): take(result)
-        case .unopened, .keysChanged: break
+        case .synced(let result):
+            if result.explainsEarlierMessages { notice = Self.earlierMessagesNotice }
+            load()
+            tell()
+        case .unopened: tell()
+        case .keysChanged: break
         }
     }
 
-    /// A stuck backlog is otherwise invisible: the list still renders (from local history) and simply stops growing, so
-    /// without a word the user is shown a silently-truncated inbox (root CLAUDE.md — never silently drop). The texts
-    /// are deliberately generic — a peer's `sub`, a message id, or an underlying error's description must never reach
-    /// the screen (app/CLAUDE.md Project notes, keel-ios:observability).
-    private func take(_ result: BacklogSyncResult) {
-        if result.explainsEarlierMessages { notice = Self.earlierMessagesNotice }
-        load()
-        switch result.outcome {
-        case .completed:
-            // Behind a read failure the user would not see it, so they are told after a later sync.
-            syncError = readError == nil ? tellOfUnopened() : nil
-        case .blocked:
-            syncError = Self.saveFailedMessage
-        case .unreachable:
-            break  // Being offline is no error, and says nothing about saving.
-        }
+    /// Shows what the user has not been told yet, which from then on counts as told, so only while they can see it. The
+    /// texts are deliberately generic: a peer's `sub`, a message id or an underlying error's description must never
+    /// reach the screen (app/CLAUDE.md Project notes, keel-ios:observability).
+    private func tell() {
+        guard isInFront, isAppInFront() else { return }
+        unopened.tell()
+        tellOfExpiry()
     }
 
-    /// The text for the messages that couldn't be opened and that the user was not told of, live ones included, which
-    /// from then on count as told.
-    private func tellOfUnopened() -> String? {
-        let messageIds: [String]
+    private func tellOfExpiry() {
         do {
-            messageIds = try unopened.untold(from: nil).map(\.messageId)
+            guard let expiredAt = try expiry.untold() else { return }
+            showsExpiryNotice = true
+            // If this fails, the notice shows all the same and is marked the next time.
+            try expiry.markTold(expiredAt)
         } catch {
-            Self.log.error("Unopened messages read failed \(Log.kind(of: error), privacy: .public)")
-            return nil
+            Self.log.error("Telling of the expiry failed \(Log.kind(of: error), privacy: .public)")
         }
-        guard !messageIds.isEmpty else { return nil }
-        do {
-            try unopened.markTold(messageIds)
-        } catch {
-            // Shown all the same, and told again after the next sync.
-            Self.log.error("Unopened messages not marked told \(Log.kind(of: error), privacy: .public)")
-        }
-        messaging.confirmationsAdded()
-        return messageIds.count == 1
-            ? "1 message couldn't be opened on this device and was skipped."
-            : "\(messageIds.count) messages couldn't be opened on this device and were skipped."
     }
 }

@@ -3,105 +3,285 @@ import GRDB
 import Testing
 @testable import Cloak
 
-/// What the conversation list says about messages that couldn't be opened.
+/// What the user is told of messages that couldn't be opened, and when they count as told: the server then deletes its
+/// last copy.
 @Suite(.timeLimit(.minutes(1))) @MainActor struct UnopenedNoticeTests {
+    private static let one = "1 message couldn't be opened on this device and was skipped."
+    private static let two = "2 messages couldn't be opened on this device and were skipped."
+    private static let three = "3 messages couldn't be opened on this device and were skipped."
+
     /// They are gone for good, so the user must be told how many: the count is the only detail that may travel to the
     /// screen.
     @Test("spec:message-history/user-is-told-how-many-were-skipped")
-    func list_tellsTheCountOnce() async throws {
-        let unopened = FakeUnopenedMessages("a", "b", "c")
-        let (list, test) = try openList(GatedSync(), unopened)
+    func list_countsEachUntoldMessageOnce() async throws {
+        let phone = try ReceivingPhone()
+        let backlog = ServedBacklog()
+        backlog.messages = [try .init(phone.tampered(id: "m1")), try .init(phone.tampered(id: "m2"))]
+        let test = try MessagingScenario(
+            database: phone.alice.database, receiver: phone.receiver,
+            backlog: backlog.sync(to: phone.receiver, in: phone.alice.database))
+        let list = test.openList()
+        #expect(list.unopenedNotice == nil)
 
         await test.fetch()
+        #expect(list.unopenedNotice == Self.two)
 
-        #expect(list.error == "3 messages couldn't be opened on this device and were skipped.")
-        #expect(try unopened.untold(from: nil).isEmpty)
-        await test.fetch()
-        #expect(list.error == nil)
+        await test.deliver(MessageEnvelope(try phone.tampered(id: "m2")))
+        #expect(list.unopenedNotice == Self.two)
+        await test.deliver(MessageEnvelope(try phone.tampered(id: "m3")))
+        #expect(list.unopenedNotice == Self.three)
+
+        list.screenLeft()
+        list.screenChanged(isInFront: true)
+        #expect(list.unopenedNotice == nil)
     }
 
-    /// Another error is shown instead, or none, so the user was not told yet.
-    @Test(arguments: [BacklogSyncOutcome.blocked, .unreachable])
-    func fetchThatDoesNotComplete_leavesThemUntold(outcome: BacklogSyncOutcome) async throws {
-        let unopened = FakeUnopenedMessages("a")
-        let (list, test) = try openList(GatedSync([outcome]), unopened)
+    @Test("spec:message-history/unopened-message-is-confirmed-after-telling")
+    func unopened_isConfirmedOnlyOnceShown() async throws {
+        let phone = try ReceivingPhone()
+        let test = try MessagingScenario(database: phone.alice.database, receiver: phone.receiver)
+        let list = test.makeList()
+        list.open()
+        await test.open()
+
+        await test.deliver(MessageEnvelope(try phone.tampered(id: "bad")))
+        await test.passAMinute()
+        #expect(list.unopenedNotice == nil)
+        #expect(test.saved.calls.isEmpty)
+
+        list.screenChanged(isInFront: true)
+        #expect(list.unopenedNotice == Self.one)
+        await test.pass { test.saved.calls.count == 1 }
+        #expect(test.saved.requests == [["bad"]])
+    }
+
+    // MARK: - In front
+
+    @Test("spec:message-history/locked-screen-does-not-count-as-told")
+    func lockedScreen_doesNotCountAsTold() async throws {
+        let app = SessionScenario(saved: .fake(sub: "alice"), owners: FakeDeviceOwnerStore(owner: "alice"))
+        await app.model.launch()
+        let test = try MessagingScenario()
+        test.isAppInFront = { app.model.isStageInFront }
+        // Still told that it is in front, as when the lock comes before the next frame.
+        let (list, chat) = (test.openList(), test.openChat())
+
+        try test.receiveUnopenable("bad")
+        await test.fetch()
+        #expect(app.lock.isLocked)
+        #expect(list.unopenedNotice == nil)
+        #expect(chat.unopenedNotice == nil)
+        #expect(try test.untoldIds() == ["bad"])
+        #expect(try test.confirmations.pendingIds().isEmpty)
+
+        await app.activate(app.lock)
+        list.screenChanged(isInFront: true)
+        #expect(list.unopenedNotice == Self.one)
+        #expect(try test.confirmations.pendingIds() == ["bad"])
+    }
+
+    @Test func signInScreenOnTop_doesNotCountAsTold() async throws {
+        let app = SessionScenario()
+        await app.model.launch()
+        await app.activate(app.lock)
+        #expect(app.model.showsSignIn)
+        #expect(!app.model.hidesContent)
+        let test = try MessagingScenario()
+        test.isAppInFront = { app.model.isStageInFront }
+        let (list, chat) = (test.openList(), test.openChat())
+
+        try test.receiveUnopenable("bad")
+        #expect(list.unopenedNotice == nil)
+        #expect(chat.unopenedNotice == nil)
+        #expect(try test.untoldIds() == ["bad"])
+
+        await app.model.signedIn(.fake(sub: "alice"))
+        list.screenChanged(isInFront: true)
+        #expect(list.unopenedNotice == Self.one)
+        #expect(try test.untoldIds().isEmpty)
+    }
+
+    /// The user looks away in the moment it comes, and still finds it afterwards.
+    @Test func appCoveredAfterTelling_keepsTheNotice() throws {
+        let test = try MessagingScenario()
+        let list = test.openList()
+        try test.receiveUnopenable("m1")
+
+        list.screenChanged(isInFront: false)
+        try test.receiveUnopenable("m2")
+        #expect(list.unopenedNotice == Self.one)
+        #expect(try test.untoldIds() == ["m2"])
+
+        list.screenChanged(isInFront: true)
+        #expect(list.unopenedNotice == Self.two)
+        #expect(try test.untoldIds().isEmpty)
+    }
+
+    // MARK: - What is told
+
+    @Test func noticeStaysUntilTheScreenIsLeft() async throws {
+        let sync = GatedSync()
+        let test = try MessagingScenario(backlog: sync)
+        let list = test.openList()
+        try test.receiveUnopenable("m1")
+        await test.open()
+
+        // The second fetch comes 4 seconds after the first.
+        await test.pass { sync.started.count == 2 }
+        await test.sync.run?.value
+        #expect(list.unopenedNotice == Self.one)
+        try test.receiveUnopenable("m2")
+        #expect(list.unopenedNotice == Self.two)
+
+        list.screenChanged(isInFront: false)
+        list.screenLeft()
+        #expect(list.unopenedNotice == nil)
+    }
+
+    @Test func toldInTheChat_isNotRepeatedInTheList() throws {
+        let test = try MessagingScenario()
+        let list = test.makeList()
+        list.open()
+        try test.receiveUnopenable("b1", "b2", from: "bob")
+        try test.receiveUnopenable("c1", from: "carol")
+
+        let chat = test.openChat(with: "bob")
+        #expect(chat.unopenedNotice == Self.two)
+        #expect(try test.untoldIds() == ["c1"])
+        #expect(try test.confirmations.pendingIds() == ["b1", "b2"])
+
+        list.screenChanged(isInFront: true)
+        #expect(list.unopenedNotice == Self.one)
+        #expect(try test.untoldIds().isEmpty)
+        #expect(test.openChat(with: "carol").unopenedNotice == nil)
+    }
+
+    /// The count on the screen did not include it.
+    @Test func messageRecordedWhileTelling_isNotTold() throws {
+        let test = try MessagingScenario()
+        let list = test.openList(unopened: LateArrival(base: test.unopened) { try test.record("late") })
+
+        try test.receiveUnopenable("first")
+
+        #expect(list.unopenedNotice == Self.one)
+        #expect(try test.untoldIds() == ["late"])
+        #expect(try test.confirmations.pendingIds() == ["first"])
+    }
+
+    // MARK: - A failing store
+
+    @Test func markingToldFails_keepsTheNotice_confirmsNothing_andIsTriedAgain() async throws {
+        let test = try MessagingScenario()
+        let list = test.openList()
+        await test.open()
+        try await test.database.write {
+            try $0.execute(sql: """
+                CREATE TRIGGER refuse BEFORE UPDATE ON unopened_message BEGIN SELECT RAISE(ABORT, 'refused'); END
+                """)
+        }
+
+        try test.receiveUnopenable("bad")
+        await test.passAMinute()
+        #expect(list.unopenedNotice == Self.one)
+        #expect(test.saved.calls.isEmpty)
+        #expect(try test.untoldIds() == ["bad"])
+
+        try await test.database.write { try $0.execute(sql: "DROP TRIGGER refuse") }
+        await list.refresh()
+        #expect(list.unopenedNotice == Self.one)
+        await test.pass { test.saved.calls.count == 1 }
+        #expect(test.saved.requests == [["bad"]])
+    }
+
+    @Test func readFails_showsNoCount() async throws {
+        let test = try MessagingScenario()
+        let list = test.openList(unopened: UnreadableUnopenedStore())
 
         await test.fetch()
-        #expect(try unopened.untold(from: nil).count == 1)
+
+        #expect(list.unopenedNotice == nil)
+    }
+
+    // MARK: - Beside other texts
+
+    /// Each has its own line, so none hides that messages were lost.
+    @Test func unopenedInASyncThatDidNotSave_showsBesideTheFailure() async throws {
+        let test = try MessagingScenario(backlog: GatedSync([.blocked]))
+        let list = test.openList()
+        try test.receiveUnopenable("bad")
 
         await test.fetch()
-        #expect(list.error == "1 message couldn't be opened on this device and was skipped.")
-        #expect(try unopened.untold(from: nil).isEmpty)
+
+        #expect(list.showsSavingFailure)
+        #expect(list.unopenedNotice == Self.one)
     }
 
     @Test func unopenedInTheSync_showsBesideTheEarlierMessagesNotice() async throws {
         let phone = try ReceivingPhone()
-        let bad = try phone.tampered(id: "m1")
-        let page = BacklogPage(messages: [BacklogMessage(
-            messageId: "m1", fromSub: "bob", fromDeviceId: 1, toDeviceId: 1, messageType: bad.type,
-            conversationId: "c", ciphertext: bad.ciphertext, cursor: "cur-1")
-        ], hasMore: false, hasMessagesForEarlierKeys: true)
-        let (list, test) = try openList(BacklogSync(
+        let page = BacklogPage(
+            messages: [BacklogMessage(try phone.tampered(id: "m1"))], hasMore: false, hasMessagesForEarlierKeys: true)
+        let test = try MessagingScenario(database: phone.alice.database, backlog: BacklogSync(
             client: FakeMessageHistoryClient(pages: [page]), receiver: phone.receiver,
             cursor: try GRDBBacklogCursor(database: phone.alice.database), confirmations: phone.confirmations,
-            expiry: GRDBExpiryStore(database: phone.alice.database), tokens: FakeAccessTokens()), phone.unopened)
+            expiry: GRDBExpiryStore(database: phone.alice.database), tokens: FakeAccessTokens()))
+        let list = test.openList()
 
         await test.fetch()
 
         #expect(list.notice == "Messages from before you signed in on this iPhone can't be shown here.")
-        #expect(list.error == "1 message couldn't be opened on this device and was skipped.")
+        #expect(list.unopenedNotice == Self.one)
         #expect(try phone.confirmations.pendingIds() == ["m1"])
     }
 
-    @Test func markingToldFails_showsTheCountAllTheSame() async throws {
-        let (list, test) = try openList(GatedSync(), FailingUnopenedStore(readFails: false))
+    // MARK: - Old records
 
-        await test.fetch()
+    @Test func recordsOlderThan30Days_areDeleted_onceForEachLaunch() throws {
+        let day: TimeInterval = 24 * 60 * 60
+        let database = try MessagingScenario().database
+        let first = try MessagingScenario(database: database, start: Date(timeIntervalSince1970: 100 * day))
+        try first.record("old", daysAgo: 31)
+        try first.record("kept", daysAgo: 29)
+        let list = first.makeList()
 
-        #expect(list.error == "1 message couldn't be opened on this device and was skipped.")
-    }
-
-    @Test func readFails_showsNoCount() async throws {
-        let (list, test) = try openList(GatedSync(), FailingUnopenedStore(readFails: true))
-
-        await test.fetch()
-
-        #expect(list.error == nil)
-    }
-
-    /// Only then may the server delete them.
-    @Test func told_isConfirmed() async throws {
-        let phone = try ReceivingPhone()
-        _ = try phone.receiver.receive(phone.tampered(id: "bad"))
-        let (list, test) = try openList(GatedSync(), phone.unopened, database: phone.alice.database)
-        #expect(try phone.confirmations.pendingIds().isEmpty)
-
-        await test.fetch()
-        await test.pass { test.saved.calls.count == 1 }
-
-        #expect(list.error == "1 message couldn't be opened on this device and was skipped.")
-        #expect(test.saved.requests == [["bad"]])
-    }
-
-    private func openList(
-        _ sync: any BacklogSyncing, _ unopened: any UnopenedMessageStore, database: DatabaseQueue? = nil
-    ) throws -> (list: ConversationListViewModel, test: MessagingScenario) {
-        let test = try MessagingScenario(database: database, backlog: sync)
-        let list = test.makeList(unopened: unopened)
         list.open()
-        return (list, test)
+        #expect(try first.untoldIds() == ["kept"])
+
+        try first.record("another", daysAgo: 31)
+        list.open()
+        #expect(try first.untoldIds().contains("another"))
     }
 }
 
-/// Holds one unopened message, but fails to read it or to mark it told.
-private struct FailingUnopenedStore: UnopenedMessageStore {
-    struct Failure: Error {}
-    let readFails: Bool
+private extension MessagingScenario {
+    /// Without telling the screens.
+    func record(_ id: String, daysAgo: Double = 0) throws {
+        try database.write { conn in
+            _ = try UnopenedRows.note(
+                UnopenedMessage(messageId: id, peerSub: "bob"), at: now().addingTimeInterval(-daysAgo * 86_400),
+                in: conn)
+        }
+    }
+}
+
+/// The real store, in which another message is recorded just after it was read.
+private struct LateArrival: UnopenedMessageStore {
+    let base: GRDBUnopenedMessageStore
+    let arrive: @MainActor @Sendable () throws -> Void
 
     func untold(from peerSub: String?) throws -> [UnopenedMessage] {
-        if readFails { throw Failure() }
-        return [UnopenedMessage(messageId: "m1", peerSub: "bob")]
+        let untold = try base.untold(from: peerSub)
+        // Only a screen's view model reads it, on the main actor.
+        if !untold.isEmpty { try MainActor.assumeIsolated { try arrive() } }
+        return untold
     }
-    func markTold(_ messageIds: [String]) throws { throw Failure() }
+    func markTold(_ messageIds: [String]) throws { try base.markTold(messageIds) }
     func deleteNoticed(before date: Date) throws {}
+}
+
+private struct UnreadableUnopenedStore: UnopenedMessageStore {
+    struct Failure: Error {}
+
+    func untold(from peerSub: String?) throws -> [UnopenedMessage] { throw Failure() }
+    func markTold(_ messageIds: [String]) throws {}
+    func deleteNoticed(before date: Date) throws { throw Failure() }
 }

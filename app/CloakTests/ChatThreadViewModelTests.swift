@@ -115,6 +115,6 @@ import Testing
             ciphertext: Data("notavalidciphertextXXXXXXXXXXXXXXXXX".utf8).base64EncodedString())))
 
         #expect(chat.bubbles.isEmpty)
-        #expect(chat.error == "A message couldn't be opened on this device and was skipped.")
+        #expect(chat.unopenedNotice == "A message couldn't be opened on this device and was skipped.")
     }
 }

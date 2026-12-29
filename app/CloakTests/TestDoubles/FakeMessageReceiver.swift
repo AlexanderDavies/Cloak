@@ -28,16 +28,3 @@ final class FakeMessageReceiver: MessageReceiving {
         Data(base64Encoded: message.ciphertext).flatMap { try? MessageContent.deserialize($0) }
     }
 }
-
-/// Unopened messages in memory, all from bob.
-final class FakeUnopenedMessages: UnopenedMessageStore {
-    private let ids: OSAllocatedUnfairLock<[String]>
-
-    init(_ ids: String...) { self.ids = OSAllocatedUnfairLock(initialState: ids) }
-
-    func untold(from peerSub: String?) throws -> [UnopenedMessage] {
-        ids.withLock { $0 }.map { UnopenedMessage(messageId: $0, peerSub: "bob") }
-    }
-    func markTold(_ messageIds: [String]) throws { ids.withLock { $0.removeAll { messageIds.contains($0) } } }
-    func deleteNoticed(before date: Date) throws {}
-}

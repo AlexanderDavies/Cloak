@@ -214,21 +214,20 @@ private typealias Scenario = MessagingScenario
         #expect(test.saved.requests == [["m1"]])
     }
 
-    @Test func unopenableMessage_isToldOf_andNotConfirmed() async throws {
+    @Test func unopenableMessage_isConfirmed_onlyOnceItsChatHasToldOfIt() async throws {
         let phone = try ReceivingPhone()
         let test = try Scenario(database: phone.alice.database, receiver: phone.receiver)
         await test.open()
-        let (bobs, carols) = (test.openChat(with: "bob"), test.openChat(with: "carol"))
+        let carols = test.openChat(with: "carol")
 
         await test.deliver(MessageEnvelope(try phone.tampered(id: "bad")))
 
         #expect(test.events.contains(.unopened(peerSub: "bob")))
-        #expect(bobs.error == "A message couldn't be opened on this device and was skipped.")
-        #expect(carols.error == nil)
+        #expect(carols.unopenedNotice == nil)
         #expect(try phone.confirmations.pendingIds().isEmpty)
 
-        try phone.unopened.markTold(["bad"])
-        test.messaging.confirmationsAdded()
+        let bobs = test.openChat(with: "bob")
+        #expect(bobs.unopenedNotice == "A message couldn't be opened on this device and was skipped.")
         await test.pass { test.saved.calls.count == 1 }
         #expect(test.saved.requests == [["bad"]])
     }

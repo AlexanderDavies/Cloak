@@ -33,7 +33,9 @@ import Testing
     }
 
     @Test func undecodableCiphertext_receive_showsFixedTextWithoutTheMessageId() async throws {
-        let test = try MessagingScenario()
+        let alice = try Install("alice")
+        let test = try MessagingScenario(
+            database: alice.database, receiver: MessageReceiver(crypto: alice.crypto, mySub: "alice"))
         await test.open()
         let model = test.openChat()
 
@@ -41,7 +43,7 @@ import Testing
             messageId: "id-\(LeakyError.handle)", toSub: "alice", toDeviceId: 1, fromDeviceId: 1,
             messageType: .normal, conversationId: "c", ciphertext: "%%%", fromSub: "bob"))
 
-        expectSafe(model.error)
+        expectSafe(model.unopenedNotice)
     }
 
     @Test func storeReadFailure_loadList_showsFixedText() throws {

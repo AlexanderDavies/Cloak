@@ -13,12 +13,17 @@ final class MessagingScenario {
     let repository: WatchedRepository
     let store: FlakyOutgoingStore
     let confirmations: GRDBConfirmationStore
+    let unopened: GRDBUnopenedMessageStore
+    let expiry: GRDBExpiryStore
+    /// What the screens are told of the app: uncovered, unless the test says otherwise.
+    var isAppInFront: @MainActor () -> Bool = { true }
     let saved = FakeSavedMessagesClient()
     let sync: SyncScheduler
     let connection: ServerConnection
     let messaging: Messaging
     /// Every event so far.
     private(set) var events: [MessageEvent] = []
+    let now: () -> Date
     private let tokens: any AccessTokens
     private let line: TransportLine
 
@@ -43,6 +48,9 @@ final class MessagingScenario {
         let store = try FlakyOutgoingStore(GRDBMessageRepository(database: database))
         self.store = store
         confirmations = GRDBConfirmationStore(database: database)
+        unopened = GRDBUnopenedMessageStore(database: database)
+        expiry = GRDBExpiryStore(database: database)
+        now = { [clock] in start + clock.now.offset.seconds }
         let line = TransportLine(transports, then: makeLater)
         self.line = line
         connection = ServerConnection(
@@ -59,7 +67,7 @@ final class MessagingScenario {
                         SessionSetup(recipient: recipient, bundleClient: keys.bundles, establisher: keys.sessions,
                                      tokens: tokens)
                     }),
-                clock: clock, now: { [clock] in start + clock.now.offset.seconds }),
+                clock: clock, now: now),
             receiver: receiver ?? FakeMessageReceiver(repository), sync: sync,
             confirmations: ConfirmationSender(
                 store: confirmations, client: saved, tokens: tokens, deviceId: 1, clock: clock,
@@ -98,28 +106,43 @@ final class MessagingScenario {
                   keyChangeLog: any KeyChangeReading = NoKeyChanges()) -> ChatThreadViewModel {
         ChatThreadViewModel(
             recipient: ResolvedRecipient(sub: sub, deviceId: 1), repository: repository ?? self.repository,
-            mySub: "alice", keyChangeLog: keyChangeLog, messaging: messaging)
+            mySub: "alice", keyChangeLog: keyChangeLog, messaging: messaging, unopened: unopened,
+            isAppInFront: { self.isAppInFront() })
     }
 
+    /// One that is on the screen.
     func openChat(with sub: String = "bob") -> ChatThreadViewModel {
         let chat = makeChat(with: sub)
         chat.open()
+        chat.screenChanged(isInFront: true)
         return chat
     }
 
-    func makeList(repository: (any MessageRepository)? = nil,
-                  unopened: any UnopenedMessageStore = FakeUnopenedMessages()) -> ConversationListViewModel {
+    /// The list as SwiftUI makes it, not on the screen yet.
+    func makeList(repository: (any MessageRepository)? = nil, unopened: (any UnopenedMessageStore)? = nil,
+                  expiry: (any ExpiryStore)? = nil) -> ConversationListViewModel {
         ConversationListViewModel(
-            repository: repository ?? self.repository, messaging: messaging, unopened: unopened)
+            repository: repository ?? self.repository, messaging: messaging, unopened: unopened ?? self.unopened,
+            expiry: expiry ?? self.expiry, isAppInFront: { self.isAppInFront() }, now: now)
+    }
+
+    /// One that is on the screen.
+    func openList(repository: (any MessageRepository)? = nil, unopened: (any UnopenedMessageStore)? = nil,
+                  expiry: (any ExpiryStore)? = nil) -> ConversationListViewModel {
+        let list = makeList(repository: repository, unopened: unopened, expiry: expiry)
+        list.open()
+        list.screenChanged(isInFront: true)
+        return list
     }
 
     /// The real screen, which reaches nobody. Its chats open too.
-    func makeListView(unopened: any UnopenedMessageStore = FakeUnopenedMessages(), signedInAgain: Int = 0,
+    func makeListView(signedInAgain: Int = 0, announce: @escaping @MainActor (String) -> Void = { _ in },
                       signOut: @escaping () async throws -> Void = {}) -> ConversationListView {
         ConversationListView(
             lookup: FixedLookup(result: .failure(.notFound)), messaging: messaging, keyChangeLog: NoKeyChanges(),
-            repository: repository, mySub: "alice", unopened: unopened, tokens: tokens,
-            signedInAgain: signedInAgain, signOut: signOut)
+            repository: repository, mySub: "alice", unopened: unopened, expiry: expiry, tokens: tokens,
+            signedInAgain: signedInAgain, isAppInFront: { self.isAppInFront() }, announce: announce, now: now,
+            signOut: signOut)
     }
 
     @discardableResult
@@ -144,7 +167,19 @@ final class MessagingScenario {
         await deliver(try .readable(text, id: id ?? text, at: seconds, from: sub))
     }
 
+    /// Records messages that cannot be opened and tells the screens, as happens when they arrive.
+    func receiveUnopenable(_ ids: String..., from sub: String = "bob") throws {
+        try database.write { conn in
+            for id in ids {
+                _ = try UnopenedRows.note(UnopenedMessage(messageId: id, peerSub: sub), at: now(), in: conn)
+            }
+        }
+        messaging.events.post(.unopened(peerSub: sub))
+    }
+
     // MARK: - Waiting and looking
+
+    func untoldIds() throws -> [String] { try unopened.untold(from: nil).map(\.messageId) }
 
     /// Returns once `condition` is true, or the test's time is over.
     func wait(until condition: () -> Bool) async {

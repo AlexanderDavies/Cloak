@@ -15,10 +15,15 @@ struct ConversationListView: View {
     let tokens: any AccessTokens
     /// Changes when the user has signed in again, for messaging and the screens opened here to catch up.
     let signedInAgain: Int
+    private let unopened: any UnopenedMessageStore
+    /// Whether the user can see the app's screens. Reads observable state.
+    private let isAppInFront: @MainActor () -> Bool
+    private let announce: @MainActor (String) -> Void
 
     @State private var model: ConversationListViewModel
     @State private var signOutModel: SignOutViewModel
     @State private var path: [ConversationRoute] = []
+    @State private var isOnScreen = false
 
     init(
         lookup: any UserLookupClient,
@@ -27,8 +32,12 @@ struct ConversationListView: View {
         repository: any MessageRepository,
         mySub: String,
         unopened: any UnopenedMessageStore,
+        expiry: any ExpiryStore,
         tokens: any AccessTokens,
         signedInAgain: Int,
+        isAppInFront: @escaping @MainActor () -> Bool,
+        announce: @escaping @MainActor (String) -> Void = ConnectingLineView.announce,
+        now: @escaping () -> Date = { Date() },
         signOut: @escaping () async throws -> Void
     ) {
         self.lookup = lookup
@@ -38,8 +47,12 @@ struct ConversationListView: View {
         self.mySub = mySub
         self.tokens = tokens
         self.signedInAgain = signedInAgain
+        self.unopened = unopened
+        self.isAppInFront = isAppInFront
+        self.announce = announce
         _model = State(initialValue: ConversationListViewModel(
-            repository: repository, messaging: messaging, unopened: unopened))
+            repository: repository, messaging: messaging, unopened: unopened, expiry: expiry,
+            isAppInFront: isAppInFront, now: now))
         _signOutModel = State(initialValue: SignOutViewModel(signOut: signOut))
     }
 
@@ -66,12 +79,23 @@ struct ConversationListView: View {
                                 repository: repository,
                                 mySub: mySub,
                                 keyChangeLog: keyChangeLog,
-                                messaging: messaging))
+                                messaging: messaging,
+                                unopened: unopened,
+                                // Going back takes the route away while the chat is still moving off the screen.
+                                isAppInFront: { path.last == route && isAppInFront() }),
+                            announce: announce)
                     }
                 }
         }
         // On the stack, which stays while a chat covers the list. `onChange` ignores the value it starts with.
         .onChange(of: signedInAgain) { messaging.signedInAgain() }
+        .onChange(of: isInFront, initial: true) { model.screenChanged(isInFront: isInFront) }
+        .onChange(of: path.isEmpty) { if !path.isEmpty { model.screenLeft() } }
+    }
+
+    /// Whether the user can see the list, with nothing over it.
+    private var isInFront: Bool {
+        isOnScreen && path.isEmpty && !signOutModel.isConfirming && !signOutModel.hasFailed && isAppInFront()
     }
 
     // MARK: - List content
@@ -83,6 +107,7 @@ struct ConversationListView: View {
                 GeometryReader { proxy in
                     ScrollView {
                         VStack(spacing: 24) {
+                            if model.showsExpiryNotice { expiryNotice }
                             if let notice = model.notice { NoticeTextView(text: Text(notice)) }
                             emptyState.frame(maxHeight: .infinity)
                         }
@@ -93,8 +118,11 @@ struct ConversationListView: View {
             } else {
                 List {
                     // Inside what scrolls, here and in the empty state, so large type never cuts it off.
-                    if let notice = model.notice {
-                        Section { NoticeTextView(text: Text(notice)) }
+                    if model.showsExpiryNotice || model.notice != nil {
+                        Section {
+                            if model.showsExpiryNotice { expiryNotice }
+                            if let notice = model.notice { NoticeTextView(text: Text(notice)) }
+                        }
                     }
                     ForEach(model.conversations) { conversation in
                         NavigationLink(
@@ -105,18 +133,24 @@ struct ConversationListView: View {
                     }
                 }
             }
-            if let errorText = model.error {
-                Text(errorText)
-                    .font(.caption)
-                    .foregroundStyle(.red)
-                    .padding(.horizontal)
-                    .padding(.vertical, 4)
+            if let error = model.error { ProblemTextView(text: Text(error)) }
+            if let notice = model.unopenedNotice { ProblemTextView(text: Text(notice)) }
+            if model.showsSavingFailure {
+                ProblemTextView(text: Text(ConversationListViewModel.savingFailure))
+            }
+            if model.showsConnecting {
+                ConnectingLineView(
+                    isInFront: isInFront, takeAnnouncement: model.takeConnectingAnnouncement, announce: announce)
             }
         }
         // Attached to the list content, not to the NavigationStack: the stack never disappears, so
         // a modifier there runs once per app launch and the list would still read "No conversations
         // yet" after coming back from a thread. The content does re-appear on pop.
-        .onAppear { model.open() }
+        .onAppear {
+            model.open()
+            isOnScreen = true
+        }
+        .onDisappear { isOnScreen = false }
         .refreshable { await model.refresh() }
         .navigationTitle("Chats")
         .toolbar {
@@ -147,6 +181,8 @@ struct ConversationListView: View {
             Text(SignOutViewModel.failureMessage)
         }
     }
+
+    private var expiryNotice: some View { NoticeTextView(text: Text(ConversationListViewModel.expiryNotice)) }
 
     private var settingsMenu: some View {
         Menu {
@@ -188,10 +224,15 @@ private extension LocalizedStringResource {
 
 // MARK: - ConversationRowView
 
-/// A single row: peer identity, last-message time, and preview. There is no contact-lookup mechanism in
-/// this MVP (out of scope), so the row shows the peer's raw `sub` rather than a resolved handle.
+/// A single row: peer identity, last-message time, and preview, with a mark when that message was not sent.
+/// There is no contact-lookup mechanism in this MVP (out of scope), so the row shows the peer's
+/// raw `sub` rather than a resolved handle.
 private struct ConversationRowView: View {
     let conversation: ConversationSummary
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    /// At the largest sizes "Not sent" alone fills a line, which would leave out the message.
+    private var previewLines: Int { conversation.isNotSent && textSize.isAccessibilitySize ? 3 : 1 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -204,11 +245,24 @@ private struct ConversationRowView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
-            Text(conversation.lastMessage)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                if conversation.isNotSent {
+                    Image(systemName: "exclamationmark.circle.fill")
+                        .foregroundStyle(.red)
+                        .accessibilityHidden(true)
+                }
+                preview
+                    .foregroundStyle(.secondary)
+                    .lineLimit(previewLines)
+            }
+            .font(.subheadline)
         }
+    }
+
+    private var preview: Text {
+        guard conversation.isNotSent else { return Text(conversation.lastMessage) }
+        // Made a string first, because `Text` would take the asterisks and links in the message for formatting.
+        return Text(String(localized: LocalizedStringResource("Not sent: \(conversation.lastMessage)")))
     }
 }
 

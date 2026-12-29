@@ -72,8 +72,10 @@ struct RootView: View {
             repository: graph.messages,
             mySub: messaging.mySub,
             unopened: graph.store.unopened,
+            expiry: graph.store.expiry,
             tokens: graph.session,
             signedInAgain: model.signedInAgainCount,
+            isAppInFront: { [weak model] in model?.isStageInFront ?? false },
             // Weak, so that the screen does not keep a signed-out graph alive.
             signOut: { [weak graph] in try await graph?.signOut() })
     }

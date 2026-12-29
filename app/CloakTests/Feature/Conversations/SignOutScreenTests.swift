@@ -55,6 +55,23 @@ import UIKit
         #expect(signOut.calls.count == 1)
     }
 
+    /// The question covers the list, so a notice that comes meanwhile is not told yet.
+    @available(iOS 17.4, *)
+    @Test func signOutQuestionOverTheList_leavesUnopenedMessagesUntold() async throws {
+        let test = try MessagingScenario()
+        let window = try TestWindow(test.makeListView())
+        defer { window.close() }
+        try await window.choose("Sign Out")
+        let alert = try await window.alert(confirmationTitle)
+
+        try test.receiveUnopenable("b1")
+        #expect(try test.untoldIds() == ["b1"])
+
+        try await window.tap("Cancel", in: alert)
+        _ = try await window.text(showing: "1 message couldn't be opened")
+        #expect(try test.untoldIds().isEmpty)
+    }
+
     @available(iOS 17.4, *)
     @Test func failedSignOut_saysSo_andCanBeTriedAgain() async throws {
         let signOut = FakeSignOut(failures: 1)

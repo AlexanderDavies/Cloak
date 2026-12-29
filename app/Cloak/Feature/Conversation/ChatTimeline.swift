@@ -61,6 +61,10 @@ enum ChatTimeline {
 }
 
 extension OutgoingState {
+    var isNotSent: Bool {
+        if case .notSent = self { true } else { false }
+    }
+
     /// The words for each state — colour is never the only signal (design system).
     var label: LocalizedStringResource {
         switch self {

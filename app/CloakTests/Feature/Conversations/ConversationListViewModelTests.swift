@@ -11,9 +11,7 @@ import Testing
         _ backlog: any BacklogSyncing, repository: (any MessageRepository)? = nil
     ) throws -> (list: ConversationListViewModel, test: MessagingScenario) {
         let test = try MessagingScenario(backlog: backlog)
-        let list = test.makeList(repository: repository)
-        list.open()
-        return (list, test)
+        return (test.openList(repository: repository), test)
     }
 
     @Test func loadMapsLatestPerConversation() throws {
@@ -79,17 +77,35 @@ import Testing
 
     /// A backlog that cannot be saved is stuck: nothing behind it can arrive. The list keeps rendering from local
     /// history, so without a word the user sees a plausible-looking but silently-truncated inbox.
-    @Test func unsavableBacklog_isShown_untilAFetchCompletes() async throws {
+    @Test("spec:message-history/persist-failure-stops-sync")
+    func blockedSync_saysSavingFailed() async throws {
         let (model, test) = try openList(GatedSync([.blocked, .unreachable]))
+        #expect(!model.showsSavingFailure)
 
         await test.fetch()
-        #expect(model.error == "Couldn't save new messages on this iPhone. Cloak will keep trying.")
+        #expect(model.showsSavingFailure)
+        #expect(String(localized: ConversationListViewModel.savingFailure)
+            == "Couldn't save new messages on this iPhone. Cloak will keep trying.")
 
         // Says nothing about saving.
         await model.refresh()
-        #expect(model.error == "Couldn't save new messages on this iPhone. Cloak will keep trying.")
+        #expect(model.showsSavingFailure)
         await model.refresh()
-        #expect(model.error == nil)
+        #expect(!model.showsSavingFailure)
+    }
+
+    @Test func liveMessageNotSaved_saysSavingFailed_atOnce() async throws {
+        let phone = try ReceivingPhone()
+        let test = try MessagingScenario(database: phone.alice.database, receiver: phone.receiver)
+        let model = test.openList()
+        await test.open()
+        await test.sync.run?.value
+        try phone.refuse("INSERT ON message")
+
+        await test.deliver(MessageEnvelope(try phone.bobWrites("hello")))
+
+        #expect(model.showsSavingFailure)
+        #expect(model.unopenedNotice == nil)
     }
 
     /// Being offline is no error of the list: fetching goes on by itself.
@@ -99,16 +115,73 @@ import Testing
         await test.fetch()
 
         #expect(model.error == nil)
+        #expect(!model.showsSavingFailure)
     }
 
     /// A repository read failure makes the whole list untrustworthy, so it must not be masked by a
     /// sync message about missing *new* messages.
-    @Test func repositoryReadFailureTakesPrecedenceOverASyncOutcome() async throws {
+    @Test func repositoryReadFailure_isNotMaskedByASyncOutcome() async throws {
         let (model, test) = try openList(GatedSync([.blocked]), repository: ThrowingRepository())
 
         await test.fetch()
 
         #expect(model.error == ConversationListViewModel.readFailureMessage)
+    }
+}
+
+// MARK: - The mark of an unsent message
+
+extension ConversationListViewModelTests {
+    private func marks(_ test: MessagingScenario) -> [Bool] { test.openList().conversations.map(\.isNotSent) }
+
+    @Test("spec:message-history/unsent-latest-message-is-marked", arguments: [MessageStatus.failed, .rejected])
+    func latestNotSent_rowIsMarked(status: MessageStatus) throws {
+        let test = try MessagingScenario()
+        try test.save("reply", at: 10)
+        try test.save("lost", at: 20, isMine: true, status: status)
+
+        #expect(marks(test) == [true])
+        #expect(test.openList().conversations.map(\.lastMessage) == ["lost"])
+    }
+
+    @Test func failedMessageThenSentOne_rowIsNotMarked() throws {
+        let test = try MessagingScenario()
+        try test.save("lost", at: 10, isMine: true, status: .failed)
+        try test.save("arrived", at: 20, isMine: true, status: .sent)
+
+        #expect(marks(test) == [false])
+    }
+
+    /// Right after launch the queue knows nothing yet of the first.
+    @Test func latestStillToBeSent_rowIsNotMarked() throws {
+        let test = try MessagingScenario()
+        try test.save("stored as sending", at: 10, isMine: true, status: .sending)
+        try test.add("waits", to: "carol")
+
+        #expect(marks(test) == [false, false])
+    }
+
+    @Test func latestIsRejected_whileTheListIsOpen_marksTheRow() async throws {
+        let test = try MessagingScenario([ScriptedTransport(receipt: .rejected)])
+        let list = test.openList()
+        await test.open()
+
+        try test.add("refused")
+        await test.wait { list.conversations.first?.isNotSent == true }
+
+        #expect(list.conversations.map(\.lastMessage) == ["refused"])
+    }
+
+    /// The store still has it as being sent.
+    @Test func resultNotSavedYet_marksTheRow() async throws {
+        let test = try MessagingScenario([ScriptedTransport(receipt: .rejected)])
+        test.store.failing = [.finish]
+        await test.open()
+
+        try test.add("refused")
+        await test.wait { marks(test) == [true] }
+
+        #expect(try test.stored().map(\.status) == [.sending])
     }
 }
 
@@ -158,7 +231,7 @@ extension ConversationListViewModelTests {
         }
         await interruptedTest.fetch()
         #expect(interrupted.notice == nil)
-        #expect((interrupted.error == nil) == (interruption != .blocked))
+        #expect(interrupted.showsSavingFailure == (interruption == .blocked))
 
         let (relaunched, relaunchedTest) = try phone.launch(serving: [.success(phone.page("m2", hasEarlier: true))])
         await relaunchedTest.fetch()
@@ -231,9 +304,7 @@ private struct ReinstalledPhone {
             client: PagesClient(pages), receiver: receiver, cursor: try GRDBBacklogCursor(database: database),
             confirmations: GRDBConfirmationStore(database: database), expiry: GRDBExpiryStore(database: database),
             tokens: FakeAccessTokens()))
-        let list = test.makeList()
-        list.open()
-        return (list, test)
+        return (test.openList(), test)
     }
 }
 

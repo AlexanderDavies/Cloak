@@ -12,11 +12,11 @@ import Testing
         let list = test.makeList()
         list.open()
         await test.fetch()
-        #expect(list.error != nil)
+        #expect(list.showsSavingFailure)
 
         test.messaging.signedInAgain()
         await sync.started.wait(for: 2)
-        await test.wait { list.error == nil }
+        await test.wait { !list.showsSavingFailure }
 
         #expect(sync.started.count == 2)
         #expect(test.made.count == 1)

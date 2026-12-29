@@ -7,6 +7,8 @@ import SwiftUI
 struct ChatThreadView: View {
     @State var model: ChatThreadViewModel
     @State var composer = Composer()
+    var announce: @MainActor (String) -> Void = ConnectingLineView.announce
+    @State private var isOnScreen = false
     /// The end of the list at the last scroll to it.
     @State private var scrolledEnd: ListEnd?
     @State private var scrolls = 0
@@ -18,20 +20,23 @@ struct ChatThreadView: View {
     var body: some View {
         VStack(spacing: 0) {
             messageList
-            if let errorText = model.error {
-                Text(errorText)
-                    .font(.caption)
-                    .foregroundStyle(.red)
-                    .padding(.horizontal)
-                    .padding(.vertical, 4)
+            if let error = model.error { ProblemTextView(text: Text(error)) }
+            if let notice = model.unopenedNotice { ProblemTextView(text: Text(notice)) }
+            if model.showsConnecting {
+                ConnectingLineView(
+                    isInFront: isInFront, takeAnnouncement: model.takeConnectingAnnouncement, announce: announce)
             }
-            if model.showsConnecting { ConnectingLineView() }
             composeBar
         }
         .navigationTitle("Chat")
         .navigationBarTitleDisplayMode(.inline)
         .task { model.open() }
+        .onAppear { isOnScreen = true }
+        .onDisappear { isOnScreen = false }
+        .onChange(of: isInFront, initial: true) { model.screenChanged(isInFront: isInFront) }
     }
+
+    private var isInFront: Bool { isOnScreen && model.isAppInFront() }
 
     private var messageList: some View {
         let items = ChatTimeline.items(
@@ -296,11 +301,7 @@ private struct MessageStateView: View {
             glyph
             Text(state.label)
         }
-        .foregroundStyle(isNotSent ? Color.white : Color.white.opacity(0.75))
-    }
-
-    private var isNotSent: Bool {
-        if case .notSent = state { true } else { false }
+        .foregroundStyle(state.isNotSent ? Color.white : Color.white.opacity(0.75))
     }
 
     @ViewBuilder private var glyph: some View {

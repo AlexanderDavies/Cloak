@@ -15,6 +15,27 @@ import Testing
         return database
     }
 
+    // MARK: - In front
+
+    /// What is under the cover or the sign-in screen does not count as seen.
+    @Test func stage_isInFront_onlyUncoveredAndSignedIn() async {
+        let app = SessionScenario(saved: alice, owners: FakeDeviceOwnerStore(owner: "alice"),
+                                  service: FakeTokenService([.failure(.rejected)]))
+        #expect(!app.model.isStageInFront)
+        await app.model.launch()
+        #expect(!app.model.isStageInFront)
+        await app.activate(app.lock)
+        #expect(app.model.isStageInFront)
+
+        app.lock.willDeactivate()
+        #expect(!app.model.isStageInFront)
+        app.lock.didActivate()
+        #expect(app.model.isStageInFront)
+
+        await app.endSignIn(refusing: alice.accessToken)
+        #expect(!app.model.isStageInFront)
+    }
+
     // MARK: - Launching
 
     @Test("spec:app-lock/launch-with-a-saved-sign-in-is-locked")

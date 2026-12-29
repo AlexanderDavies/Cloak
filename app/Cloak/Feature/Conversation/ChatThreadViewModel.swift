@@ -44,7 +44,7 @@ private extension ChatBubble {
 /// keel-ios:api-and-errors: Every error path surfaces on `self.error`; nothing is silently dropped.
 @MainActor @Observable final class ChatThreadViewModel {
     private static let log = Log.logger(category: "conversation")
-    /// Shown for an inbound message that cannot be opened; the error's own text never reaches the screen.
+    /// Shown for one inbound message that cannot be opened; the error's own text never reaches the screen.
     private static let unreadableMessage = "A message couldn't be opened on this device and was skipped."
     private static let sendFailedMessage = "Your message couldn't be sent."
 
@@ -52,10 +52,18 @@ private extension ChatBubble {
     private(set) var bubbles: [ChatBubble] = []
     /// The contact's key changes, oldest first; the chat shows a notice for each.
     private(set) var keyChanges: [KeyChange] = []
-    /// Non-nil when the history cannot be read, a message cannot be opened, or a new one cannot be saved.
+    /// Non-nil when the history cannot be read or a new message cannot be saved.
     private(set) var error: String?
+    /// How many of the contact's messages couldn't be opened, of those the user was first told of here.
+    var unopenedNotice: String? { unopened.text(one: Self.unreadableMessage) }
 
     var showsConnecting: Bool { messaging.showsConnecting }
+
+    /// Whether nothing covers this chat: the lock, the sign-in screen or, as the user goes back, the list.
+    /// Asked again before telling the user anything, because a screen hears of a change only with its next frame.
+    let isAppInFront: @MainActor () -> Bool
+    private var isInFront = false
+    private var unopened: UnopenedTelling
 
     private let recipient: ResolvedRecipient
     private let repository: MessageRepository
@@ -71,12 +79,16 @@ private extension ChatBubble {
         repository: MessageRepository,
         mySub: String,
         keyChangeLog: any KeyChangeReading,
-        messaging: Messaging
+        messaging: Messaging,
+        unopened: any UnopenedMessageStore,
+        isAppInFront: @escaping @MainActor () -> Bool
     ) {
         self.recipient = recipient
         self.repository = repository
         self.keyChangeLog = keyChangeLog
         self.messaging = messaging
+        self.unopened = UnopenedTelling(from: recipient.sub, store: unopened, messaging: messaging)
+        self.isAppInFront = isAppInFront
         self.conversationId = ConversationKey.of([mySub, recipient.sub])
     }
 
@@ -88,6 +100,19 @@ private extension ChatBubble {
         loadHistory()
     }
 
+    /// The chat has come to the front, where the user can see it, or has left it.
+    func screenChanged(isInFront: Bool) {
+        self.isInFront = isInFront
+        tellOfUnopened()
+    }
+
+    /// Whether this chat is to have VoiceOver say "Connecting…".
+    func takeConnectingAnnouncement() -> Bool { messaging.takeConnectingAnnouncement() }
+
+    private func tellOfUnopened() {
+        if isInFront, isAppInFront() { unopened.tell() }
+    }
+
     private func follow(_ event: MessageEvent) {
         switch event {
         case .received(let message) where message.peerSub == recipient.sub:
@@ -97,11 +122,12 @@ private extension ChatBubble {
             guard let index = bubbles.firstIndex(where: { $0.id == messageId }) else { return }
             bubbles[index].show(state)
         case .unopened(recipient.sub):
-            error = Self.unreadableMessage
+            tellOfUnopened()
         case .keysChanged(recipient.sub):
             loadKeyChanges()
         case .synced:
             loadHistory()
+            tellOfUnopened()
         case .received, .outgoing, .unopened, .keysChanged:
             break  // Another contact's.
         }

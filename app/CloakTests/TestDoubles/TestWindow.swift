@@ -32,6 +32,29 @@ struct TestWindow {
         list.delegate?.collectionView?(list, didSelectItemAt: try #require(list.indexPath(for: row)))
     }
 
+    /// Goes back to the screen before, as the back button does. Returns while the screens still move.
+    func goBack() async throws {
+        try #require(navigation).popViewController(animated: true)
+    }
+
+    /// Returns once this many screens are on the navigation stack and none moves.
+    func untilTransitionEnds(screens: Int) async throws {
+        try await untilDrawn("\(screens) screens at rest") {
+            navigation?.viewControllers.count == screens && !isInTransition
+        }
+    }
+
+    /// Whether a screen is sliding in or out.
+    var isInTransition: Bool { navigation?.transitionCoordinator != nil }
+
+    private var navigation: UINavigationController? {
+        func search(_ controller: UIViewController?) -> UINavigationController? {
+            if let navigation = controller as? UINavigationController { return navigation }
+            return controller?.children.lazy.compactMap(search).first
+        }
+        return search(window.rootViewController)
+    }
+
     func pullDown() async throws {
         try await shown(UIRefreshControl.self).sendActions(for: .valueChanged)
     }

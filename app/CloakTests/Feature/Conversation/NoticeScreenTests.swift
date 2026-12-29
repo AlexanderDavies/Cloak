@@ -35,7 +35,7 @@ import UIKit
     /// It shows only once, so it must not wait below the fold for someone to scroll.
     @Test func earlierMessages_atTheLargestTextSizeWithAnError_showWithoutScrolling() async throws {
         let window = try await fetchedList(
-            MessagingScenario(backlog: EarlierMessagesSync()), unopened: FakeUnopenedMessages("a", "b", "c"),
+            MessagingScenario(backlog: EarlierMessagesSync()), unopened: "a", "b", "c",
             textSize: .accessibilityExtraExtraExtraLarge)
         defer { window.close() }
 
@@ -52,10 +52,10 @@ import UIKit
 
     /// The conversation list after its first fetch.
     private func fetchedList(
-        _ test: MessagingScenario, unopened: FakeUnopenedMessages = FakeUnopenedMessages(),
-        textSize: UIContentSizeCategory = .large
+        _ test: MessagingScenario, unopened: String..., textSize: UIContentSizeCategory = .large
     ) async throws -> TestWindow {
-        let window = try TestWindow(test.makeListView(unopened: unopened), textSize: textSize)
+        for id in unopened { try test.receiveUnopenable(id) }
+        let window = try TestWindow(test.makeListView(), textSize: textSize)
         await test.repository.listReads.wait(for: 1)
         await test.fetch()
         return window

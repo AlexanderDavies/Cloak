@@ -1,3 +1,4 @@
+import Observation
 import OSLog
 
 /// The signed-in user's messaging: one connection for every screen, with the queue, the fetches and the confirmations
@@ -16,6 +17,8 @@ final class Messaging {
     private let confirmations: ConfirmationSender
     /// Goes up each time the app comes to the front or leaves it.
     private var visit = 0
+    /// VoiceOver has said "Connecting…" since it last began to show.
+    private var isConnectingAnnounced = false
 
     init(connection: ServerConnection, queue: OutgoingQueue, receiver: any MessageReceiving, sync: SyncScheduler,
          confirmations: ConfirmationSender, events: MessageEvents) {
@@ -26,6 +29,7 @@ final class Messaging {
         self.confirmations = confirmations
         self.events = events
         followConnection()
+        followConnecting()
         queue.onState = { messageId, peerSub, state in
             events.post(.outgoing(messageId: messageId, peerSub: peerSub, state))
         }
@@ -39,6 +43,33 @@ final class Messaging {
 
     /// Not connected, or not reaching the server, for 3 seconds.
     var showsConnecting: Bool { connection.hasBeenAwayLong || sync.hasBeenFailingLong }
+
+    /// New messages can't be saved on this iPhone; it is tried again until it works.
+    var isSavingBlocked: Bool { sync.isBlocked }
+
+    /// Whether the screen in front is to say "Connecting…" aloud. True once for each time ``showsConnecting`` becomes
+    /// true, whichever screen asks.
+    func takeConnectingAnnouncement() -> Bool {
+        guard showsConnecting, !isConnectingAnnounced else { return false }
+        isConnectingAnnounced = true
+        return true
+    }
+
+    private func followConnecting() {
+        withObservationTracking {
+            _ = showsConnecting
+        } onChange: { [weak self] in
+            // Called before the value changes, so look again afterwards.
+            Task { @MainActor in
+                self?.forgetEndedOutage()
+                self?.followConnecting()
+            }
+        }
+    }
+
+    private func forgetEndedOutage() {
+        if !showsConnecting { isConnectingAnnounced = false }
+    }
 
     // MARK: - The app
 
