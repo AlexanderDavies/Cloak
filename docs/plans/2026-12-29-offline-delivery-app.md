@@ -265,6 +265,10 @@ Swift Testing. No new dependency.
 | 2026-12-30 | deferred | Task 12: minor (deferred): the Keycloak lookup's address holds a user's handle; that client is not traced today, and tracing it would export the handle (note for roadmap R3) |
 | 2026-12-30 | ruling | Task 12: Ruling: a message refused for changed keys remembers that it needs new keys, and one immediate reconnect follows any loss during the check on the network's return — both inside the design; round 3 reviews them |
 | 2026-12-30 | ruling | Task 12: Ruling: its two parts get no review of their own; round 3 reviews 4516284..HEAD |
+| 2026-12-30 | ruling | DoD round 3: Ruling: the 503 of every endpoint is stated once in docs/contracts/README.md, not in each contract — one source of truth — no fixture, because clients decide by the status |
+| 2026-12-30 | deferred | DoD round 3: minor (deferred): while keys cannot be fetched the connection is open, so the message says "Waiting to send" without "Connecting…"; honest, looked at in the manual acceptance |
+| 2026-12-30 | ruling | DoD round 3: Ruling: the coverage table's OutgoingRetryTests is right: KeyOutageTests.swift extends that suite |
+| 2026-12-30 | ruling | DoD round 3: Ruling: when closing with 4503 fails, the exception is still thrown on, so that Spring closes with 1011; that rare case logs a WARN and an ERROR |
 
 ---
 
