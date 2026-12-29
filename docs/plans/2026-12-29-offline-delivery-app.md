@@ -27,7 +27,7 @@ Swift Testing. No new dependency.
 | `docs/specs/capabilities/messaging/spec.md` | — | `28b650fa06d1` |
 | `docs/specs/capabilities/message-history/spec.md` | — | `28b650fa06d1` |
 | `docs/contracts/feature4-saved-messages.md` | 1.2 | `28b650fa06d1` |
-| `docs/contracts/slice3-message-envelope.md` | 1.5 | `28b650fa06d1` |
+| `docs/contracts/slice3-message-envelope.md` | 1.6 | `24db081e18f6` |
 | `docs/contracts/slice3-message-history.md` | 1.4 | `28b650fa06d1` |
 
 ## Scenario coverage
@@ -173,6 +173,7 @@ Swift Testing. No new dependency.
 | 2026-12-29 | deviation | Task 8: "Sending…" shows on every message being sent, as the spec says, not only on the latest. `MessageContent` writes `sentAt` in whole milliseconds, so that a text measured while it is written has the same size when it is sent. The colour `TextAction` was added. |
 | 2026-12-29 | deviation | Task 9: `UnopenedTelling` and `ProblemTextView` were added, used by the list and the chat, and `screenLeft()` and `isAppInFront` beside `screenChanged(isInFront:)`, because one Bool cannot tell a covered screen from one that was left. Only the ids behind the shown count are marked told. "Connecting…" is announced once per outage. |
 | 2026-12-29 | deviation | Task 9: a notice is told only after it was visible for 1 second without a break on the screen in front, not when it enters the state; the expiry notice also needs the end of its row in view. This makes the design's "on screen, unlocked and in front" exact: before, a message could be confirmed whose count nobody saw. The lines under the list, and in the chat, scroll when they do not fit, the count first. `deleteNoticed` runs after the first telling. |
+| 2026-12-29 | added | Task 10: `slice3-message-envelope.md` 1.6, wording only: `sentAt` is in whole milliseconds, and receipts come in the order of the frames, which the queue relies on and the server's code guarantees; its pin was refreshed. The lines under the list are left out when there are none, because the empty area took touches. |
 
 ---
 
