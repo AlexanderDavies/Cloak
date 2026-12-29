@@ -106,15 +106,16 @@ final class MessagingScenario {
                   keyChangeLog: any KeyChangeReading = NoKeyChanges()) -> ChatThreadViewModel {
         ChatThreadViewModel(
             recipient: ResolvedRecipient(sub: sub, deviceId: 1), repository: repository ?? self.repository,
-            mySub: "alice", keyChangeLog: keyChangeLog, messaging: messaging, unopened: unopened,
+            mySub: "alice", keyChangeLog: keyChangeLog, messaging: messaging, unopened: unopened, clock: clock,
             isAppInFront: { self.isAppInFront() })
     }
 
-    /// One that is on the screen.
+    /// One that is on the screen, with room for its notice.
     func openChat(with sub: String = "bob") -> ChatThreadViewModel {
         let chat = makeChat(with: sub)
         chat.open()
         chat.screenChanged(isInFront: true)
+        chat.unopenedNoticeChanged(isVisible: true)
         return chat
     }
 
@@ -123,15 +124,17 @@ final class MessagingScenario {
                   expiry: (any ExpiryStore)? = nil) -> ConversationListViewModel {
         ConversationListViewModel(
             repository: repository ?? self.repository, messaging: messaging, unopened: unopened ?? self.unopened,
-            expiry: expiry ?? self.expiry, isAppInFront: { self.isAppInFront() }, now: now)
+            expiry: expiry ?? self.expiry, clock: clock, isAppInFront: { self.isAppInFront() }, now: now)
     }
 
-    /// One that is on the screen.
+    /// One that is on the screen, with room for its notices.
     func openList(repository: (any MessageRepository)? = nil, unopened: (any UnopenedMessageStore)? = nil,
                   expiry: (any ExpiryStore)? = nil) -> ConversationListViewModel {
         let list = makeList(repository: repository, unopened: unopened, expiry: expiry)
         list.open()
         list.screenChanged(isInFront: true)
+        list.unopenedNoticeChanged(isVisible: true)
+        list.expiryNoticeChanged(isVisible: true)
         return list
     }
 
@@ -141,8 +144,8 @@ final class MessagingScenario {
         ConversationListView(
             lookup: FixedLookup(result: .failure(.notFound)), messaging: messaging, keyChangeLog: NoKeyChanges(),
             repository: repository, mySub: "alice", unopened: unopened, expiry: expiry, tokens: tokens,
-            signedInAgain: signedInAgain, isAppInFront: { self.isAppInFront() }, announce: announce, now: now,
-            signOut: signOut)
+            signedInAgain: signedInAgain, isAppInFront: { self.isAppInFront() }, announce: announce, clock: clock,
+            now: now, signOut: signOut)
     }
 
     @discardableResult
@@ -192,6 +195,13 @@ final class MessagingScenario {
             clock.advance(by: .milliseconds(100))
             for _ in 0..<20 { await Task.yield() }
         }
+    }
+
+    /// Moves the time on at once, after everybody has begun to wait and until everything due has happened.
+    func pass(_ duration: Duration) async {
+        for _ in 0..<20 { await Task.yield() }
+        clock.advance(by: duration)
+        for _ in 0..<20 { await Task.yield() }
     }
 
     /// Moves the time on by a minute, letting everything due happen.

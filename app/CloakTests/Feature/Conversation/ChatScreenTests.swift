@@ -82,6 +82,20 @@ import UIKit
         }
     }
 
+    /// The asterisks are the user's, not formatting.
+    @Test func tryAgain_namesTheMessageAsWritten() async throws {
+        let accessibility = try AccessibilitySwitch(turningOn: .automation)
+        defer { accessibility.turnOff() }
+        try saveMine("a **lost** one", at: 1, as: .failed)
+        let window = try TestWindow(ChatThreadView(model: test.makeChat()))
+        defer { window.close() }
+        _ = try await window.text(showing: "Not sent", "Try again")
+
+        let labels = window.accessibilityLabels().filter { $0.hasPrefix("Try again") }
+
+        #expect(labels.contains("Try again, a **lost** one"), "\(labels)")
+    }
+
     // MARK: - Trying again
 
     @Test func tryAgain_movesTheMessageToTheEnd_asOnOpeningAgain_andSendsItWithTheSameId() async throws {

@@ -21,9 +21,12 @@ final class SignOutViewModel {
     /// Whether the alert about a failed sign-out is showing.
     var hasFailed = false
 
+    /// Whether nothing of this covers the list and no sign-out is under way or done.
+    var isIdle: Bool { !isConfirming && !hasFailed && !hasBegun }
+
     private let signOut: () async throws -> Void
     /// Stays set after a success: signing out happens once.
-    @ObservationIgnored private var hasBegun = false
+    private var hasBegun = false
 
     /// - Parameter signOut: throws only when nothing was deleted and the user is still signed in.
     init(signOut: @escaping () async throws -> Void) {

@@ -9,9 +9,11 @@ import Vision
 struct TestWindow {
     private let window: UIWindow
 
-    init(_ root: some View, textSize: UIContentSizeCategory = .large) throws {
+    /// - Parameter size: by default the whole screen's.
+    init(_ root: some View, textSize: UIContentSizeCategory = .large, size: CGSize? = nil) throws {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         window = UIWindow(windowScene: scene)
+        if let size { window.frame.size = size }
         window.traitOverrides.preferredContentSizeCategory = textSize
         window.overrideUserInterfaceStyle = .light
         window.rootViewController = UIHostingController(rootView: root)
@@ -155,6 +157,12 @@ struct TestWindow {
         return (request.results ?? []).sorted { $0.boundingBox.maxY > $1.boundingBox.maxY }
             .compactMap { $0.topCandidates(1).first?.string }
             .joined(separator: " ")
+    }
+
+    /// Every view of a kind, each before the ones in it and after it.
+    func all<V: UIView>(_ type: V.Type) -> [V] {
+        func search(_ view: UIView) -> [V] { [view as? V].compactMap { $0 } + view.subviews.flatMap(search) }
+        return search(window)
     }
 
     func first<V: UIView>(_ type: V.Type) -> V? {

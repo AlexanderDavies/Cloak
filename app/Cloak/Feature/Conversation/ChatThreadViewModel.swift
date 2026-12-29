@@ -54,7 +54,7 @@ private extension ChatBubble {
     private(set) var keyChanges: [KeyChange] = []
     /// Non-nil when the history cannot be read or a new message cannot be saved.
     private(set) var error: String?
-    /// How many of the contact's messages couldn't be opened, of those the user was first told of here.
+    /// How many of the contact's messages couldn't be opened, of those that showed here first.
     var unopenedNotice: String? { unopened.text(one: Self.unreadableMessage) }
 
     var showsConnecting: Bool { messaging.showsConnecting }
@@ -62,8 +62,7 @@ private extension ChatBubble {
     /// Whether nothing covers this chat: the lock, the sign-in screen or, as the user goes back, the list.
     /// Asked again before telling the user anything, because a screen hears of a change only with its next frame.
     let isAppInFront: @MainActor () -> Bool
-    private var isInFront = false
-    private var unopened: UnopenedTelling
+    private let unopened: UnopenedTelling
 
     private let recipient: ResolvedRecipient
     private let repository: MessageRepository
@@ -81,13 +80,15 @@ private extension ChatBubble {
         keyChangeLog: any KeyChangeReading,
         messaging: Messaging,
         unopened: any UnopenedMessageStore,
+        clock: any Clock<Duration>,
         isAppInFront: @escaping @MainActor () -> Bool
     ) {
         self.recipient = recipient
         self.repository = repository
         self.keyChangeLog = keyChangeLog
         self.messaging = messaging
-        self.unopened = UnopenedTelling(from: recipient.sub, store: unopened, messaging: messaging)
+        self.unopened = UnopenedTelling(
+            from: recipient.sub, store: unopened, messaging: messaging, clock: clock, canBeSeen: isAppInFront)
         self.isAppInFront = isAppInFront
         self.conversationId = ConversationKey.of([mySub, recipient.sub])
     }
@@ -101,17 +102,16 @@ private extension ChatBubble {
     }
 
     /// The chat has come to the front, where the user can see it, or has left it.
-    func screenChanged(isInFront: Bool) {
-        self.isInFront = isInFront
-        tellOfUnopened()
-    }
+    func screenChanged(isInFront: Bool) { unopened.screenChanged(isInFront: isInFront) }
+
+    /// The end of the count has come into sight or has left it.
+    func unopenedNoticeChanged(isVisible: Bool) { unopened.noticeChanged(isVisible: isVisible) }
+
+    /// The count, if this chat is to have VoiceOver say it.
+    func takeUnopenedAnnouncement() -> String? { unopened.takeAnnouncement() ? unopenedNotice : nil }
 
     /// Whether this chat is to have VoiceOver say "Connecting…".
     func takeConnectingAnnouncement() -> Bool { messaging.takeConnectingAnnouncement() }
-
-    private func tellOfUnopened() {
-        if isInFront, isAppInFront() { unopened.tell() }
-    }
 
     private func follow(_ event: MessageEvent) {
         switch event {
@@ -122,12 +122,12 @@ private extension ChatBubble {
             guard let index = bubbles.firstIndex(where: { $0.id == messageId }) else { return }
             bubbles[index].show(state)
         case .unopened(recipient.sub):
-            tellOfUnopened()
+            unopened.look()
         case .keysChanged(recipient.sub):
             loadKeyChanges()
         case .synced:
             loadHistory()
-            tellOfUnopened()
+            unopened.look()
         case .received, .outgoing, .unopened, .keysChanged:
             break  // Another contact's.
         }

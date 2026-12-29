@@ -19,10 +19,11 @@ struct ConversationListView: View {
     /// Whether the user can see the app's screens. Reads observable state.
     private let isAppInFront: @MainActor () -> Bool
     private let announce: @MainActor (String) -> Void
+    private let clock: any Clock<Duration>
 
     @State private var model: ConversationListViewModel
     @State private var signOutModel: SignOutViewModel
-    @State private var path: [ConversationRoute] = []
+    @State private var navigation: ConversationNavigation
     @State private var isOnScreen = false
 
     init(
@@ -37,6 +38,7 @@ struct ConversationListView: View {
         signedInAgain: Int,
         isAppInFront: @escaping @MainActor () -> Bool,
         announce: @escaping @MainActor (String) -> Void = ConnectingLineView.announce,
+        clock: any Clock<Duration> = ContinuousClock(),
         now: @escaping () -> Date = { Date() },
         signOut: @escaping () async throws -> Void
     ) {
@@ -50,14 +52,19 @@ struct ConversationListView: View {
         self.unopened = unopened
         self.isAppInFront = isAppInFront
         self.announce = announce
+        self.clock = clock
+        let navigation = ConversationNavigation()
+        let signOutModel = SignOutViewModel(signOut: signOut)
+        _navigation = State(initialValue: navigation)
+        _signOutModel = State(initialValue: signOutModel)
         _model = State(initialValue: ConversationListViewModel(
-            repository: repository, messaging: messaging, unopened: unopened, expiry: expiry,
-            isAppInFront: isAppInFront, now: now))
-        _signOutModel = State(initialValue: SignOutViewModel(signOut: signOut))
+            repository: repository, messaging: messaging, unopened: unopened, expiry: expiry, clock: clock,
+            // The objects themselves, which say at once what the screen hears of only with its next frame.
+            isAppInFront: { navigation.path.isEmpty && signOutModel.isIdle && isAppInFront() }, now: now))
     }
 
     var body: some View {
-        NavigationStack(path: $path) {
+        NavigationStack(path: $navigation.path) {
             conversationList
                 .navigationDestination(for: ConversationRoute.self) { route in
                     switch route {
@@ -70,7 +77,7 @@ struct ConversationListView: View {
                             onReady: { recipient in
                                 // Replace the start-conversation screen with the thread so the user
                                 // lands directly at the thread when pressing back.
-                                path = [.thread(recipient)]
+                                navigation.path = [.thread(recipient)]
                             })
                     case .thread(let recipient):
                         ChatThreadView(
@@ -81,8 +88,11 @@ struct ConversationListView: View {
                                 keyChangeLog: keyChangeLog,
                                 messaging: messaging,
                                 unopened: unopened,
+                                clock: clock,
                                 // Going back takes the route away while the chat is still moving off the screen.
-                                isAppInFront: { path.last == route && isAppInFront() }),
+                                isAppInFront: { [navigation, isAppInFront] in
+                                    navigation.path.last == route && isAppInFront()
+                                }),
                             announce: announce)
                     }
                 }
@@ -90,58 +100,20 @@ struct ConversationListView: View {
         // On the stack, which stays while a chat covers the list. `onChange` ignores the value it starts with.
         .onChange(of: signedInAgain) { messaging.signedInAgain() }
         .onChange(of: isInFront, initial: true) { model.screenChanged(isInFront: isInFront) }
-        .onChange(of: path.isEmpty) { if !path.isEmpty { model.screenLeft() } }
+        .onChange(of: navigation.path.isEmpty) { if !navigation.path.isEmpty { model.screenLeft() } }
     }
 
     /// Whether the user can see the list, with nothing over it.
-    private var isInFront: Bool {
-        isOnScreen && path.isEmpty && !signOutModel.isConfirming && !signOutModel.hasFailed && isAppInFront()
-    }
+    private var isInFront: Bool { isOnScreen && model.isAppInFront() }
 
     // MARK: - List content
 
     private var conversationList: some View {
-        VStack(spacing: 0) {
-            if model.conversations.isEmpty {
-                // Scrolls so that it can be pulled down too, and at accessibility sizes.
-                GeometryReader { proxy in
-                    ScrollView {
-                        VStack(spacing: 24) {
-                            if model.showsExpiryNotice { expiryNotice }
-                            if let notice = model.notice { NoticeTextView(text: Text(notice)) }
-                            emptyState.frame(maxHeight: .infinity)
-                        }
-                        .padding()
-                        .frame(maxWidth: .infinity, minHeight: proxy.size.height)
-                    }
-                }
-            } else {
-                List {
-                    // Inside what scrolls, here and in the empty state, so large type never cuts it off.
-                    if model.showsExpiryNotice || model.notice != nil {
-                        Section {
-                            if model.showsExpiryNotice { expiryNotice }
-                            if let notice = model.notice { NoticeTextView(text: Text(notice)) }
-                        }
-                    }
-                    ForEach(model.conversations) { conversation in
-                        NavigationLink(
-                            value: ConversationRoute.thread(ResolvedRecipient(sub: conversation.peerSub, deviceId: 1))
-                        ) {
-                            ConversationRowView(conversation: conversation)
-                        }
-                    }
-                }
-            }
-            if let error = model.error { ProblemTextView(text: Text(error)) }
-            if let notice = model.unopenedNotice { ProblemTextView(text: Text(notice)) }
-            if model.showsSavingFailure {
-                ProblemTextView(text: Text(ConversationListViewModel.savingFailure))
-            }
-            if model.showsConnecting {
-                ConnectingLineView(
-                    isInFront: isInFront, takeAnnouncement: model.takeConnectingAnnouncement, announce: announce)
-            }
+        ListWithLinesView {
+            // On the list alone, or the lines could be pulled down too.
+            conversations.refreshable { await model.refresh() }
+        } lines: {
+            lines
         }
         // Attached to the list content, not to the NavigationStack: the stack never disappears, so
         // a modifier there runs once per app launch and the list would still read "No conversations
@@ -151,13 +123,12 @@ struct ConversationListView: View {
             isOnScreen = true
         }
         .onDisappear { isOnScreen = false }
-        .refreshable { await model.refresh() }
         .navigationTitle("Chats")
         .toolbar {
             // One group, which keeps this order: the gear is the rightmost.
             ToolbarItemGroup(placement: .primaryAction) {
                 Button {
-                    path.append(.startConversation)
+                    navigation.path.append(.startConversation)
                 } label: {
                     Image(systemName: "square.and.pencil")
                 }
@@ -182,7 +153,61 @@ struct ConversationListView: View {
         }
     }
 
-    private var expiryNotice: some View { NoticeTextView(text: Text(ConversationListViewModel.expiryNotice)) }
+    @ViewBuilder private var conversations: some View {
+        if model.conversations.isEmpty {
+            // Scrolls so that it can be pulled down too, and at accessibility sizes.
+            GeometryReader { proxy in
+                ScrollView {
+                    VStack(spacing: 24) {
+                        if model.showsExpiryNotice { expiryNotice }
+                        if let notice = model.notice { NoticeTextView(text: Text(notice)) }
+                        emptyState.frame(maxHeight: .infinity)
+                    }
+                    .padding()
+                    .frame(maxWidth: .infinity, minHeight: proxy.size.height)
+                }
+            }
+        } else {
+            List {
+                // Inside what scrolls, here and in the empty state, so large type never cuts it off.
+                if model.showsExpiryNotice || model.notice != nil {
+                    Section {
+                        if model.showsExpiryNotice { expiryNotice }
+                        if let notice = model.notice { NoticeTextView(text: Text(notice)) }
+                    }
+                }
+                ForEach(model.conversations) { conversation in
+                    NavigationLink(
+                        value: ConversationRoute.thread(ResolvedRecipient(sub: conversation.peerSub, deviceId: 1))
+                    ) {
+                        ConversationRowView(conversation: conversation)
+                    }
+                }
+            }
+        }
+    }
+
+    /// The count first, because it must be seen to count as told.
+    @ViewBuilder private var lines: some View {
+        if let notice = model.unopenedNotice {
+            UnopenedNoticeView(
+                text: notice, isInFront: isInFront, takeAnnouncement: model.takeUnopenedAnnouncement,
+                announce: announce, visibilityChanged: model.unopenedNoticeChanged)
+        }
+        if let error = model.error { ProblemTextView(text: Text(error)) }
+        if model.showsSavingFailure {
+            ProblemTextView(text: Text(ConversationListViewModel.savingFailure))
+        }
+        if model.showsConnecting {
+            ConnectingLineView(
+                isInFront: isInFront, takeAnnouncement: model.takeConnectingAnnouncement, announce: announce)
+        }
+    }
+
+    private var expiryNotice: some View {
+        NoticeTextView(text: Text(ConversationListViewModel.expiryNotice))
+            .onEndVisibilityChange(perform: model.expiryNoticeChanged)
+    }
 
     private var settingsMenu: some View {
         Menu {
@@ -273,4 +298,10 @@ private struct ConversationRowView: View {
 private enum ConversationRoute: Hashable {
     case startConversation
     case thread(ResolvedRecipient)
+}
+
+/// The screens over the list. An object, so that the view models can ask it at any moment.
+@MainActor @Observable
+private final class ConversationNavigation {
+    var path: [ConversationRoute] = []
 }

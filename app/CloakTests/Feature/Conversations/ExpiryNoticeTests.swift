@@ -30,6 +30,7 @@ import Testing
 
         await test.fetch()
         #expect(list.showsExpiryNotice)
+        await test.pass(.seconds(1))
         await test.fetch()
         #expect(list.showsExpiryNotice)
 
@@ -48,19 +49,58 @@ import Testing
         let test = try launch(fetching: first, later)
         let list = test.openList()
         await test.fetch()
+        await test.pass(.seconds(1))
         list.screenLeft()
         #expect(!list.showsExpiryNotice)
 
         await test.fetch()
 
         #expect(list.showsExpiryNotice)
+        await test.pass(.seconds(1))
         #expect(try test.expiry.untold() == nil)
+    }
+
+    /// As when the list is scrolled down: its row is above the visible part.
+    @Test func noticeOutOfSight_isNotUsedUp() async throws {
+        let test = try launch(fetching: first)
+        let list = test.openList()
+        list.expiryNoticeChanged(isVisible: false)
+        await test.fetch()
+        await test.pass(.seconds(3))
+        #expect(try test.expiry.untold() == first)
+
+        list.screenLeft()
+        #expect(!list.showsExpiryNotice)
+        list.screenChanged(isInFront: true)
+        #expect(list.showsExpiryNotice)
+
+        list.expiryNoticeChanged(isVisible: true)
+        await test.pass(.milliseconds(900))
+        #expect(try test.expiry.untold() == first)
+        await test.pass(.milliseconds(100))
+        #expect(try test.expiry.untold() == nil)
+    }
+
+    /// The user has seen only the notice of the first one for a second.
+    @Test func laterExpiryDuringTheSecond_needsItsOwn() async throws {
+        let test = try launch(fetching: first, later)
+        let list = test.openList()
+        await test.fetch()
+        await test.pass(.milliseconds(500))
+        await test.fetch()
+
+        await test.pass(.milliseconds(500))
+        #expect(try test.expiry.untold() == later)
+
+        await test.pass(.milliseconds(500))
+        #expect(try test.expiry.untold() == nil)
+        #expect(list.showsExpiryNotice)
     }
 
     @Test func listNotInFront_isNotTold() async throws {
         let test = try launch(fetching: first)
-        let list = test.makeList()
-        list.open()
+        let list = test.openList()
+        list.screenChanged(isInFront: false)
 
         await test.fetch()
         #expect(!list.showsExpiryNotice)
@@ -74,6 +114,7 @@ import Testing
         test.isAppInFront = { true }
         list.screenChanged(isInFront: true)
         #expect(list.showsExpiryNotice)
+        await test.pass(.seconds(1))
         #expect(try test.expiry.untold() == nil)
     }
 
@@ -81,6 +122,7 @@ import Testing
         let test = try launch(fetching: first)
         let list = test.openList()
         await test.fetch()
+        await test.pass(.seconds(1))
         list.screenLeft()
         try test.expiry.note(later, isBaseline: true)
         try await database.write {
@@ -90,11 +132,13 @@ import Testing
         }
 
         await test.fetch()
+        await test.pass(.seconds(1))
         #expect(list.showsExpiryNotice)
         #expect(try test.expiry.untold() == later)
 
         try await database.write { try $0.execute(sql: "DROP TRIGGER refuse") }
         await test.fetch()
+        await test.pass(.seconds(1))
         #expect(list.showsExpiryNotice)
         #expect(try test.expiry.untold() == nil)
     }

@@ -17,6 +17,8 @@ final class Messaging {
     private let confirmations: ConfirmationSender
     /// Goes up each time the app comes to the front or leaves it.
     private var visit = 0
+    /// The user has signed out.
+    private(set) var hasEnded = false
     /// VoiceOver has said "Connecting…" since it last began to show.
     private var isConnectingAnnounced = false
 
@@ -121,6 +123,7 @@ final class Messaging {
 
     /// For good, as the user signs out: nothing is sent, requested, stored or told afterwards.
     func end() {
+        hasEnded = true
         connection.end()
         queue.end()
         sync.end()

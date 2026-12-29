@@ -19,12 +19,19 @@ struct ChatThreadView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            messageList
-            if let error = model.error { ProblemTextView(text: Text(error)) }
-            if let notice = model.unopenedNotice { ProblemTextView(text: Text(notice)) }
-            if model.showsConnecting {
-                ConnectingLineView(
-                    isInFront: isInFront, takeAnnouncement: model.takeConnectingAnnouncement, announce: announce)
+            ListWithLinesView {
+                messageList
+            } lines: {
+                if let notice = model.unopenedNotice {
+                    UnopenedNoticeView(
+                        text: notice, isInFront: isInFront, takeAnnouncement: model.takeUnopenedAnnouncement,
+                        announce: announce, visibilityChanged: model.unopenedNoticeChanged)
+                }
+                if let error = model.error { ProblemTextView(text: Text(error)) }
+                if model.showsConnecting {
+                    ConnectingLineView(
+                        isInFront: isInFront, takeAnnouncement: model.takeConnectingAnnouncement, announce: announce)
+                }
             }
             composeBar
         }
@@ -239,8 +246,9 @@ private struct ChatBubbleView: View {
                 .contentShape(Rectangle())
         }
         .foregroundStyle(Color(.textAction))
-        // Several can be on the screen.
-        .accessibilityLabel(Text(LocalizedStringResource("Try again, \(bubble.text)")))
+        // Several can be on the screen. Made a string first, because `Text` would take the asterisks and links in the
+        // message for formatting.
+        .accessibilityLabel(Text(String(localized: LocalizedStringResource("Try again, \(bubble.text)"))))
     }
 
     /// At large text sizes the time and the state do not fit side by side.

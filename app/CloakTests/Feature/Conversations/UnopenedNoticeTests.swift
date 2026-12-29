@@ -31,6 +31,7 @@ import Testing
         await test.deliver(MessageEnvelope(try phone.tampered(id: "m3")))
         #expect(list.unopenedNotice == Self.three)
 
+        await test.pass(.seconds(1))
         list.screenLeft()
         list.screenChanged(isInFront: true)
         #expect(list.unopenedNotice == nil)
@@ -50,7 +51,9 @@ import Testing
         #expect(test.saved.calls.isEmpty)
 
         list.screenChanged(isInFront: true)
+        list.unopenedNoticeChanged(isVisible: true)
         #expect(list.unopenedNotice == Self.one)
+        #expect(try test.confirmations.pendingIds().isEmpty)
         await test.pass { test.saved.calls.count == 1 }
         #expect(test.saved.requests == [["bad"]])
     }
@@ -77,6 +80,7 @@ import Testing
         await app.activate(app.lock)
         list.screenChanged(isInFront: true)
         #expect(list.unopenedNotice == Self.one)
+        await test.pass(.seconds(1))
         #expect(try test.confirmations.pendingIds() == ["bad"])
     }
 
@@ -98,14 +102,16 @@ import Testing
         await app.model.signedIn(.fake(sub: "alice"))
         list.screenChanged(isInFront: true)
         #expect(list.unopenedNotice == Self.one)
+        await test.pass(.seconds(1))
         #expect(try test.untoldIds().isEmpty)
     }
 
     /// The user looks away in the moment it comes, and still finds it afterwards.
-    @Test func appCoveredAfterTelling_keepsTheNotice() throws {
+    @Test func appCoveredAfterTelling_keepsTheNotice() async throws {
         let test = try MessagingScenario()
         let list = test.openList()
         try test.receiveUnopenable("m1")
+        await test.pass(.seconds(1))
 
         list.screenChanged(isInFront: false)
         try test.receiveUnopenable("m2")
@@ -114,6 +120,7 @@ import Testing
 
         list.screenChanged(isInFront: true)
         #expect(list.unopenedNotice == Self.two)
+        await test.pass(.seconds(1))
         #expect(try test.untoldIds().isEmpty)
     }
 
@@ -138,30 +145,33 @@ import Testing
         #expect(list.unopenedNotice == nil)
     }
 
-    @Test func toldInTheChat_isNotRepeatedInTheList() throws {
+    @Test func toldInTheChat_isNotRepeatedInTheList() async throws {
         let test = try MessagingScenario()
-        let list = test.makeList()
-        list.open()
+        let list = test.openList()
+        list.screenChanged(isInFront: false)
         try test.receiveUnopenable("b1", "b2", from: "bob")
         try test.receiveUnopenable("c1", from: "carol")
 
         let chat = test.openChat(with: "bob")
         #expect(chat.unopenedNotice == Self.two)
+        await test.pass(.seconds(1))
         #expect(try test.untoldIds() == ["c1"])
         #expect(try test.confirmations.pendingIds() == ["b1", "b2"])
 
         list.screenChanged(isInFront: true)
         #expect(list.unopenedNotice == Self.one)
+        await test.pass(.seconds(1))
         #expect(try test.untoldIds().isEmpty)
         #expect(test.openChat(with: "carol").unopenedNotice == nil)
     }
 
     /// The count on the screen did not include it.
-    @Test func messageRecordedWhileTelling_isNotTold() throws {
+    @Test func messageRecordedWhileTelling_isNotTold() async throws {
         let test = try MessagingScenario()
         let list = test.openList(unopened: LateArrival(base: test.unopened) { try test.record("late") })
 
         try test.receiveUnopenable("first")
+        await test.pass(.seconds(1))
 
         #expect(list.unopenedNotice == Self.one)
         #expect(try test.untoldIds() == ["late"])
@@ -230,29 +240,79 @@ import Testing
 
         #expect(list.notice == "Messages from before you signed in on this iPhone can't be shown here.")
         #expect(list.unopenedNotice == Self.one)
-        #expect(try phone.confirmations.pendingIds() == ["m1"])
+        await test.pass(.seconds(1))
+        await test.pass { test.saved.calls.count == 1 }
+        #expect(test.saved.requests == [["m1"]])
     }
 
     // MARK: - Old records
 
-    @Test func recordsOlderThan30Days_areDeleted_onceForEachLaunch() throws {
-        let day: TimeInterval = 24 * 60 * 60
-        let database = try MessagingScenario().database
-        let first = try MessagingScenario(database: database, start: Date(timeIntervalSince1970: 100 * day))
-        try first.record("old", daysAgo: 31)
-        try first.record("kept", daysAgo: 29)
-        let list = first.makeList()
-
+    /// Deleting them earlier would lose the ones the user was never told of without a word.
+    @Test func recordsOlderThan30Days_areDeletedOnlyAfterTheFirstTelling_onceForEachLaunch() async throws {
+        let test = try longAfter()
+        try test.record("old", daysAgo: 31)
+        try test.record("kept", daysAgo: 29)
+        let list = test.makeList()
         list.open()
-        #expect(try first.untoldIds() == ["kept"])
+        #expect(try test.recordedIds() == ["old", "kept"])
 
-        try first.record("another", daysAgo: 31)
+        list.screenChanged(isInFront: true)
+        #expect(list.unopenedNotice == Self.two)
+        await test.pass(.seconds(3))
+        #expect(try test.recordedIds() == ["old", "kept"])
+
+        list.unopenedNoticeChanged(isVisible: true)
+        await test.pass(.seconds(1))
+        #expect(try test.recordedIds() == ["kept"])
+        #expect(try test.confirmations.pendingIds() == ["old", "kept"])
+
+        try test.record("another", daysAgo: 31)
+        try test.unopened.markTold(["another"])
+        list.screenChanged(isInFront: true)
+        #expect(try test.recordedIds() == ["kept", "another"])
+    }
+
+    @Test func nothingToTell_deletesOldRecordsOnceInFront() throws {
+        let test = try longAfter()
+        try test.record("old", daysAgo: 31)
+        try test.unopened.markTold(["old"])
+        let list = test.makeList()
         list.open()
-        #expect(try first.untoldIds().contains("another"))
+        #expect(try test.recordedIds() == ["old"])
+
+        list.screenChanged(isInFront: true)
+
+        #expect(try test.recordedIds().isEmpty)
+    }
+
+    @Test func markingToldFails_deletesNoOldRecords() async throws {
+        let test = try longAfter()
+        try test.record("old", daysAgo: 31)
+        try await test.database.write {
+            try $0.execute(sql: """
+                CREATE TRIGGER refuse BEFORE UPDATE ON unopened_message BEGIN SELECT RAISE(ABORT, 'refused'); END
+                """)
+        }
+
+        let list = test.openList()
+        await test.pass(.seconds(1))
+
+        #expect(list.unopenedNotice == Self.one)
+        #expect(try test.recordedIds() == ["old"])
+    }
+
+    /// The scenario's own start is in 1970, before which nothing can be 31 days old.
+    private func longAfter() throws -> MessagingScenario {
+        try MessagingScenario(start: Date(timeIntervalSince1970: 100 * 24 * 60 * 60))
     }
 }
 
 private extension MessagingScenario {
+    /// Told or not, in the order they were recorded.
+    func recordedIds() throws -> [String] {
+        try database.read { try String.fetchAll($0, sql: "SELECT message_id FROM unopened_message ORDER BY rowid") }
+    }
+
     /// Without telling the screens.
     func record(_ id: String, daysAgo: Double = 0) throws {
         try database.write { conn in

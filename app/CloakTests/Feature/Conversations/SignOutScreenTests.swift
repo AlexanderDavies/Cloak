@@ -65,11 +65,34 @@ import UIKit
         let alert = try await window.alert(confirmationTitle)
 
         try test.receiveUnopenable("b1")
+        await test.pass(.seconds(3))
         #expect(try test.untoldIds() == ["b1"])
 
         try await window.tap("Cancel", in: alert)
         _ = try await window.text(showing: "1 message couldn't be opened")
+        await test.pass(.seconds(1))
         #expect(try test.untoldIds().isEmpty)
+    }
+
+    /// Until the sign-out is over the list still shows, but it writes nothing any more.
+    @available(iOS 17.4, *)
+    @Test func signingOut_leavesTheShownMessageUntold() async throws {
+        let test = try MessagingScenario()
+        let signOut = HeldSignOut()
+        let window = try TestWindow(test.makeListView(signOut: signOut.run))
+        defer { window.close() }
+        try test.receiveUnopenable("b1")
+        _ = try await window.text(showing: "1 message couldn't be opened")
+
+        try await window.choose("Sign Out")
+        try await window.tap("Sign Out", in: window.alert(confirmationTitle))
+        await signOut.calls.wait(for: 1)
+        try await window.untilDrawn("the list behind") { true }
+        await test.pass(.seconds(3))
+
+        #expect(try test.untoldIds() == ["b1"])
+        #expect(try test.confirmations.pendingIds().isEmpty)
+        signOut.finish()
     }
 
     @available(iOS 17.4, *)
@@ -96,6 +119,21 @@ import UIKit
     private func listWindow(_ signOut: FakeSignOut) throws -> TestWindow {
         try TestWindow(MessagingScenario().makeListView(signOut: signOut.run))
     }
+}
+
+/// A sign-out that lasts until the test ends it.
+@MainActor private final class HeldSignOut {
+    let calls = EventCount()
+    private var waiter: CheckedContinuation<Void, Never>?
+
+    func run() async throws {
+        await withCheckedContinuation { continuation in
+            waiter = continuation
+            calls.record()
+        }
+    }
+
+    func finish() { waiter?.resume() }
 }
 
 private extension TestWindow {
