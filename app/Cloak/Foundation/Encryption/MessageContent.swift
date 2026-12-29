@@ -12,12 +12,19 @@ struct MessageContent: Codable, Equatable, Sendable {
 
     /// One that cannot be serialized is not: encrypting it fails, and says why.
     var isTooLong: Bool {
+        // Serialized it is longer still, so a huge one is not serialized on every keystroke.
+        guard text.utf8.count <= Self.maximumSize else { return true }
         do { return try serialized().count > Self.maximumSize } catch { return false }
     }
 
     private static func encoder() -> JSONEncoder {
         let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .millisecondsSince1970
+        // Whole milliseconds, so that the size does not depend on the moment: a text is measured while it is written,
+        // and serialized later with the time it was saved.
+        encoder.dateEncodingStrategy = .custom { date, encoder in
+            var container = encoder.singleValueContainer()
+            try container.encode(Int64((date.timeIntervalSince1970 * 1000).rounded()))
+        }
         return encoder
     }
 

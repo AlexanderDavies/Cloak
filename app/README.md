@@ -105,26 +105,30 @@ conversation list:
    server every 30 seconds. In the background it closes once the messages being tried have their answer. It tells the
    screens what happens through `MessageEvents`.
    `OutgoingQueue` sends over it. A message stays in the encrypted database until it has a result, waits while there
-   is no connection, and goes on after a relaunch; until then the chat shows it as "Sending…". Each contact's messages
-   go out one at a time, in order (`OutgoingLane`), and no contact waits for another. A message without a receipt within
+   is no connection, and goes on after a relaunch; until then the chat shows it as "Waiting to send" or "Sending…".
+   Each contact's messages go out one at a time, in order (`OutgoingLane`), and no contact waits for another. A message without a receipt within
    10 seconds, or whose keys could not be fetched, is tried up to 5 times in about a minute; one 24 hours old is not
    sent. A late "accepted" still turns it to `sent`. A refusal for changed keys is not a failed try, but one straight
    after new keys were fetched ends the message. When keys cannot be fetched because the sign-in has ended, that is no
    failed try either: the contact's messages wait until the user has signed in again or a new connection opens, still
    for 24 hours at most. A message's time and text may be 40,000 bytes (`MessageContent.maximumSize`), so that every
-   frame stays under the server's 64 KB.
+   frame stays under the server's 64 KB. Over that, Send is disabled and a line says why (`Composer`).
+   A message that is not sent has "Try again" under it, unless it was rejected: it is sent with the same id and 5 new
+   tries, and moves to the end of the chat with the new time. While there has been no connection for 3 seconds, the chat
+   shows "Connecting…".
    When the server refuses a message because the contact has new keys, or the stored key is not the session's, the app
-   fetches the new keys, starts a new session and sends the message again with the same id, still showing `sending`.
+   fetches the new keys, starts a new session and sends the message again with the same id.
    A key fetch that gets no answer for 10 seconds is a failed try.
    When the contact's identity key is replaced by one not seen before, the chat shows a centred notice at the time it
    was noticed. The change is stored with the new key (`KeyChangeLog`), and an open chat reads the changes again after
    a received message is saved, when sending replaces the key, and after a fetch of missed messages.
-   The chat scrolls to its last row whenever rows are added. SwiftUI drops a scroll asked for during another, so rows
-   added meanwhile are scrolled to when that one has ended. Every row is drawn, not only the visible ones: a lazy stack
+   The chat scrolls to its last row whenever rows are added, another row becomes the last, or "Try again" appears under
+   it. SwiftUI drops a scroll asked for during another, so rows added meanwhile are scrolled to when that one has ended. Every row is drawn, not only the visible ones: a lazy stack
    guesses heights, and a message taller than the screen made the scroll miss the end, or hang the app with VoiceOver on.
    Messages are grouped under centred day separators ("Today", "Yesterday", weekday, then date). Each
    bubble shows its time inside, on its own line beneath the text, right-aligned; the Sent mark + label joins it
-   only on the latest outgoing message, and a Sending or Failed mark + label on every message that is not sent. All
+   only on the latest outgoing message, and a "Waiting to send", "Sending…" or "Not sent" mark + label on every message
+   in that state. At large text sizes the label goes under the time. All
    libsignal operations share one lock, so backlog sync, live receive and sending never race on a session.
 
 **App lock.** Cloak locks when it launches with a saved sign-in, and after 60 seconds or more in the background;

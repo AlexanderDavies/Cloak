@@ -21,10 +21,10 @@ import Testing
         let chat = test.openChat()
 
         #expect(chat.send("hi"))
-        #expect(chat.bubbles.map(\.status) == [.sending])
+        #expect(chat.bubbles.map(\.state) == [.waiting])
         #expect(try test.stored().map(\.status) == [.sending])
         await test.open()
-        await test.wait { chat.bubbles.last?.status == .sent }
+        await test.wait { chat.bubbles.last?.state == .sent }
 
         #expect(chat.error == nil)
         let stored = try #require(try test.stored().first)
@@ -67,9 +67,9 @@ import Testing
 
         #expect(chat.send(String(repeating: "a", count: MessageContent.maximumSize)))
 
-        #expect(chat.bubbles.map(\.status) == [.rejected])
+        #expect(chat.bubbles.map(\.state) == [.notSent(canTryAgain: false)])
         #expect(try test.stored().map(\.status) == [resultIsSaved ? .rejected : .sending])
-        #expect(test.openChat().bubbles.map(\.status) == [.rejected])
+        #expect(test.openChat().bubbles.map(\.state) == [.notSent(canTryAgain: false)])
         #expect(test.transport(0).writes.isEmpty)
     }
 
@@ -79,7 +79,7 @@ import Testing
         await test.open()
 
         chat.send("hi")
-        await test.wait { chat.bubbles.last?.status == .rejected }
+        await test.wait { chat.bubbles.last?.state == .notSent(canTryAgain: false) }
 
         #expect(try test.stored().map(\.status) == [.rejected])
     }

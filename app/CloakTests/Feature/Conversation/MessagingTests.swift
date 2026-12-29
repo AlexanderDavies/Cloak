@@ -18,7 +18,7 @@ private typealias Scenario = MessagingScenario
         for contact in ["bob", "carol", "bob"] {
             let chat = test.openChat(with: contact)
             #expect(chat.send("to \(contact)"))
-            await test.wait { chat.bubbles.last?.status == .sent }
+            await test.wait { chat.bubbles.last?.state == .sent }
             try await test.deliver("from \(contact)", id: UUID().uuidString, from: contact)
             #expect(chat.bubbles.contains { $0.text == "from \(contact)" })
             list.load()
@@ -57,12 +57,13 @@ private typealias Scenario = MessagingScenario
         #expect(left == nil)
 
         let again = test.openChat()
-        #expect(again.bubbles.map(\.status) == [.sending, .sending])
+        #expect(Dictionary(uniqueKeysWithValues: again.bubbles.map { ($0.text, $0.state) })
+            == ["m1": .sending, "m2": .waiting])
         test.transport(0).answerTo = { _ in .accepted }
         test.transport(0).answer(try #require(again.bubbles.first { $0.text == "m1" }).id, .accepted)
-        await test.wait { again.bubbles.allSatisfy { $0.status == .sent } }
+        await test.wait { again.bubbles.allSatisfy { $0.state == .sent } }
 
-        #expect(again.bubbles.map(\.status) == [.sent, .sent])
+        #expect(again.bubbles.map(\.state) == [.sent, .sent])
         #expect(try test.stored().map(\.status) == [.sent, .sent])
         #expect(test.transport(0).sent.count == 2)
     }
@@ -140,7 +141,7 @@ private typealias Scenario = MessagingScenario
 
         let chat = test.openChat()
 
-        #expect(chat.bubbles.map(\.status) == [.sending])
+        #expect(chat.bubbles.map(\.state) == [.waiting])
     }
 
     /// The store still has it as being sent.
@@ -152,7 +153,7 @@ private typealias Scenario = MessagingScenario
         await test.wait { test.events.contains { if case .outgoing(_, _, .sent) = $0 { true } else { false } } }
         #expect(try test.stored().map(\.status) == [.sending])
 
-        #expect(test.openChat().bubbles.map(\.status) == [.sent])
+        #expect(test.openChat().bubbles.map(\.state) == [.sent])
     }
 
     // MARK: - Receiving
@@ -273,7 +274,7 @@ private typealias Scenario = MessagingScenario
         test.transport(0).answer("somebody else's", .accepted)
         await test.transport(0).reads.wait(for: reads + 1)
 
-        #expect(chat.bubbles.map(\.status) == [.failed])
+        #expect(chat.bubbles.map(\.state) == [.notSent(canTryAgain: true)])
     }
 
     // MARK: - Connecting

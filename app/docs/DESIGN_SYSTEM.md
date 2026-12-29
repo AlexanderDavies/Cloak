@@ -105,11 +105,19 @@ The outgoing-message lifecycle, using a **progressive green fill** so the langua
 
 | State | Glyph | Label | Colour |
 |-------|-------|-------|--------|
+| Waiting to send | clock | "Waiting to send" | `text-tertiary` |
 | Sending… | hollow grey ring | "Sending…" | `text-tertiary` |
 | Sent | green **ring** (empty) | "Sent" | `success` / `success-text-on-light` |
 | Delivered | green ring with **center dot** | "Delivered" | `success` / `success-text-on-light` |
 | Read | **filled** green circle | "Read" | `success` / `success-text-on-light` |
-| Failed | red circle with **!** | "Failed to send" + **Retry** | `danger` / `danger-text-on-light` |
+| Not sent | red circle with **!** | "Not sent" + **Try again** (not for a rejected message) | `danger` / `danger-text-on-light` |
+
+In the chat the states sit on the outgoing bubble, so their text is white there. "Try again" is a text button under the
+bubble, at least 44 × 44 pt, in the `TextAction` asset colour (`primary` on light, `#BF5AF2` on dark, where `primary`
+is too dim to read). "Sent" shows on the latest outgoing message only; the other states show on every message.
+
+While there is no connection for 3 seconds, a quiet "Connecting…" line (`ConnectingLineView`: centred footnote in
+`text-secondary`) sits above the compose bar. VoiceOver announces it.
 
 ## Accessibility
 

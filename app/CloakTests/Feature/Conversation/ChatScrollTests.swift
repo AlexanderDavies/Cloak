@@ -126,7 +126,7 @@ private final class StoredRows: KeyChangeReading {
     nonisolated func changes(peerSub: String) throws -> [KeyChange] { MainActor.assumeIsolated { keyChanges } }
 }
 
-private extension UIScrollView {
+extension UIScrollView {
     var isLong: Bool { contentSize.height > bounds.height }
 
     /// Less than a row is below the visible part: only the list's padding.

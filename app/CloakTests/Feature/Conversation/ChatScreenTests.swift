@@ -1,0 +1,221 @@
+import os
+import SwiftUI
+import Testing
+import UIKit
+@testable import Cloak
+
+/// The states of the user's messages in the chat, and "Try again".
+@Suite(.serialized, .timeLimit(.minutes(1))) @MainActor struct ChatScreenTests {
+    private let test: MessagingScenario
+
+    init() throws { test = try MessagingScenario() }
+
+    private func saveMine(_ text: String, at seconds: TimeInterval, as status: MessageStatus) throws {
+        try test.save(text, at: seconds, isMine: true, status: status)
+    }
+
+    private func texts(_ chat: ChatThreadViewModel) -> [String] { chat.bubbles.map(\.text) }
+
+    // MARK: - States
+
+    /// Right after launch the queue knows nothing yet of a message that the store has as being sent.
+    @Test func storedMessages_showTheirStates() throws {
+        try saveMine("a", at: 1, as: .sent)
+        try saveMine("b", at: 2, as: .failed)
+        try saveMine("c", at: 3, as: .rejected)
+        try saveMine("d", at: 4, as: .sending)
+        try test.save("e", at: 5)
+
+        #expect(test.openChat().bubbles.map(\.state) == [
+            .sent, .notSent(canTryAgain: true), .notSent(canTryAgain: false), .waiting, nil
+        ])
+    }
+
+    @Test func messageWrittenWithoutConnection_isWaiting_andItsLabelChangesOnceSent() async throws {
+        let accessibility = try AccessibilitySwitch(turningOn: .automation)
+        defer { accessibility.turnOff() }
+        let chat = test.openChat()
+        let window = try TestWindow(ChatThreadView(model: chat))
+        defer { window.close() }
+        chat.send("hello")
+        _ = try await window.text(showing: "hello", "Waiting to send")
+
+        await test.open()
+
+        try await window.untilDrawn("the sent label") {
+            window.accessibilityLabels().contains { $0.hasPrefix("hello, ") && $0.hasSuffix(", Sent") }
+        }
+        #expect(!window.accessibilityLabels().contains { $0.hasSuffix("Waiting to send") })
+    }
+
+    @Test func rejected_hasNoTryAgain() async throws {
+        let accessibility = try AccessibilitySwitch(turningOn: .automation)
+        defer { accessibility.turnOff() }
+        try saveMine("refused", at: 1, as: .rejected)
+        let window = try TestWindow(ChatThreadView(model: test.makeChat()))
+        defer { window.close() }
+
+        _ = try await window.text(showing: "refused", "Not sent")
+
+        #expect(window.accessibilityLabels().contains { $0.hasSuffix(", Not sent") })
+        #expect(!window.accessibilityLabels().contains { $0.hasPrefix("Try again") })
+    }
+
+    @Test func tryAgain_isAButtonOf44Points() async throws {
+        let accessibility = try AccessibilitySwitch(turningOn: .automation)
+        defer { accessibility.turnOff() }
+        try saveMine("lost", at: 1, as: .failed)
+        let chat = test.makeChat()
+        let window = try TestWindow(ChatThreadView(model: chat))
+        defer { window.close() }
+        _ = try await window.text(showing: "Not sent", "Try again")
+
+        let button = try #require(window.accessibilityElement(labelled: "Try again, lost"))
+
+        #expect(button.accessibilityTraits.contains(.button))
+        #expect(button.accessibilityFrame.height >= 44)
+        #expect(button.accessibilityFrame.width >= 44)
+        #expect(button.accessibilityActivate())
+        #expect(chat.bubbles.map(\.state) == [.waiting])
+        try await window.untilDrawn("the chat without the button") {
+            window.accessibilityElement(labelled: "Try again, lost") == nil
+        }
+    }
+
+    // MARK: - Trying again
+
+    @Test func tryAgain_movesTheMessageToTheEnd_asOnOpeningAgain_andSendsItWithTheSameId() async throws {
+        try saveMine("first", at: 1, as: .failed)
+        try test.save("reply", at: 2)
+        try saveMine("last", at: 3, as: .sent)
+        let chat = test.openChat()
+        await test.open()
+
+        chat.tryAgain("first")
+
+        #expect(texts(chat) == ["reply", "last", "first"])
+        #expect(chat.bubbles.last?.sentAt == OutgoingScenario.start)
+        #expect(texts(test.openChat()) == texts(chat))
+        await test.wait { chat.bubbles.last?.state == .sent }
+        #expect(test.transport(0).sent.map(\.messageId) == ["first"])
+        #expect(chat.error == nil)
+    }
+
+    @Test func tryAgainTwice_sendsOnce() async throws {
+        try saveMine("lost", at: 1, as: .failed)
+        let chat = test.openChat()
+        await test.open()
+
+        chat.tryAgain("lost")
+        chat.tryAgain("lost")
+        await test.wait { chat.bubbles.last?.state == .sent }
+        await test.passAMinute()
+
+        #expect(test.transport(0).sent.count == 1)
+        #expect(texts(chat) == ["lost"])
+        #expect(chat.error == nil)
+    }
+
+    @Test func tryAgainThatCannotBeSaved_leavesTheMessageInPlace_andShowsTheError() throws {
+        try saveMine("lost", at: 1, as: .failed)
+        try test.save("reply", at: 2)
+        let chat = test.openChat()
+        test.store.failing = [.requeue]
+
+        chat.tryAgain("lost")
+
+        #expect(chat.error == "Your message couldn't be sent.")
+        #expect(texts(chat) == ["lost", "reply"])
+        #expect(chat.bubbles.first?.state == .notSent(canTryAgain: true))
+        test.store.failing = []
+        chat.tryAgain("lost")
+        #expect(chat.error == nil)
+        #expect(texts(chat) == ["reply", "lost"])
+    }
+
+    /// It takes its place when the chat is opened again.
+    @Test func tryAgain_withAnUnreadableHistory_stillSendsTheMessage() async throws {
+        try saveMine("lost", at: 1, as: .failed)
+        try test.save("reply", at: 2)
+        let repository = BreakableThreads(test.repository)
+        let chat = test.makeChat(repository: repository)
+        chat.open()
+        await test.fetch()
+        repository.isBroken = true
+
+        chat.tryAgain("lost")
+
+        await test.wait { chat.bubbles.first?.state == .sent }
+        #expect(texts(chat) == ["lost", "reply"])
+        #expect(chat.error == nil)
+        #expect(texts(test.openChat()) == ["reply", "lost"])
+    }
+
+    /// The row that moved is not a new one, so the number of rows stays.
+    @Test func tryAgain_scrollsToTheMovedMessage() async throws {
+        try saveMine("lost", at: 0, as: .failed)
+        for second in 1...40 { try test.save("message \(second)", at: TimeInterval(second)) }
+        let chat = test.makeChat()
+        let window = try TestWindow(ChatThreadView(model: chat))
+        defer { window.close() }
+        let list = try await window.shown(UIScrollView.self)
+        try await window.untilDrawn("the opened chat at its end") { list.isLong && list.isAtEnd }
+        list.setContentOffset(CGPoint(x: 0, y: -list.adjustedContentInset.top), animated: false)
+
+        chat.tryAgain("lost")
+
+        try await window.untilDrawn("the end of the chat") { list.isAtEnd }
+    }
+
+    /// The button makes the last row taller, below what the user sees.
+    @Test func lastMessageFails_theButtonComesIntoView() async throws {
+        let test = try MessagingScenario([ScriptedTransport(receipt: .rejected)])
+        for second in 1...40 { try test.save("message \(second)", at: TimeInterval(second)) }
+        try test.save("lost", at: 41, isMine: true, status: .sending)
+        let chat = test.makeChat()
+        let window = try TestWindow(ChatThreadView(model: chat))
+        defer { window.close() }
+        let list = try await window.shown(UIScrollView.self)
+        try await window.untilDrawn("the opened chat at its end") { list.isLong && list.isAtEnd }
+        let height = list.contentSize.height
+
+        test.messaging.events.post(.outgoing(messageId: "lost", peerSub: "bob", .notSent(canTryAgain: true)))
+
+        try await window.untilDrawn("the button") { list.contentSize.height > height + 40 && list.isAtEnd }
+    }
+
+    // MARK: - Composing
+
+    @Test func tooLongDraft_showsWhyItCannotBeSent() async throws {
+        let composer = Composer()
+        composer.draft = String(repeating: "a", count: MessageContent.maximumSize)
+        let window = try TestWindow(ChatThreadView(model: test.makeChat(), composer: composer))
+        defer { window.close() }
+
+        _ = try await window.text(showing: "This message is too long. Shorten it to send.")
+    }
+}
+
+/// A repository whose threads can be read until the test says otherwise.
+private final class BreakableThreads: MessageRepository {
+    struct Failure: Error {}
+
+    private let base: any MessageRepository
+    private let broken = OSAllocatedUnfairLock(initialState: false)
+
+    init(_ base: any MessageRepository) { self.base = base }
+
+    var isBroken: Bool {
+        get { broken.withLock { $0 } }
+        set { broken.withLock { $0 = newValue } }
+    }
+
+    func save(_ message: StoredMessage) throws { try base.save(message) }
+    func contains(messageId: String) throws -> Bool { try base.contains(messageId: messageId) }
+    func latestPerConversation() throws -> [StoredMessage] { try base.latestPerConversation() }
+
+    func loadThread(conversationId: String) throws -> [StoredMessage] {
+        guard !isBroken else { throw Failure() }
+        return try base.loadThread(conversationId: conversationId)
+    }
+}

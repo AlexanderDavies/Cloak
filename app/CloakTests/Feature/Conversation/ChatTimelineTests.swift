@@ -16,12 +16,12 @@ import Testing
     private let formatter = MessageDateFormatter(calendar: Self.calendar, now: { Self.now })
 
     private func bubble(
-        _ id: String, mine: Bool, status: MessageStatus = .sent, daysAgo: Int = 0, hour: Int = 9
+        _ id: String, mine: Bool, state: OutgoingState = .sent, daysAgo: Int = 0, hour: Int = 9
     ) -> ChatBubble {
         // UTC has no DST, so whole-day and whole-hour offsets are exact.
         let sentAt = Self.calendar.startOfDay(for: Self.now)
             .addingTimeInterval(TimeInterval(-daysAgo * 86_400 + hour * 3_600))
-        return ChatBubble(id: id, text: id, isMine: mine, sentAt: sentAt, status: status)
+        return ChatBubble(id: id, text: id, isMine: mine, sentAt: sentAt, state: mine ? state : nil)
     }
 
     private func headers(_ items: [ChatTimelineItem]) -> [String] {
@@ -63,8 +63,8 @@ import Testing
     /// sender can always see whether their last message went out.
     @Test func showsSentOnlyOnTheLatestOutgoingMessage() {
         let items = ChatTimeline.items(for: [
-            bubble("mine-1", mine: true, status: .sent, hour: 9),
-            bubble("mine-2", mine: true, status: .sent, hour: 10),
+            bubble("mine-1", mine: true, state: .sent, hour: 9),
+            bubble("mine-2", mine: true, state: .sent, hour: 10),
             bubble("theirs", mine: false, hour: 11)
         ], keyChanges: [], formatter: formatter)
 
@@ -74,9 +74,9 @@ import Testing
     /// Several can wait at once, and none of them may look sent.
     @Test func alwaysShowsTheStatusOfAWaitingMessage() {
         let items = ChatTimeline.items(for: [
-            bubble("waiting-1", mine: true, status: .sending, hour: 9),
-            bubble("sent", mine: true, status: .sent, hour: 10),
-            bubble("waiting-2", mine: true, status: .sending, hour: 11)
+            bubble("waiting-1", mine: true, state: .waiting, hour: 9),
+            bubble("sent", mine: true, state: .sent, hour: 10),
+            bubble("waiting-2", mine: true, state: .waiting, hour: 11)
         ], keyChanges: [], formatter: formatter)
 
         #expect(messagesShowingStatus(items) == ["waiting-1", "waiting-2"])
@@ -85,9 +85,9 @@ import Testing
     /// A failed message is never silently indistinguishable from a sent one, wherever it sits.
     @Test func alwaysShowsTheStatusOfAFailedMessage() {
         let items = ChatTimeline.items(for: [
-            bubble("failed-early", mine: true, status: .failed, hour: 9),
-            bubble("sent", mine: true, status: .sent, hour: 10),
-            bubble("failed-latest", mine: true, status: .failed, hour: 11)
+            bubble("failed-early", mine: true, state: .notSent(canTryAgain: true), hour: 9),
+            bubble("sent", mine: true, state: .sent, hour: 10),
+            bubble("failed-latest", mine: true, state: .notSent(canTryAgain: true), hour: 11)
         ], keyChanges: [], formatter: formatter)
 
         #expect(messagesShowingStatus(items) == ["failed-early", "failed-latest"])
@@ -122,7 +122,7 @@ import Testing
     @Test func keyChange_sitsAtItsTime_andBeforeAMessageOfTheSameTime() {
         let items = ChatTimeline.items(for: [
             bubble("a", mine: true, hour: 9),
-            bubble("b", mine: true, status: .sending, hour: 10),
+            bubble("b", mine: true, state: .waiting, hour: 10),
             bubble("c", mine: false, hour: 11)
         ], keyChanges: [change("k1", hour: 10), change("k2", hour: 12)], formatter: formatter)
 
@@ -145,10 +145,36 @@ import Testing
         #expect(rows(items) == ["Today", "k"])
     }
 
-    @Test func statusLabelsMatchTheDesignSystem() {
-        #expect(MessageStatus.sending.displayLabel == "Sending…")
-        #expect(MessageStatus.sent.displayLabel == "Sent")
-        #expect(MessageStatus.failed.displayLabel == "Failed to send")
-        #expect(MessageStatus.rejected.displayLabel == "Failed to send")
+    @Test func stateLabels_areTheExactCopy() {
+        let states: [OutgoingState] = [
+            .waiting, .sending, .sent, .notSent(canTryAgain: true), .notSent(canTryAgain: false)
+        ]
+
+        #expect(states.map { String(localized: $0.label) }
+            == ["Waiting to send", "Sending…", "Sent", "Not sent", "Not sent"])
+    }
+
+    // MARK: - States
+
+    @Test func severalStates_eachUnsentOneIsLabelled_andOnlyTheLatestSent() {
+        let items = ChatTimeline.items(for: [
+            bubble("not-sent", mine: true, state: .notSent(canTryAgain: true), hour: 9),
+            bubble("sent-1", mine: true, hour: 10),
+            bubble("waiting-1", mine: true, state: .waiting, hour: 11),
+            bubble("waiting-2", mine: true, state: .waiting, hour: 12),
+            bubble("sent-2", mine: true, hour: 13)
+        ], keyChanges: [], formatter: formatter)
+
+        #expect(messagesShowingStatus(items) == ["not-sent", "waiting-1", "waiting-2", "sent-2"])
+    }
+
+    /// Without its label it would look like a sent one, also with a message waiting behind it.
+    @Test func messageBeingSent_isLabelled_whereverItIs() {
+        let items = ChatTimeline.items(for: [
+            bubble("sending", mine: true, state: .sending, hour: 9),
+            bubble("waiting", mine: true, state: .waiting, hour: 10)
+        ], keyChanges: [], formatter: formatter)
+
+        #expect(messagesShowingStatus(items) == ["sending", "waiting"])
     }
 }

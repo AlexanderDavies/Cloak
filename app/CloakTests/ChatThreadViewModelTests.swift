@@ -23,7 +23,7 @@ import Testing
     }
 
     private func waitUntilSent(_ count: Int) async {
-        await test.wait { chat.bubbles.map(\.status) == Array(repeating: .sent, count: count) }
+        await test.wait { chat.bubbles.map(\.state) == Array(repeating: .sent, count: count) }
     }
 
     // MARK: - Sending

@@ -8,7 +8,7 @@ struct MessageLengthTests {
     private static let sentAt = Date(timeIntervalSince1970: 1_798_510_044.123)
 
     /// A text of `unit`s whose content, once serialized, has exactly `size` bytes.
-    private static func text(of unit: String, size: Int) throws -> String {
+    static func text(of unit: String, size: Int) throws -> String {
         let empty = try MessageContent(sentAt: sentAt, text: "").serialized().count
         let one = try MessageContent(sentAt: sentAt, text: unit).serialized().count - empty
         let (count, rest) = (size - empty).quotientAndRemainder(dividingBy: one)
@@ -21,6 +21,15 @@ struct MessageLengthTests {
         #expect(try longest.serialized().count == 40_000)
         #expect(!longest.isTooLong)
         #expect(MessageContent(sentAt: Self.sentAt, text: longest.text + "a").isTooLong)
+    }
+
+    /// Send is judged while the text is written, and the message is encrypted with the time it was saved.
+    @Test(arguments: [0, 0.1, 0.000_123_4, 0.999_999])
+    func length_doesNotDependOnTheFractionOfTheTime(fraction: Double) throws {
+        let longest = try Self.text(of: "a", size: MessageContent.maximumSize)
+        let content = MessageContent(sentAt: Date(timeIntervalSince1970: 1_798_510_044 + fraction), text: longest)
+
+        #expect(try content.serialized().count == MessageContent.maximumSize)
     }
 
     /// The first message carries the key agreement too, and the contact's `sub` is as long as the server allows.

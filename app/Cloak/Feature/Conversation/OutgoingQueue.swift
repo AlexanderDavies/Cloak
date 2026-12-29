@@ -361,7 +361,7 @@ final class OutgoingQueue: OutgoingLaneOwner {
     private func key(_ messageId: String) -> String { messageId.lowercased() }
 }
 
-private extension OutgoingState {
+extension OutgoingState {
     /// `nil` for `sending`, which is no result.
     init?(result status: MessageStatus) {
         switch status {

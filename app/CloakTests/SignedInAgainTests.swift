@@ -37,12 +37,12 @@ import Testing
         let chat = test.openChat()
         chat.send("written meanwhile")
         await test.wait { test.connection.nextAttempt != nil }
-        #expect(chat.bubbles.map(\.status) == [.sending])
+        #expect(chat.bubbles.map(\.state) == [.waiting])
 
         tokens.signInAgain()
         test.messaging.signedInAgain()
         await test.waitUntilOpen()
-        await test.wait { chat.bubbles.count == 2 && chat.bubbles.allSatisfy { $0.status == .sent } }
+        await test.wait { chat.bubbles.map(\.state) == [nil, .sent] }
 
         #expect(chat.bubbles.map(\.text) == ["missed", "written meanwhile"])
         #expect(chat.error == nil)

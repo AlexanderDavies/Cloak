@@ -7,14 +7,16 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
     let text: String
     let isMine: Bool
     let sentAt: Date
-    var status: MessageStatus
+    /// How far one of the user's messages is; `nil` for a received one.
+    var state: OutgoingState?
 }
 
 private extension ChatBubble {
     init(_ message: StoredMessage) {
         self.init(
             id: message.messageId, text: message.body, isMine: message.isMine, sentAt: message.sentAt,
-            status: message.status)
+            // One that the store has as being sent has not been accepted, so it must not look sent.
+            state: message.isMine ? OutgoingState(result: message.status) ?? .waiting : nil)
     }
 }
 
@@ -37,6 +39,8 @@ private extension ChatBubble {
     private(set) var keyChanges: [KeyChange] = []
     /// Non-nil when the history cannot be read, a message cannot be opened, or a new one cannot be saved.
     private(set) var error: String?
+
+    var showsConnecting: Bool { messaging.showsConnecting }
 
     private let recipient: ResolvedRecipient
     private let repository: MessageRepository
@@ -76,7 +80,7 @@ private extension ChatBubble {
             insert(ChatBubble(message))
         case .outgoing(let messageId, recipient.sub, let state):
             guard let index = bubbles.firstIndex(where: { $0.id == messageId }) else { return }
-            bubbles[index].status = MessageStatus(state)
+            bubbles[index].state = state
         case .unopened(recipient.sub):
             error = Self.unreadableMessage
         case .keysChanged(recipient.sub):
@@ -134,16 +138,46 @@ private extension ChatBubble {
             self.error = Self.sendFailedMessage
             return false
         }
-        if error == Self.sendFailedMessage { error = nil }
+        clearSendError()
         return true
+    }
+
+    /// Sends a message that is not sent once more. It moves to the end, as written now.
+    func tryAgain(_ messageId: String) {
+        // A second tap finds it on its way already.
+        guard bubbles.contains(where: { $0.id == messageId && $0.state == .notSent(canTryAgain: true) }) else { return }
+        do {
+            try messaging.queue.tryAgain(messageId)
+        } catch {
+            Self.log.error("Try again not saved \(Log.kind(of: error), privacy: .public)")
+            self.error = Self.sendFailedMessage
+            return
+        }
+        clearSendError()
+        showAtItsNewTime(messageId)
+    }
+
+    private func clearSendError() {
+        if error == Self.sendFailedMessage { error = nil }
+    }
+
+    /// Only the store knows the message's new time. When it cannot be read, the message is sent all the same and takes
+    /// its place when the chat is opened again.
+    private func showAtItsNewTime(_ messageId: String) {
+        do {
+            let stored = try repository.loadThread(conversationId: conversationId)
+            guard let message = stored.first(where: { $0.messageId == messageId }) else { return }
+            bubbles.removeAll { $0.id == messageId }
+            insert(bubble(for: message))
+        } catch {
+            Self.log.error("History read failed \(Log.kind(of: error), privacy: .public)")
+        }
     }
 
     /// The queue knows more of a message being sent than its row does: its result may not be saved yet.
     private func bubble(for message: StoredMessage) -> ChatBubble {
         var bubble = ChatBubble(message)
-        if message.status == .sending, let state = messaging.queue.state(of: message.messageId) {
-            bubble.status = MessageStatus(state)
-        }
+        if message.isMine, let state = messaging.queue.state(of: message.messageId) { bubble.state = state }
         return bubble
     }
 
@@ -157,17 +191,5 @@ private extension ChatBubble {
         guard !bubbles.contains(where: { $0.id == bubble.id }) else { return }
         let insertIndex = bubbles.firstIndex { $0.sentAt > bubble.sentAt } ?? bubbles.endIndex
         bubbles.insert(bubble, at: insertIndex)
-    }
-}
-
-private extension MessageStatus {
-    /// A message that waits is still to be sent, so it must not look sent.
-    init(_ state: OutgoingState) {
-        switch state {
-        case .waiting, .sending: self = .sending
-        case .sent: self = .sent
-        case .notSent(canTryAgain: true): self = .failed
-        case .notSent(canTryAgain: false): self = .rejected
-        }
     }
 }

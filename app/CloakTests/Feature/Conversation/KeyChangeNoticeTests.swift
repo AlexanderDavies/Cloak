@@ -33,12 +33,12 @@ import Testing
         await chat.transport.writes.wait(for: path == .refused ? 2 : 1)
         await settle()
 
-        #expect(chat.model.bubbles.map(\.status) == [.sending])
+        #expect(chat.model.bubbles.map(\.state) == [.sending])
         #expect(chat.notices == 1)
 
         chat.transport.answer(try #require(chat.model.bubbles.first).id, .accepted)
         await chat.waitUntilSent()
-        #expect(chat.model.bubbles.map(\.status) == [.sent])
+        #expect(chat.model.bubbles.map(\.state) == [.sent])
         #expect(chat.notices == 1)
     }
 
@@ -99,7 +99,7 @@ import Testing
 
         #expect(try chat.alice.storedKey(of: "bob") == chat.server.contact.identityKey)
         #expect(chat.model.bubbles.map(\.text) == ["hello"])
-        #expect(chat.model.bubbles.map(\.status) == [.sent])
+        #expect(chat.model.bubbles.map(\.state) == [contact == .sending ? .sent : nil])
         #expect(chat.notices == 0)
     }
 
@@ -121,7 +121,7 @@ import Testing
         chat.model.send("welcome back")
         await chat.waitUntilSent()
         #expect(try chat.alice.storedKey(of: "bob") == bob.identityKey)
-        #expect(chat.model.bubbles.last?.status == .sent)
+        #expect(chat.model.bubbles.last?.state == .sent)
         #expect(chat.notices == 1)
     }
 }
@@ -182,7 +182,7 @@ private final class NoticeChat {
     }
 
     /// The latest message.
-    func waitUntilSent() async { await test.wait { self.model.bubbles.last?.status == .sent } }
+    func waitUntilSent() async { await test.wait { self.model.bubbles.last?.state == .sent } }
 
     func write(
         _ text: String, from bob: Install, secondsAfterTheNotice seconds: TimeInterval = 0, oneTimePreKey: Int? = nil

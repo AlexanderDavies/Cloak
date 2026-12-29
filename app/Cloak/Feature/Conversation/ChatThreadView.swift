@@ -6,9 +6,10 @@ import SwiftUI
 /// excluded from coverage (keel-ios:testing).
 struct ChatThreadView: View {
     @State var model: ChatThreadViewModel
-    @State private var draft = ""
-    /// The number of rows at the last scroll to the end.
-    @State private var scrolledRowCount = 0
+    @State var composer = Composer()
+    /// The end of the list at the last scroll to it.
+    @State private var scrolledEnd: ListEnd?
+    @State private var scrolls = 0
     @State private var isScrolling = false
 
     var body: some View {
@@ -21,6 +22,7 @@ struct ChatThreadView: View {
                     .padding(.horizontal)
                     .padding(.vertical, 4)
             }
+            if model.showsConnecting { ConnectingLineView() }
             composeBar
         }
         .navigationTitle("Chat")
@@ -45,54 +47,80 @@ struct ChatThreadView: View {
                                 .padding(.vertical, 8)
                                 .id(id)
                         case .message(let bubble, let time, let showsStatus):
-                            ChatBubbleView(bubble: bubble, time: time, showsStatus: showsStatus)
+                            ChatBubbleView(
+                                bubble: bubble, time: time, state: showsStatus ? bubble.state : nil,
+                                tryAgain: { model.tryAgain(bubble.id) })
                                 .id(bubble.id)
                         }
                     }
                 }
                 .padding()
             }
-            .modifier(AnimatedValue(value: Double(scrolledRowCount)))
-            .onChange(of: items.count) { scrollToEnd(of: items, with: proxy) }
+            .modifier(AnimatedValue(value: Double(scrolls)))
+            .onChange(of: ListEnd(items)) { scrollToEnd(of: items, with: proxy) }
             .onChange(of: isScrolling) { scrollToEnd(of: items, with: proxy) }
         }
     }
 
     /// SwiftUI drops a scroll that is asked for while an animated one is moving, so rows added meanwhile wait for its
-    /// end. `scrollTo` does not count as an animation, whose completion would come at once, so the row count is
-    /// animated alongside it. The completion comes when that animation ends, not the scroll. It was measured to come
+    /// end. `scrollTo` does not count as an animation, whose completion would come at once, so a count of the scrolls
+    /// is animated alongside it. The completion comes when that animation ends, not the scroll. It was measured to come
     /// after the scroll's own end, and this code depends on that.
     private func scrollToEnd(of items: [ChatTimelineItem], with proxy: ScrollViewProxy) {
-        guard !isScrolling, items.count != scrolledRowCount, let last = items.last else { return }
+        let end = ListEnd(items)
+        guard !isScrolling, end != scrolledEnd, let lastId = end.lastId else { return }
         isScrolling = true
         withAnimation {
-            proxy.scrollTo(last.id, anchor: .bottom)
-            scrolledRowCount = items.count
+            proxy.scrollTo(lastId, anchor: .bottom)
+            scrolledEnd = end
+            scrolls += 1
         } completion: {
             isScrolling = false
         }
     }
 
     private var composeBar: some View {
-        HStack(spacing: 8) {
-            TextField("Message", text: $draft)
-                .textFieldStyle(.roundedBorder)
-                .onSubmit { sendDraft() }
-            Button(action: sendDraft) {
-                Image(systemName: "arrow.up.circle.fill")
-                    .font(.title2)
-                    .foregroundStyle(.purple)
+        VStack(spacing: 4) {
+            if let notice = composer.notice { NoticeTextView(text: Text(notice)) }
+            HStack(spacing: 8) {
+                TextField("Message", text: $composer.draft)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { sendDraft() }
+                Button(action: sendDraft) {
+                    Image(systemName: "arrow.up.circle.fill")
+                        .font(.title2)
+                }
+                // A tint, not a foreground style, which would look the same while disabled.
+                .tint(.purple)
+                .disabled(!composer.canSend)
             }
-            .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
         .padding()
         .background(.regularMaterial)
     }
 
     private func sendDraft() {
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        if model.send(text) { draft = "" }
+        composer.send { model.send($0) }
+    }
+}
+
+// MARK: - ListEnd
+
+/// What makes the list scroll to its end when it changes: a row more, another row last, as when a message is tried
+/// again, or "Try again" under the last one.
+private struct ListEnd: Equatable {
+    let rows: Int
+    let lastId: String?
+    let offersTryAgain: Bool
+
+    init(_ items: [ChatTimelineItem]) {
+        rows = items.count
+        lastId = items.last?.id
+        if case .message(let bubble, _, _) = items.last {
+            offersTryAgain = bubble.state == .notSent(canTryAgain: true)
+        } else {
+            offersTryAgain = false
+        }
     }
 }
 
@@ -127,44 +155,67 @@ private struct DayHeaderView: View {
 
 // MARK: - ChatBubbleView
 
-/// The time (and, where shown, the status glyph + label) sits inside the bubble on its own line
-/// beneath the text, right-aligned.
+/// The time (and, where shown, the state's glyph + label) sits inside the bubble on its own line
+/// beneath the text, right-aligned. "Try again" sits under the bubble.
 private struct ChatBubbleView: View {
+    private static let tryAgainTitle: LocalizedStringResource = "Try again"
+
     let bubble: ChatBubble
     let time: String
-    let showsStatus: Bool
+    let state: OutgoingState?
+    let tryAgain: () -> Void
 
     var body: some View {
-        HStack {
-            if bubble.isMine { Spacer(minLength: 48) }
-            BubbleContentLayout(spacing: 2) {
-                Text(bubble.text)
-                metadata
+        VStack(alignment: .trailing, spacing: 0) {
+            HStack {
+                if bubble.isMine { Spacer(minLength: 48) }
+                BubbleContentLayout(spacing: 2) {
+                    Text(bubble.text)
+                    metadata
+                }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(bubble.isMine ? Color.purple : Color(.systemGray5))
+                    .foregroundStyle(bubble.isMine ? Color.white : Color.primary)
+                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(accessibilityText)
+                if !bubble.isMine { Spacer(minLength: 48) }
             }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(bubble.isMine ? Color.purple : Color(.systemGray5))
-                .foregroundStyle(bubble.isMine ? Color.white : Color.primary)
-                .clipShape(RoundedRectangle(cornerRadius: 16))
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(accessibilityText)
-            if !bubble.isMine { Spacer(minLength: 48) }
+            if state == .notSent(canTryAgain: true) { tryAgainButton }
         }
     }
 
-    private var status: MessageStatus? { showsStatus ? bubble.status : nil }
+    private var tryAgainButton: some View {
+        Button(action: tryAgain) {
+            Text(Self.tryAgainTitle)
+                .font(.footnote.weight(.semibold))
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .foregroundStyle(Color(.textAction))
+        // Several can be on the screen.
+        .accessibilityLabel(Text(LocalizedStringResource("Try again, \(bubble.text)")))
+    }
 
+    /// At large text sizes the time and the state do not fit side by side.
     private var metadata: some View {
-        HStack(spacing: 4) {
-            Text(time)
-                .foregroundStyle(bubble.isMine ? Color.white.opacity(0.75) : Color.secondary)
-            if let status { MessageStatusView(status: status) }
+        ViewThatFits(in: .horizontal) {
+            // Its ideal size, or a label in it wraps although the other layout would fit.
+            HStack(spacing: 4) { timeAndState }.fixedSize()
+            VStack(alignment: .trailing, spacing: 2) { timeAndState }
         }
         .font(.caption2)
     }
 
+    @ViewBuilder private var timeAndState: some View {
+        Text(time)
+            .foregroundStyle(bubble.isMine ? Color.white.opacity(0.75) : Color.secondary)
+        if let state { MessageStateView(state: state) }
+    }
+
     private var accessibilityText: String {
-        [bubble.text, time, status?.displayLabel].compactMap { $0 }.joined(separator: ", ")
+        [bubble.text, time, state.map { String(localized: $0.label) }].compactMap { $0 }.joined(separator: ", ")
     }
 }
 
@@ -179,7 +230,7 @@ private struct BubbleContentLayout: Layout {
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         guard subviews.count == 2 else { return .zero }
         let text = subviews[0].sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
-        let meta = subviews[1].sizeThatFits(.unspecified)
+        let meta = subviews[1].sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
         return CGSize(width: max(text.width, meta.width), height: text.height + spacing + meta.height)
     }
 
@@ -187,32 +238,40 @@ private struct BubbleContentLayout: Layout {
         guard subviews.count == 2 else { return }
         let text = subviews[0].sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
         subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: text.height))
-        subviews[1].place(at: CGPoint(x: bounds.maxX, y: bounds.maxY), anchor: .bottomTrailing, proposal: .unspecified)
+        subviews[1].place(
+            at: CGPoint(x: bounds.maxX, y: bounds.maxY), anchor: .bottomTrailing,
+            proposal: ProposedViewSize(width: bounds.width, height: nil))
     }
 }
 
-// MARK: - MessageStatusView
+// MARK: - MessageStateView
 
 /// Glyph + text label per the design system's message-status table — colour is never the only
-/// signal. Tuned for legibility on the purple outgoing bubble, where status always appears.
-private struct MessageStatusView: View {
-    let status: MessageStatus
+/// signal. Tuned for legibility on the purple outgoing bubble, where a state always appears.
+private struct MessageStateView: View {
+    let state: OutgoingState
 
     var body: some View {
         HStack(spacing: 2) {
             glyph
-            Text(status.displayLabel)
+            Text(state.label)
         }
-        .foregroundStyle(status == .failed || status == .rejected ? Color.white : Color.white.opacity(0.75))
+        .foregroundStyle(isNotSent ? Color.white : Color.white.opacity(0.75))
+    }
+
+    private var isNotSent: Bool {
+        if case .notSent = state { true } else { false }
     }
 
     @ViewBuilder private var glyph: some View {
-        switch status {
+        switch state {
+        case .waiting:
+            Image(systemName: "clock")
         case .sending:
             Image(systemName: "circle").foregroundStyle(Color.white.opacity(0.6))
         case .sent:
             Image(systemName: "circle").foregroundStyle(Color(red: 0.53, green: 0.94, blue: 0.67))
-        case .failed, .rejected:
+        case .notSent:
             Image(systemName: "exclamationmark.circle.fill").symbolRenderingMode(.palette)
                 .foregroundStyle(Color.white, Color.red)
         }

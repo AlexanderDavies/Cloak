@@ -106,6 +106,17 @@ struct TestWindow {
         return labels(of: window)
     }
 
+    /// The first element VoiceOver finds with this label.
+    func accessibilityElement(labelled label: String) -> NSObject? {
+        func search(_ element: NSObject) -> NSObject? {
+            if element.accessibilityLabel == label { return element }
+            let children = (element.accessibilityElements ?? []).compactMap { $0 as? NSObject }
+            let subviews = (element as? UIView)?.subviews ?? []
+            return (children + subviews).lazy.compactMap(search).first
+        }
+        return search(window)
+    }
+
     private func image() -> UIImage {
         UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
