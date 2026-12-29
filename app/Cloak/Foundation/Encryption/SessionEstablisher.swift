@@ -17,7 +17,8 @@ protocol SessionEstablishing: Sendable {
     /// session and the change are saved together, or not at all when a prekey signature is invalid.
     func replaceSession(with bundle: RemotePreKeyBundle, recipientSub: String) throws
 
-    /// Whether a Signal session already exists in the store for `(recipientSub, deviceId)`.
+    /// Whether the store has a Signal session for `(recipientSub, deviceId)` that can be used for sending. libsignal
+    /// refuses one that the contact has not answered for 30 days.
     /// Callers use this to avoid re-running X3DH for a peer they already have a session with
     /// (which would consume another one-time prekey and reset the Double-Ratchet state).
     func hasSession(recipientSub: String, deviceId: UInt32) -> Bool
@@ -32,6 +33,7 @@ struct SessionEstablisher: SessionEstablishing {
     let store: SignalKeyStore
     /// This device's address: `ProtocolAddress(name: mySub, deviceId: 1)`.
     let localAddress: ProtocolAddress
+    var now: @Sendable () -> Date = { Date() }
 
     func hasSession(recipientSub: String, deviceId: UInt32) -> Bool {
         guard let address = try? ProtocolAddress(name: recipientSub, deviceId: deviceId) else {
@@ -39,7 +41,9 @@ struct SessionEstablisher: SessionEstablishing {
         }
         // A load that throws reads as "no session", as before: the caller establishes a fresh one.
         do {
-            return try store.exclusively { try store.loadSession(for: address, context: NullContext()) } != nil
+            let session = try store.exclusively { try store.loadSession(for: address, context: NullContext()) }
+            // No demand on post-quantum steps (0), only what encrypting needs.
+            return session?.hasCurrentState(requirePqRatio: 0, now: now()) ?? false
         } catch {
             Self.log.error("Session load failed \(Log.kind(of: error), privacy: .public)")
             return false
@@ -57,6 +61,7 @@ struct SessionEstablisher: SessionEstablishing {
                     ourAddress: localAddress,
                     sessionStore: store,
                     identityStore: store,
+                    now: now(),
                     context: NullContext())
             }
         }
@@ -77,6 +82,7 @@ struct SessionEstablisher: SessionEstablishing {
                 ourAddress: localAddress,
                 sessionStore: staging,
                 identityStore: staging,
+                now: now(),
                 context: NullContext())
         }
     }

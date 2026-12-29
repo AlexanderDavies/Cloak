@@ -93,7 +93,8 @@ conversation list:
    conversations, or above the empty state.
 4. **Chat thread** — restores its history from local storage on open, then sends/receives live.
    On the first send to a new peer, the app fetches their pre-key bundle (`GET /v1/keys/{sub}`) and
-   runs PQXDH (X3DH + ML-KEM-1024) to establish a session. The first message is a
+   runs PQXDH (X3DH + ML-KEM-1024) to establish a session, and again when
+   the contact has not answered for 30 days, after which libsignal refuses the old one. The first message is a
    `PreKeySignalMessage`; every subsequent message steps the Double Ratchet (forward secrecy).
    Each message's plaintext is `{ sentAt, text }`, encrypted as the Signal payload — the send
    timestamp never travels as cleartext metadata. The thread sorts and inserts by that

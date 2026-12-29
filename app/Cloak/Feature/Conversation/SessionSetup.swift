@@ -14,7 +14,6 @@ final class SessionSetup {
     private let establisher: any SessionEstablishing
     private let tokens: any AccessTokens
 
-    private var isEstablished = false
     /// In-flight establishment, memoized so concurrent sends share one
     /// (rather than each fetching a bundle + re-running X3DH, consuming extra one-time prekeys).
     private var establishing: Task<Bool, any Error>?
@@ -38,24 +37,15 @@ final class SessionSetup {
     ///   instead of each fetching a bundle and establishing in parallel.
     /// - Returns: whether it had to replace the contact's stored key, so the callers have used their key fetch.
     func ensure() async throws -> Bool {
-        if isEstablished { return false }
-        if establisher.hasSession(recipientSub: recipient.sub, deviceId: recipient.deviceId) {
-            isEstablished = true
-            return false
-        }
+        // Asked every time: a session left unanswered expires, also while the app stays open.
+        if establisher.hasSession(recipientSub: recipient.sub, deviceId: recipient.deviceId) { return false }
         try checkNotEnded()
         if let establishing { return try await establishing.value }
         let task = Task { try await establish() }
         establishing = task
-        do {
-            let replacedKey = try await task.value
-            isEstablished = true
-            return replacedKey
-        } catch {
-            // Allow a later send to retry establishment. It may have begun already, after a ``cancelFetch()``.
-            if establishing == task { establishing = nil }
-            throw error
-        }
+        // A later send may need another. It may have begun already, after a ``cancelFetch()``.
+        defer { if establishing == task { establishing = nil } }
+        return try await task.value
     }
 
     /// Whoever asked for the session has given up. Keys that come after all are not used, and the next
@@ -77,7 +67,6 @@ final class SessionSetup {
         let bundle = try await fetchBundle()
         try checkNotEnded()
         try acceptKeys(of: bundle)
-        isEstablished = true
     }
 
     /// Whether `key` is the contact's stored key. Also when that cannot be read: then new keys are fetched, which the
