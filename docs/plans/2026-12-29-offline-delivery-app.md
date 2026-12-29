@@ -168,6 +168,8 @@ Swift Testing. No new dependency.
 | 2026-12-29 | deviation | Task 5: a restart (1012) counts as closed by the server, because URLSession reports it as 1005. The tests are three suites; `unansweredPing_replacesTheConnection` is in `ServerConnectionCheckTests`. |
 | 2026-12-29 | deviation | Task 6: a key fetch that fails because the sign-in has ended is not a try; the message waits for `OutgoingQueue.signedInAgain()` or a new connection, as the design says. Every failed try is counted only if the connection answers a check. `OutgoingResults.swift` was added, and the tests are in more files (`OutgoingAgeTests`, `OutgoingEarlierTryTests`, `OutgoingStorageTests`, `OutgoingSignInTests`). |
 | 2026-12-29 | added | Task 6: libsignal refuses to encrypt on a session left unanswered for 30 days (`SessionAgeTests` shows it), so `hasSession` now treats one as missing and new keys are fetched. The app had this fault before this change. |
+| 2026-12-29 | deviation | Task 7: `Messaging` also has `queue` and `confirmationsAdded()`, and `AppEdges` got `makeTransport` so that tests of the graph open no real connection. `MessageRepository.updateStatus` had no caller left and is gone. The list's text for a fetch that cannot save already has its new words. |
+| 2026-12-29 | added | Task 7: `hasSession` throws when the stored session cannot be read, so a passing read error is a failed try and replaces no session. Results the store refused are also tried again when a later one is saved. |
 
 ---
 
