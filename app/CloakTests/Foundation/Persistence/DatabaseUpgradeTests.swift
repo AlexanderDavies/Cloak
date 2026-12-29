@@ -5,7 +5,7 @@ import Testing
 
 /// Opening a database written by the version before the outgoing queue and confirmations.
 struct DatabaseUpgradeTests {
-    private func databaseFromTheEarlierVersion() throws -> DatabaseQueue {
+    static func databaseFromTheEarlierVersion() throws -> DatabaseQueue {
         let database = try EncryptedDatabase.open(path: ":memory:", passphrase: "test-pass")
         try database.write { conn in
             try conn.execute(sql: """
@@ -30,7 +30,7 @@ struct DatabaseUpgradeTests {
     }
 
     @Test func earlierDatabase_openedTwice_owesReceivedMessagesAndQueuesTheSendingOneOnce() throws {
-        let database = try databaseFromTheEarlierVersion()
+        let database = try Self.databaseFromTheEarlierVersion()
 
         _ = try LocalStore(database: database)
         let store = try LocalStore(database: database)
@@ -51,7 +51,7 @@ struct DatabaseUpgradeTests {
 
     /// Two builds ago ids were sent in capitals, so one message may be stored in both forms.
     @Test func earlierDatabase_oneIdInBothCases_isOwedOnce() throws {
-        let database = try databaseFromTheEarlierVersion()
+        let database = try Self.databaseFromTheEarlierVersion()
         try database.write {
             try $0.execute(sql: "INSERT INTO message VALUES ('received-1', 'c1', 'bob', 0, 10, 'one', 'sent')")
         }

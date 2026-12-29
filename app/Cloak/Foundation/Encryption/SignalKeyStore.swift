@@ -84,10 +84,16 @@ final class SignalKeyStore: IdentityKeyStore, PreKeyStore, SignedPreKeyStore, Se
 
     /// Persists this device's in-memory identity keypair + registration id into the encrypted store
     /// so a later launch can rebuild the store from disk via ``loadLocalIdentity(_:)``.
+    ///
+    /// A new identity also drops the confirmations not yet answered: a sender may since have replaced a message with a
+    /// copy for the new key under the same id, which a late confirmation would delete
+    /// (docs/contracts/feature4-saved-messages.md).
     func saveLocalIdentity() throws {
         let serialized = identity.serialize()
         let regId = registrationId
         try database.write { connection in
+            let stored = try Data.fetchOne(connection, sql: "SELECT keypair FROM local_identity WHERE id = 0")
+            if stored != serialized { try ConfirmationRows.removeAll(in: connection) }
             try connection.execute(
                 sql: """
                     INSERT OR REPLACE INTO local_identity(id, keypair, registration_id)
