@@ -117,20 +117,6 @@ import Testing
         #expect(model.error != nil)
     }
 
-    /// Skipped messages are gone for good, so the user must be told how many — the count is the only
-    /// detail that may travel to the screen.
-    @Test("spec:message-history/user-is-told-how-many-were-skipped")
-    func refreshTellsTheUserHowManyMessagesWereSkipped() async throws {
-        let repo = try makeRepo()
-        let model = ConversationListViewModel(
-            repository: repo, backlogSync: OutcomeSync(outcome: .skippedUndecryptable(count: 3)))
-
-        await model.refresh()
-
-        let surfaced = try #require(model.error)
-        #expect(surfaced.contains("3"))
-    }
-
     /// The surfaced text is shown on screen, so it must never carry a peer `sub`, a message id, or
     /// an underlying error description (root CLAUDE.md principle 6).
     @Test func surfacedSyncErrorCarriesNoIdentifiers() async throws {
@@ -215,7 +201,7 @@ extension ConversationListViewModelTests {
                 .success(phone.page("m1", hasMore: true, hasEarlier: true)), .failure(URLError(.notConnectedToInternet))
             ])
         case .blocked:
-            try phone.launch(serving: [.success(phone.page("m1", hasEarlier: true))], failingSaves: 3)
+            try phone.launch(serving: [.success(phone.page("m1", hasEarlier: true))], failingSaves: 1)
         case .noProgress:
             try phone.launch(serving: [.success(phone.page(hasMore: true, hasEarlier: true))])
         }
@@ -227,17 +213,6 @@ extension ConversationListViewModelTests {
         await relaunched.refresh()
 
         #expect(relaunched.notice == Self.earlierMessages)
-    }
-
-    @Test func skippedCountAndEarlierMessages_bothShow() async throws {
-        let phone = try ReinstalledPhone()
-        let model = try phone.launch(
-            serving: [.success(phone.page("m1", hasEarlier: true))], opensMessages: false)
-
-        await model.refresh()
-
-        #expect(model.notice == Self.earlierMessages)
-        #expect(model.error == "1 message couldn't be opened on this device and was skipped.")
     }
 
     @Test func updatedInstall_withACursor_isNotToldAboutEarlierMessages() async throws {
@@ -281,12 +256,15 @@ private struct ReinstalledPhone {
         database = try EncryptedDatabase.open(path: ":memory:", passphrase: "test-pass")
     }
 
+    /// The content of every message, as ``FakeMessageReceiver`` reads it.
+    private static let readable = Data(#"{"sentAt":5000,"text":"hello"}"#.utf8).base64EncodedString()
+
     func page(_ messageIds: String..., hasMore: Bool = false, hasEarlier: Bool = false) -> BacklogPage {
         BacklogPage(
             messages: messageIds.map {
                 BacklogMessage(
                     messageId: $0, fromSub: "bob", fromDeviceId: 1, toDeviceId: 1, messageType: .normal,
-                    conversationId: "c", ciphertext: Data($0.utf8).base64EncodedString(), cursor: $0)
+                    conversationId: "c", ciphertext: Self.readable, cursor: $0)
             },
             hasMore: hasMore, hasMessagesForEarlierKeys: hasEarlier)
     }
@@ -294,16 +272,13 @@ private struct ReinstalledPhone {
     /// - Parameter failingSaves: how many of the first attempts to store a message fail.
     @MainActor
     func launch(
-        serving pages: [Result<BacklogPage, any Error>], failingSaves: Int = 0, opensMessages: Bool = true
+        serving pages: [Result<BacklogPage, any Error>], failingSaves: Int = 0
     ) throws -> ConversationListViewModel {
         let repository = FlakySaveRepository(
             wrapping: try GRDBMessageRepository(database: database), failures: failingSaves)
-        let content = MessageContent(sentAt: Date(timeIntervalSince1970: 5), text: "hello")
         return ConversationListViewModel(repository: repository, backlogSync: BacklogSync(
-            client: PagesClient(pages),
-            crypto: FakeMessageCrypto(decryptResult: try content.serialized(), failsEveryDecrypt: !opensMessages),
-            repository: repository, cursor: try GRDBBacklogCursor(database: database), mySub: "alice",
-            tokens: FakeAccessTokens()))
+            client: PagesClient(pages), receiver: FakeMessageReceiver(repository),
+            cursor: try GRDBBacklogCursor(database: database), tokens: FakeAccessTokens()))
     }
 }
 

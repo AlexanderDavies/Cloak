@@ -4,14 +4,17 @@ import os
 
 extension ChatThreadViewModel {
     /// A chat over a ``ChatConnections`` of its own, whose connections all use `transport`.
+    /// - Parameter receiver: by default one that reads the content straight from the ciphertext.
     convenience init(
         recipient: ResolvedRecipient, myDeviceId: UInt32, repository: MessageRepository, mySub: String,
         bundleClient: PreKeyBundleClient, establisher: SessionEstablishing, crypto: MessageCrypting,
-        keyChangeLog: any KeyChangeReading = NoKeyChanges(), transport: MessageTransport, tokens: any AccessTokens
+        receiver: (any MessageReceiving)? = nil, keyChangeLog: any KeyChangeReading = NoKeyChanges(),
+        transport: MessageTransport, tokens: any AccessTokens
     ) {
         self.init(
-            recipient: recipient, repository: repository, mySub: mySub, crypto: crypto,
-            keyChangeLog: keyChangeLog, connections: ChatConnections(
+            recipient: recipient, repository: repository, mySub: mySub,
+            receiver: receiver ?? FakeMessageReceiver(repository), keyChangeLog: keyChangeLog,
+            connections: ChatConnections(
                 services: ChatConnection.Services(
                     mySub: mySub, myDeviceId: myDeviceId, repository: repository, bundleClient: bundleClient,
                     establisher: establisher, crypto: crypto, tokens: tokens, background: FakeBackgroundTime()),
@@ -26,6 +29,7 @@ final class ConnectionScenario {
     let bob = ResolvedRecipient(sub: "bob", deviceId: 1)
     let repository: WatchedRepository
     let crypto: KeyedCrypto
+    let receiver: FakeMessageReceiver
     let bundles: HeldBundleClient
     let sessions: CountingSessions
     let background = WatchedBackgroundTime()
@@ -42,6 +46,7 @@ final class ConnectionScenario {
     ) throws {
         self.crypto = crypto
         repository = try WatchedRepository()
+        receiver = FakeMessageReceiver(repository)
         bundles = HeldBundleClient()
         sessions = CountingSessions(exists: hasSession)
         let queue = TransportQueue(transports)
@@ -58,7 +63,7 @@ final class ConnectionScenario {
 
     func makeModel() -> ChatThreadViewModel {
         ChatThreadViewModel(
-            recipient: bob, repository: repository, mySub: "alice", crypto: crypto,
+            recipient: bob, repository: repository, mySub: "alice", receiver: receiver,
             keyChangeLog: NoKeyChanges(), connections: connections)
     }
 
@@ -182,22 +187,14 @@ final class CountingSessions: SessionEstablishing {
     func hasSession(recipientSub: String, deviceId: UInt32) -> Bool { exists || established > 0 }
 }
 
-/// Leaves the content readable, makes each message for the next of `keys`, and counts what it decrypts.
+/// Leaves the content readable and makes each message for the next of `keys`.
 final class KeyedCrypto: MessageCrypting {
-    private let state: OSAllocatedUnfairLock<(keys: [Data], decrypts: Int)>
+    private let state: OSAllocatedUnfairLock<[Data]>
 
-    init(_ keys: [Data] = []) { state = OSAllocatedUnfairLock(initialState: (keys, 0)) }
-
-    var decrypts: Int { state.withLock { $0.decrypts } }
+    init(_ keys: [Data] = []) { state = OSAllocatedUnfairLock(initialState: keys) }
 
     func encrypt(_ plaintext: Data, to recipientSub: String, deviceId: UInt32) throws -> EncryptedPayload {
-        let key = state.withLock { $0.keys.isEmpty ? Data(count: 33) : $0.keys.removeFirst() }
+        let key = state.withLock { $0.isEmpty ? Data(count: 33) : $0.removeFirst() }
         return EncryptedPayload(ciphertext: plaintext, type: .normal, recipientIdentityKey: key)
-    }
-
-    func decrypt(_ ciphertext: Data, type: SignalMessageType, from senderSub: String, deviceId: UInt32) throws
-        -> Data {
-        state.withLock { $0.decrypts += 1 }
-        return ciphertext
     }
 }

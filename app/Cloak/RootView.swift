@@ -60,11 +60,12 @@ struct RootView: View {
         ConversationListView(
             lookup: messaging.lookup,
             connections: messaging.connections,
-            crypto: messaging.crypto,
+            receiver: messaging.receiver,
             keyChangeLog: messaging.keyChangeLog,
             repository: graph.messages,
             mySub: messaging.mySub,
             backlogSync: messaging.backlogSync,
+            unopened: graph.store.unopened,
             tokens: graph.session,
             signedInAgain: model.signedInAgainCount,
             // Weak, so that the screen does not keep a signed-out graph alive.

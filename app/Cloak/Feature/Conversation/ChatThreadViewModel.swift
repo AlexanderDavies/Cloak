@@ -10,9 +10,17 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
     var status: MessageStatus
 }
 
-/// Drives the chat thread screen: compose, receive and decrypt messages, backed by the local encrypted history
+private extension ChatBubble {
+    init(_ message: StoredMessage) {
+        self.init(
+            id: message.messageId, text: message.body, isMine: message.isMine, sentAt: message.sentAt,
+            status: message.status)
+    }
+}
+
+/// Drives the chat thread screen: compose and receive messages, backed by the local encrypted history
 /// (`MessageRepository`) as the authoritative source of truth. Connecting, encrypting and sending are the
-/// ``ChatConnection``'s, which can outlive this screen.
+/// ``ChatConnection``'s, which can outlive this screen; decrypting and saving are the ``MessageReceiving``'s.
 ///
 /// keel-ios:screens-and-design-system: `@Observable` VM — all behaviour here; the view is a dumb pass-through.
 /// keel-ios:concurrency: `@MainActor` for Swift 6 strict concurrency.
@@ -21,6 +29,9 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
     private static let log = Log.logger(category: "conversation")
     /// Shown for an inbound message that cannot be opened; the error's own text never reaches the screen.
     private static let unreadableMessage = "A message couldn't be opened on this device and was skipped."
+
+    /// Shown when this iPhone's store failed on an inbound message; the next backlog sync fetches it again.
+    private static let saveFailedMessage = "Couldn't save new messages on this device. Reopen to retry."
 
     private static let connectFailedMessage = "Couldn't connect for new messages. Reopen the conversation to retry."
     private static let sendFailedMessage = "Your message couldn't be sent."
@@ -38,7 +49,7 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
 
     private let recipient: ResolvedRecipient
     private let repository: MessageRepository
-    private let crypto: MessageCrypting
+    private let receiver: any MessageReceiving
     private let keyChangeLog: any KeyChangeReading
     private let connections: ChatConnections
     /// The connection this chat last opened. Taken when the chat opens, not in `init`: SwiftUI also makes view models
@@ -53,20 +64,20 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
         recipient: ResolvedRecipient,
         repository: MessageRepository,
         mySub: String,
-        crypto: MessageCrypting,
+        receiver: any MessageReceiving,
         keyChangeLog: any KeyChangeReading,
         connections: ChatConnections
     ) {
         self.recipient = recipient
         self.repository = repository
-        self.crypto = crypto
+        self.receiver = receiver
         self.keyChangeLog = keyChangeLog
         self.connections = connections
         self.conversationId = ConversationKey.of([mySub, recipient.sub])
     }
 
     /// Restores this thread, with its key changes, from local encrypted history. Called again, it adds what has been
-    /// stored since and keeps what is on screen, some of which may not be stored.
+    /// stored since and keeps what is on screen.
     ///
     /// A read failure surfaces on `self.error` and leaves `bubbles` untouched — local history is
     /// authoritative (decrypt-once means the server cannot re-serve it), so a failed read must never
@@ -75,9 +86,7 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
     func loadHistory() {
         loadKeyChanges()
         do {
-            let stored = try repository.loadThread(conversationId: conversationId).map {
-                ChatBubble(id: $0.messageId, text: $0.body, isMine: $0.isMine, sentAt: $0.sentAt, status: $0.status)
-            }
+            let stored = try repository.loadThread(conversationId: conversationId).map { ChatBubble($0) }
             if bubbles.isEmpty {
                 bubbles = stored
             } else {
@@ -90,9 +99,9 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
         }
     }
 
-    /// Read again wherever this chat's contact can have got a new key: on opening, after a backlog sync, after
-    /// decrypting a message, even if that failed, and when sending replaced the key. A failed read keeps the notices
-    /// already shown; it is only logged, because the messages are unaffected.
+    /// Read again wherever this chat's contact can have got a new key: on opening, after a backlog sync, after a
+    /// message was saved, and when sending replaced the key. A failed read keeps the notices already shown; it is only
+    /// logged, because the messages are unaffected.
     private func loadKeyChanges() {
         do {
             keyChanges = try keyChangeLog.changes(peerSub: recipient.sub)
@@ -171,57 +180,28 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
         failedMessageId = messageId
     }
 
-    /// Decrypts an inbound envelope, persists it, and inserts a non-mine bubble at its sentAt-sorted
-    /// position.
+    /// Has an inbound message decrypted and saved, and shows it at its sentAt-sorted position. A message that cannot be
+    /// opened or saved surfaces on `self.error` and does not stop the inbound stream.
     ///
     /// The delivery frame's server-stamped `fromSub` identifies the real sender. All of a user's
     /// inbound traffic arrives on one stream, so frames from anyone other than this thread's peer
-    /// are ignored here rather than mis-decrypted against the wrong session (multi-thread routing
-    /// is a later-slice concern). Decrypt failures surface on `self.error` and do NOT crash the
-    /// inbound stream (surfaced-error discipline, keel-ios:api-and-errors).
+    /// are ignored here; the backlog sync collects them.
     func receive(_ env: MessageEnvelope) async {
         // `fromSub` is nil only on frames that predate the delivery contract; fall back to the peer.
         let senderSub = env.fromSub ?? recipient.sub
         guard senderSub == recipient.sub else { return }
-        guard let ciphertextData = Data(base64Encoded: env.ciphertext) else {
-            Self.log.error("Inbound ciphertext not base64 messageId=\(env.messageId, privacy: .public)")
-            error = Self.unreadableMessage
-            return
-        }
         do {
-            let plaintext = Result {
-                try crypto.decrypt(
-                    ciphertextData, type: env.messageType, from: senderSub, deviceId: env.fromDeviceId)
+            switch try receiver.receive(ReceivedMessage(env, from: senderSub)) {
+            case .saved(let message):
+                loadKeyChanges()
+                insert(ChatBubble(message))
+            case .alreadyStored:
+                break  // On screen, or a backlog sync just saved it: the chat reads its history when that sync ends.
+            case .unopenable:
+                error = Self.unreadableMessage
             }
-            loadKeyChanges()  // whatever the result: a new key can be stored even if the message cannot be opened
-            let content = try MessageContent.deserialize(plaintext.get())
-            // Keyed on the locally-derived `conversationId`, not `env.conversationId`: the server is
-            // untrusted with content, and `senderSub == recipient.sub` above already proves the local
-            // value is correct for this thread — a wrong/empty server-supplied id here would write
-            // unrecoverable (decrypt-once) plaintext into a conversation no screen can ever query.
-            let bubble = ChatBubble(
-                id: env.messageId, text: content.text, isMine: false, sentAt: content.sentAt, status: .sent)
-            do {
-                try repository.saveRetrying(StoredMessage(
-                    messageId: env.messageId, conversationId: conversationId, peerSub: senderSub,
-                    isMine: false, sentAt: content.sentAt, body: content.text, status: .sent))
-            } catch {
-                // The key is spent, so this plaintext is the only copy: show it rather than drop it.
-                Self.log.error(
-                    """
-                    Inbound save failed messageId=\(env.messageId, privacy: .public) \
-                    \(Log.kind(of: error), privacy: .public)
-                    """)
-                self.error = "A message couldn't be saved on this device and won't be kept after you leave."
-            }
-            insert(bubble)
         } catch {
-            Self.log.error(
-                """
-                Inbound open failed messageId=\(env.messageId, privacy: .public) \
-                \(Log.kind(of: error), privacy: .public)
-                """)
-            self.error = Self.unreadableMessage
+            self.error = Self.saveFailedMessage  // logged by the receiver
         }
     }
 

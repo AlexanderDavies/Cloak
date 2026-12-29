@@ -27,6 +27,11 @@ enum UnopenedRows {
         return conn.changesCount > 0
     }
 
+    static func isTold(_ messageId: String, in conn: Database) throws -> Bool {
+        try Bool.fetchOne(conn, sql: "SELECT is_told FROM unopened_message WHERE message_id = ?",
+                          arguments: [messageId.lowercased()]) ?? false
+    }
+
     static func remove(_ messageId: String, in conn: Database) throws {
         try conn.execute(sql: "DELETE FROM unopened_message WHERE message_id = ?",
                          arguments: [messageId.lowercased()])

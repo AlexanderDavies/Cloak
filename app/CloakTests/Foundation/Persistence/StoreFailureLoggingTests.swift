@@ -59,8 +59,8 @@ import GRDB
         let start = Date()
 
         let result = await BacklogSync(
-            client: FakeMessageHistoryClient(pages: [page]), crypto: ReadableCrypto(),
-            repository: try GRDBMessageRepository(database: queue), cursor: cursor, mySub: "alice",
+            client: FakeMessageHistoryClient(pages: [page]),
+            receiver: FakeMessageReceiver(try GRDBMessageRepository(database: queue)), cursor: cursor,
             tokens: FakeAccessTokens()
         ).sync()
 

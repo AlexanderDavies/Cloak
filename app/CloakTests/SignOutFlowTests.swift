@@ -158,8 +158,8 @@ import Testing
     private func explainsEarlierMessages(_ graph: AppGraph) async -> Bool {
         let page = BacklogPage(messages: [], hasMore: false, hasMessagesForEarlierKeys: true)
         let sync = BacklogSync(
-            client: FakeMessageHistoryClient(pages: [page]), crypto: FakeMessageCrypto(decryptResult: Data()),
-            repository: graph.messages, cursor: graph.store.backlogCursor, mySub: "alice", tokens: FakeAccessTokens())
+            client: FakeMessageHistoryClient(pages: [page]), receiver: FakeMessageReceiver(graph.messages),
+            cursor: graph.store.backlogCursor, tokens: FakeAccessTokens())
         return await sync.sync().explainsEarlierMessages
     }
 

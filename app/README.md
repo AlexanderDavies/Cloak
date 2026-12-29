@@ -113,8 +113,7 @@ conversation list:
    with it; a 401 adds a token renewal and a second request with its own 10 seconds.
    When the contact's identity key is replaced by one not seen before, the chat shows a centred notice at the time it
    was noticed. The change is stored with the new key (`KeyChangeLog`), and an open chat reads the changes again after
-   it decrypts a message (or fails to: the new key can be stored by then), when sending replaces the key, and after a
-   backlog sync.
+   a received message is saved, when sending replaces the key, and after a backlog sync.
    The chat scrolls to its last row whenever rows are added. SwiftUI drops a scroll asked for during another, so rows
    added meanwhile are scrolled to when that one has ended. Every row is drawn, not only the visible ones: a lazy stack
    guesses heights, and a message taller than the screen made the scroll miss the end, or hang the app with VoiceOver on.
@@ -155,25 +154,25 @@ Because a sign-out can close the database while other work still holds it, two r
 - Leave GRDB's `automaticMemoryManagement` off, because in GRDB 6.24.1 its clean-up on a memory warning or in the
   background crashes on a closed queue.
 
-The same database also has room for what offline delivery needs, which nothing uses yet: the outgoing queue (columns
-of `message`), the confirmations owed to the server (`pending_confirmation`) and the messages that cannot be opened
-(`unopened_message`). The first opening with these tables notes every message already received as history still to be
-confirmed, and queues any left at "Sending…".
+The same database also holds what offline delivery needs: the confirmations owed to the server
+(`pending_confirmation`, which nothing sends yet), the messages that cannot be opened (`unopened_message`) and room for
+the outgoing queue (columns of `message`, not used yet). The first opening with these tables notes every message already
+received as history still to be confirmed, and queues any left at "Sending…".
 
 Local encrypted history (GRDB `message` table in the same SQLCipher database as the keys) is
 **authoritative** for what a device has seen: Double-Ratchet decryption is destructive, so a message
 can only ever be decrypted once and the server cannot re-serve it afterwards. When the conversation list
 appears, is pulled down, or the user signs in again,
-`BacklogSync` pulls `GET /v1/messages` from the device's stored high-water mark, decrypts each
-not-yet-seen message exactly once, and persists it; delivery via the live `/ws` frame and the
-backlog pull both dedupe on `messageId`, so the same message is never rendered twice regardless of
-which path it arrives on. That dedupe happens **before** the decrypt: the server's queue is
-stateless and re-serves messages already delivered live, and re-decrypting one is impossible, so a
-message already in local history is skipped and the high-water mark simply moves past it. A message
-that can never be opened (invalid base64, a failed decrypt, or malformed plaintext — e.g. sealed to a
-since-replaced identity) is skipped and counted, and the conversation list says how many, so it cannot
-wedge the messages behind it. A transient local failure (the dedupe check or the save) does **not**
-advance the mark: it is retried on every later sync and the list shows a banner until it succeeds.
+`BacklogSync` pulls `GET /v1/messages` from the device's stored high-water mark. It and the open chat hand every
+message to one `MessageReceiver`, which works in **one transaction**: it looks for the `messageId`, decrypts, saves the
+message and queues its confirmation. libsignal reads and writes through that transaction too (`TransactionKeyStore`), so
+a message is never decrypted without being saved. A message already in local history is skipped before the decrypt,
+because the server serves messages again that were delivered live, and decrypting one twice is impossible.
+A message that can never be opened (invalid base64, a failed decrypt, or malformed plaintext — e.g. sealed to a
+since-replaced identity) changes nothing but is recorded in `unopened_message`, and the high-water mark moves past it, so
+it cannot wedge the messages behind it. The conversation list says after each sync how many it has not told of yet.
+A failure of this iPhone's store, also inside libsignal's stores, is never taken for such a message: everything is rolled
+back, the mark stays, the user is told, and the next sync fetches the message again and opens it.
 The first sync of a new database (a new install, or after signing out) that reaches the end of the backlog settles
 whether the server left out messages made for this device's earlier keys. If it did, the list says so until the app is
 closed, beside any error, and never again for that database; that is stored next to the mark (`GRDBBacklogCursor`). An
@@ -185,8 +184,8 @@ status, the envelope's error codes and its `traceId`, and the client logs it und
 name (`keys.fetchBundle`, `users.lookup`, …), never its URL, which can hold a `sub` or a handle. A
 store that falls back on a failed read or write (the backlog mark, the registration flag, a session or
 identity load) logs the failure first, and so do the paths that drop or retry without failing: an
-inbound frame that is neither an envelope nor a receipt (one whose `type` is not a string counts as neither), a save
-attempt that is retried, and a backlog message skipped as unreadable. Logs go through `os.Logger`
+inbound frame that is neither an envelope nor a receipt (one whose `type` is not a string counts as neither) and a
+received message that cannot be opened. Logs go through `os.Logger`
 (`Log.logger(category:)`) and carry codes and ids only: `Log.kind(of:)` gives the server's status, codes and
 `traceId`, an SQLite or URL error code, a decoding error's case, or else the error's type name, never its description,
 which can hold SQL or payload.

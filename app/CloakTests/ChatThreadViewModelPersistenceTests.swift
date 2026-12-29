@@ -145,26 +145,15 @@ import GRDB
         #expect(thread.first?.status == .sent)
     }
 
-    @Test func receiveRetriesATransientSaveFailure() async throws {
+    /// Nothing has changed on the iPhone then, so the next backlog sync brings the message.
+    @Test func receiveThatCannotBeSaved_showsTheError_andNoMessage() async throws {
         let repository = try makeRepository()
         let viewModel = makeViewModel(repository: FlakySaveRepository(wrapping: repository, failures: 1))
 
         await viewModel.receive(try envelope(id: "r1", sentAt: 50, text: "hello"))
 
-        #expect(try repository.loadThread(conversationId: convoId).first?.body == "hello")
-        #expect(viewModel.error == nil)
-    }
-
-    /// The decrypt already spent the message key, so the plaintext in hand is the only copy left.
-    /// If it cannot be stored it is still shown for this session — with an error — never discarded.
-    @Test func receiveStillShowsAMessageThatCannotBeSaved() async throws {
-        let repository = try makeRepository()
-        let viewModel = makeViewModel(repository: FlakySaveRepository(wrapping: repository, failures: .max))
-
-        await viewModel.receive(try envelope(id: "r1", sentAt: 50, text: "hello"))
-
-        #expect(viewModel.bubbles.map(\.text) == ["hello"])
-        #expect(viewModel.error != nil)
+        #expect(viewModel.bubbles.isEmpty)
+        #expect(viewModel.error == "Couldn't save new messages on this device. Reopen to retry.")
     }
 
     @Test("spec:message-history/late-arrival-slots-into-place")
@@ -253,18 +242,11 @@ import GRDB
 
 // MARK: - Persistence-test fakes
 
-/// Identity-passthrough crypto: `encrypt` returns the plaintext unchanged as "ciphertext" and
-/// `decrypt` returns the ciphertext unchanged as "plaintext". Sufficient for exercising the
-/// persistence/ordering behaviour, which does not depend on real Signal wire bytes (that path is
-/// covered by `ChatThreadViewModelTests`).
+/// Leaves the plaintext as the "ciphertext"; ``FakeMessageReceiver`` reads it back. Real Signal messages are covered by
+/// `ChatThreadViewModelTests`.
 private struct FakePersistenceCrypto: MessageCrypting {
     func encrypt(_ plaintext: Data, to recipientSub: String, deviceId: UInt32) throws -> EncryptedPayload {
         EncryptedPayload(ciphertext: plaintext, type: .normal, recipientIdentityKey: Data())
-    }
-
-    func decrypt(_ ciphertext: Data, type: SignalMessageType, from senderSub: String, deviceId: UInt32) throws
-        -> Data {
-        ciphertext
     }
 }
 

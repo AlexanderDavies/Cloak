@@ -8,7 +8,7 @@ struct ConversationListView: View {
     // Messaging dependencies injected from the composition root (keel-ios:architecture).
     let lookup: any UserLookupClient
     let connections: ChatConnections
-    let crypto: any MessageCrypting
+    let receiver: any MessageReceiving
     let keyChangeLog: any KeyChangeReading
     let repository: any MessageRepository
     let mySub: String
@@ -24,11 +24,12 @@ struct ConversationListView: View {
     init(
         lookup: any UserLookupClient,
         connections: ChatConnections,
-        crypto: any MessageCrypting,
+        receiver: any MessageReceiving,
         keyChangeLog: any KeyChangeReading,
         repository: any MessageRepository,
         mySub: String,
         backlogSync: any BacklogSyncing,
+        unopened: any UnopenedMessageStore,
         tokens: any AccessTokens,
         signedInAgain: Int,
         signOut: @escaping () async throws -> Void,
@@ -36,14 +37,14 @@ struct ConversationListView: View {
     ) {
         self.lookup = lookup
         self.connections = connections
-        self.crypto = crypto
+        self.receiver = receiver
         self.keyChangeLog = keyChangeLog
         self.repository = repository
         self.mySub = mySub
         self.tokens = tokens
         self.signedInAgain = signedInAgain
         _model = State(initialValue: ConversationListViewModel(
-            repository: repository, backlogSync: backlogSync, settleDelay: settleDelay))
+            repository: repository, backlogSync: backlogSync, unopened: unopened, settleDelay: settleDelay))
         _signOutModel = State(initialValue: SignOutViewModel(signOut: signOut))
     }
 
@@ -69,7 +70,7 @@ struct ConversationListView: View {
                                 recipient: recipient,
                                 repository: repository,
                                 mySub: mySub,
-                                crypto: crypto,
+                                receiver: receiver,
                                 keyChangeLog: keyChangeLog,
                                 connections: connections),
                             signedInAgain: signedInAgain,

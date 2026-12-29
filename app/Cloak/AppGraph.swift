@@ -37,7 +37,8 @@ struct MessagingGraph {
     let lookup: any UserLookupClient
     /// They finish sending after their chat is left, so they are kept here rather than by a screen.
     let connections: ChatConnections
-    let crypto: any MessageCrypting
+    /// The one way in for messages, for the open chat and the backlog sync.
+    let receiver: any MessageReceiving
     let keyChangeLog: any KeyChangeReading
     let backlogSync: any BacklogSyncing
     let mySub: String
@@ -131,6 +132,7 @@ final class AppGraph {
     private func makeMessaging(keys: SignalKeyStore, sub: String) throws -> MessagingGraph {
         let address = try ProtocolAddress(name: sub, deviceId: 1)
         let crypto = MessageCrypto(store: keys, localAddress: address)
+        let receiver = MessageReceiver(crypto: crypto, database: store.database, mySub: sub)
         return MessagingGraph(
             lookup: HTTPUserLookupClient(baseURL: baseURL, runner: URLSessionHTTPGetRunner()),
             connections: ChatConnections(
@@ -141,11 +143,11 @@ final class AppGraph {
                     crypto: crypto, tokens: session, background: background),
                 clock: ContinuousClock(),  // goes on while the app is suspended
                 makeTransport: { [websocketURL] in WebSocketMessageTransport(url: websocketURL) }),
-            crypto: crypto,
+            receiver: receiver,
             keyChangeLog: keys,
             backlogSync: BacklogSync(
                 client: HTTPMessageHistoryClient(baseURL: baseURL, runner: URLSessionHTTPGetRunner()),
-                crypto: crypto, repository: store.messages, cursor: store.backlogCursor, mySub: sub, tokens: session),
+                receiver: receiver, cursor: store.backlogCursor, tokens: session),
             mySub: sub)
     }
 }

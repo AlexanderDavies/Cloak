@@ -161,7 +161,7 @@ import Testing
         transport.deliver(try inbound("late"))
         await transport.reads.wait(for: 2)
 
-        #expect(chat.crypto.decrypts == 0)
+        #expect(chat.receiver.received == 0)
         #expect(try !chat.repository.contains(messageId: "late"))
         #expect(left.error == nil)
 

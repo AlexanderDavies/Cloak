@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 import LibSignalClient
 
 /// The ciphertext produced by ``MessageCrypto/encrypt(_:to:deviceId:)`` together with its
@@ -17,11 +18,14 @@ struct EncryptedPayload: Sendable {
 /// on the envelope's `messageType` field (from ``SignalMessageType``) to choose the decrypt path.
 ///
 /// - Important: A PQXDH session must be established in `store` (via ``SessionEstablisher``)
-///   before `encrypt` is called. Calling `decrypt` with a `.preKey` message establishes the
+///   before `encrypt` is called. Opening a `.preKey` message establishes the
 ///   inbound session on the recipient's side as a side-effect.
 protocol MessageCrypting: Sendable {
     func encrypt(_ plaintext: Data, to recipientSub: String, deviceId: UInt32) throws -> EncryptedPayload
-    func decrypt(_ ciphertext: Data, type: SignalMessageType, from senderSub: String, deviceId: UInt32) throws -> Data
+    /// Decrypts a message and hands its plaintext to `saving`, all in one transaction: when any step throws, nothing
+    /// has changed and the same ciphertext still opens.
+    func open<T>(_ ciphertext: Data, type: SignalMessageType, from senderSub: String, deviceId: UInt32,
+                 saving: (Data, Database) throws -> T) throws -> T
 }
 
 /// Real ``MessageCrypting`` implementation backed by a ``SignalKeyStore``.
@@ -64,41 +68,51 @@ struct MessageCrypto: MessageCrypting {
 
     // MARK: - Decrypt
 
-    /// Decrypts a Signal ciphertext received from `senderSub`/`deviceId`.
+    func open<T>(_ ciphertext: Data, type: SignalMessageType, from senderSub: String, deviceId: UInt32,
+                 saving: (Data, Database) throws -> T) throws -> T {
+        try store.exclusively {
+            try store.database.write { connection in
+                let plaintext = try decrypt(
+                    ciphertext, type: type, from: senderSub, deviceId: deviceId, in: connection)
+                return try saving(plaintext, connection)
+            }
+        }
+    }
+
+    /// Decrypts a Signal ciphertext received from `senderSub`/`deviceId` as part of the caller's transaction, which
+    /// must run inside ``SignalKeyStore/exclusively(_:)`` and also save the plaintext: decrypting spends the message's
+    /// key.
     ///
     /// - Parameters:
     ///   - ciphertext: Raw ciphertext bytes (the `ciphertext` field of an ``EncryptedPayload``).
     ///   - type: The message type from the wire envelope; selects the decrypt path.
     ///   - senderSub: The sender's user sub (matches the `ProtocolAddress` name).
     ///   - deviceId: The sender's device id.
-    func decrypt(_ ciphertext: Data, type: SignalMessageType, from senderSub: String, deviceId: UInt32) throws -> Data {
+    ///   - connection: An open transaction on the key store's database.
+    func decrypt(_ ciphertext: Data, type: SignalMessageType, from senderSub: String, deviceId: UInt32,
+                 in connection: Database) throws -> Data {
         let peerAddress = try ProtocolAddress(name: senderSub, deviceId: deviceId)
+        let stores = store.stores(on: connection)
         switch type {
         case .preKey:
-            let msg = try PreKeySignalMessage(bytes: ciphertext)
-            return try store.exclusively {
-                try signalDecryptPreKey(
-                    message: msg,
-                    from: peerAddress,
-                    localAddress: localAddress,
-                    sessionStore: store,
-                    identityStore: store,
-                    preKeyStore: store,
-                    signedPreKeyStore: store,
-                    kyberPreKeyStore: store,
-                    context: NullContext())
-            }
+            return try signalDecryptPreKey(
+                message: PreKeySignalMessage(bytes: ciphertext),
+                from: peerAddress,
+                localAddress: localAddress,
+                sessionStore: stores,
+                identityStore: stores,
+                preKeyStore: stores,
+                signedPreKeyStore: stores,
+                kyberPreKeyStore: stores,
+                context: NullContext())
         case .normal:
-            let msg = try SignalMessage(bytes: ciphertext)
-            return try store.exclusively {
-                try signalDecrypt(
-                    message: msg,
-                    from: peerAddress,
-                    to: localAddress,
-                    sessionStore: store,
-                    identityStore: store,
-                    context: NullContext())
-            }
+            return try signalDecrypt(
+                message: SignalMessage(bytes: ciphertext),
+                from: peerAddress,
+                to: localAddress,
+                sessionStore: stores,
+                identityStore: stores,
+                context: NullContext())
         }
     }
 }

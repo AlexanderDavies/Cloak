@@ -126,9 +126,9 @@ private struct SignedInScreens {
             messageId: "missed", fromSub: "bob", fromDeviceId: 1, toDeviceId: 1, messageType: .normal,
             conversationId: "c", ciphertext: content.base64EncodedString(), cursor: "1")], for: again.accessToken)
         sync = BacklogSync(
-            client: history, crypto: ReadableCrypto(), repository: repository,
+            client: history, receiver: FakeMessageReceiver(repository),
             cursor: try GRDBBacklogCursor(database: EncryptedDatabase.open(path: ":memory:", passphrase: "test-pass")),
-            mySub: "alice", tokens: app.session)
+            tokens: app.session)
         connections = ChatConnections(
             services: ChatConnection.Services(
                 mySub: "alice", myDeviceId: 1, repository: repository, bundleClient: UnreachableBundleClient(),
@@ -142,8 +142,9 @@ private struct SignedInScreens {
         signedInAgain: Int, settleDelay: Duration = ConversationListViewModel.settleDelay
     ) -> ConversationListView {
         ConversationListView(
-            lookup: FixedLookup(result: .failure(.notFound)), connections: connections, crypto: ReadableCrypto(),
-            keyChangeLog: NoKeyChanges(), repository: repository, mySub: "alice", backlogSync: sync,
+            lookup: FixedLookup(result: .failure(.notFound)), connections: connections,
+            receiver: FakeMessageReceiver(repository), keyChangeLog: NoKeyChanges(), repository: repository,
+            mySub: "alice", backlogSync: sync, unopened: FakeUnopenedMessages(),
             tokens: app.session, signedInAgain: signedInAgain, signOut: {}, settleDelay: settleDelay)
     }
 }

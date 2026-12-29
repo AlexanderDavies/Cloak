@@ -1,6 +1,5 @@
 import Foundation
 import GRDB
-import os
 import Testing
 @testable import Cloak
 
@@ -58,35 +57,6 @@ import Testing
 
         #expect(chat.rows == ["day Today", "new phone", "notice"])
         #expect(chat.model.error == nil)
-    }
-
-    /// The new key is stored although the message itself says nothing readable.
-    @Test func changeFoundByAMessageWithoutReadableContent_showsTheNotice() async throws {
-        let chat = try NoticeChat()
-        await chat.open()
-        let bob = try Install("bob")
-        try bob.establisher.establishOutbound(with: chat.alice.bundle(oneTimePreKey: 1), recipientSub: "alice")
-
-        await chat.deliver(try bob.encrypt("not message content", to: "alice"))
-
-        #expect(chat.rows == ["day Today", "notice"])
-        #expect(chat.model.error != nil)
-    }
-
-    /// libsignal stores the new key before the session, so storing the session can still fail.
-    @Test func changeFoundByAMessageThatCannotBeOpened_showsTheNotice() async throws {
-        let failing = ChangeThenFailure()
-        let model = ChatThreadViewModel(
-            recipient: ResolvedRecipient(sub: "bob", deviceId: 1), myDeviceId: 1, repository: try WatchedRepository(),
-            mySub: "alice", bundleClient: UnreachableBundleClient(), establisher: FixedSessions(exists: true),
-            crypto: failing, keyChangeLog: failing, transport: ScriptedTransport(), tokens: FakeAccessTokens())
-
-        await model.receive(MessageEnvelope(
-            messageId: "m1", toSub: "alice", toDeviceId: 1, fromDeviceId: 1, messageType: .preKey,
-            conversationId: "c", ciphertext: "AQID", fromSub: "bob"))
-
-        #expect(NoticeChat.rows(of: model) == ["day Today", "notice"])
-        #expect(model.error == "A message couldn't be opened on this device and was skipped.")
     }
 
     @Test("spec:messaging/notice-survives-a-relaunch")
@@ -158,25 +128,6 @@ import Testing
     }
 }
 
-/// Records a key change with each message, then fails to open it.
-private final class ChangeThenFailure: MessageCrypting, KeyChangeReading {
-    private struct StoreFailure: Error {}
-    private let recorded = OSAllocatedUnfairLock(initialState: [KeyChange]())
-
-    func encrypt(_ plaintext: Data, to recipientSub: String, deviceId: UInt32) throws -> EncryptedPayload {
-        throw StoreFailure()
-    }
-
-    func decrypt(_ ciphertext: Data, type: SignalMessageType, from senderSub: String, deviceId: UInt32) throws
-        -> Data {
-        let change = KeyChange(id: "change", peerSub: senderSub, noticedAt: NoticeChat.noticedAt)
-        recorded.withLock { $0.append(change) }
-        throw StoreFailure()
-    }
-
-    func changes(peerSub: String) throws -> [KeyChange] { recorded.withLock { $0 } }
-}
-
 /// Alice's open chat with Bob, as the chat screen lays it out on the day she notices his new keys.
 @MainActor
 private final class NoticeChat {
@@ -188,6 +139,7 @@ private final class NoticeChat {
     let transport = ScriptedTransport(receipt: nil)
     let model: ChatThreadViewModel
     private let repository: WatchedRepository
+    private let receiver: MessageReceiver
     private var visit: Task<Void, Never>?
 
     init(haveChatted: Bool = true) throws {
@@ -198,12 +150,13 @@ private final class NoticeChat {
             (alice, bob) = (try Install("alice", now: Self.noticedAt), try Install("bob"))
         }
         server = ContactServer(contact: bob)
-        repository = try WatchedRepository()
+        repository = try WatchedRepository(database: alice.database)
+        receiver = MessageReceiver(crypto: alice.crypto, database: alice.database, mySub: "alice")
         transport.answerTo = { [server] in server.receive($0) }
         model = ChatThreadViewModel(
             recipient: ResolvedRecipient(sub: "bob", deviceId: 1), myDeviceId: 1, repository: repository,
             mySub: "alice", bundleClient: server, establisher: alice.establisher, crypto: alice.crypto,
-            keyChangeLog: alice.store, transport: transport, tokens: FakeAccessTokens())
+            receiver: receiver, keyChangeLog: alice.store, transport: transport, tokens: FakeAccessTokens())
     }
 
     var rows: [String] { Self.rows(of: model) }
@@ -266,8 +219,7 @@ private final class NoticeChat {
             conversationId: "c", ciphertext: payload.ciphertext.base64EncodedString(), cursor: "1")
         let list = ConversationListViewModel(repository: repository, backlogSync: BacklogSync(
             client: FakeMessageHistoryClient(pages: [BacklogPage(messages: [served], hasMore: false)]),
-            crypto: alice.crypto, repository: repository, cursor: try GRDBBacklogCursor(database: alice.database),
-            mySub: "alice", tokens: FakeAccessTokens()))
+            receiver: receiver, cursor: try GRDBBacklogCursor(database: alice.database), tokens: FakeAccessTokens()))
         await list.refresh()
         #expect(list.syncCount == 1)
         model.loadHistory()

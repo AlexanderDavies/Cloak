@@ -16,7 +16,7 @@ import Testing
     private func makeThread(
         repository: MessageRepository = LeakyRepository(failLoad: false),
         transport: MessageTransport = LeakyTransport(),
-        crypto: MessageCrypting = PassthroughCrypto()
+        receiver: (any MessageReceiving)? = nil
     ) -> ChatThreadViewModel {
         ChatThreadViewModel(
             recipient: ResolvedRecipient(sub: "bob", deviceId: 1),
@@ -25,7 +25,8 @@ import Testing
             mySub: "alice",
             bundleClient: UnusedBundleClient(),
             establisher: ReadySessions(),
-            crypto: crypto,
+            crypto: PassthroughCrypto(),
+            receiver: receiver,
             transport: transport,
             tokens: FakeAccessTokens())
     }
@@ -54,8 +55,8 @@ import Testing
         expectSafe(model.error)
     }
 
-    @Test func decryptFailure_receive_showsFixedText() async {
-        let model = makeThread(crypto: LeakyCrypto())
+    @Test func storeFailure_receive_showsFixedText() async {
+        let model = makeThread(receiver: LeakyReceiver())
         let envelope = MessageEnvelope(
             messageId: "m1", toSub: "alice", toDeviceId: 1, fromDeviceId: 1, messageType: .normal,
             conversationId: "c", ciphertext: Data("x".utf8).base64EncodedString(), fromSub: "bob")
@@ -141,17 +142,10 @@ private struct LeakyTransport: MessageTransport {
 private struct PassthroughCrypto: MessageCrypting {
     func encrypt(_ plaintext: Data, to recipientSub: String, deviceId: UInt32) throws -> EncryptedPayload {
         EncryptedPayload(ciphertext: plaintext, type: .normal, recipientIdentityKey: Data())
-    }
-    func decrypt(_ ciphertext: Data, type: SignalMessageType, from senderSub: String, deviceId: UInt32) throws
-        -> Data { ciphertext }
-}
+    }}
 
-private struct LeakyCrypto: MessageCrypting {
-    func encrypt(_ plaintext: Data, to recipientSub: String, deviceId: UInt32) throws -> EncryptedPayload {
-        throw LeakyError()
-    }
-    func decrypt(_ ciphertext: Data, type: SignalMessageType, from senderSub: String, deviceId: UInt32) throws
-        -> Data { throw LeakyError() }
+private struct LeakyReceiver: MessageReceiving {
+    func receive(_ message: ReceivedMessage) throws -> ReceiveOutcome { throw LeakyError() }
 }
 
 private struct ReadySessions: SessionEstablishing {

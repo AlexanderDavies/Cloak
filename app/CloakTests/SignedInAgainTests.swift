@@ -163,21 +163,21 @@ import Testing
         #expect(chat.error == nil)
     }
 
-    /// Reading the history again adds the missed messages in their place and keeps what is only on screen.
-    @Test func historyReadAgain_addsMissedMessages_andKeepsUnsavedOnes() async throws {
+    /// Reading the history again adds the missed messages in their place, before a live one already shown.
+    @Test func historyReadAgain_addsMissedMessages_inTheirPlace() async throws {
         let repository = try WatchedRepository()
         try repository.save(message("old", at: 10))
-        let chat = makeChat(ScriptedTransport(), FlakySaveRepository(wrapping: repository, failures: 100))
+        let chat = makeChat(ScriptedTransport(), repository)
         chat.loadHistory()
-        let unsaved = try MessageContent(sentAt: Date(timeIntervalSince1970: 30), text: "unsaved").serialized()
+        let live = try MessageContent(sentAt: Date(timeIntervalSince1970: 30), text: "live").serialized()
         await chat.receive(MessageEnvelope(
-            messageId: "unsaved", toSub: "alice", toDeviceId: 1, fromDeviceId: 1, messageType: .normal,
-            conversationId: "c", ciphertext: unsaved.base64EncodedString(), fromSub: "bob"))
+            messageId: "live", toSub: "alice", toDeviceId: 1, fromDeviceId: 1, messageType: .normal,
+            conversationId: "c", ciphertext: live.base64EncodedString(), fromSub: "bob"))
         try repository.save(message("missed", at: 20))
 
         chat.loadHistory()
 
-        #expect(chat.bubbles.map(\.id) == ["old", "missed", "unsaved"])
+        #expect(chat.bubbles.map(\.id) == ["old", "missed", "live"])
     }
 
     // MARK: - Looking someone up

@@ -70,8 +70,8 @@ struct GRDBMessageRepository: MessageRepository {
         try database.write { conn in _ = try Self.insert(message, in: conn) }
     }
 
-    /// Returns whether it was stored: an id already there keeps its first copy.
-    private static func insert(_ message: StoredMessage, in conn: Database) throws -> Bool {
+    /// Inside the caller's transaction. Returns whether it was stored: an id already there keeps its first copy.
+    static func insert(_ message: StoredMessage, in conn: Database) throws -> Bool {
         guard try !isStored(message.messageId, in: conn) else { return false }
         try conn.execute(sql: """
             INSERT INTO message(message_id, conversation_id, peer_sub, is_mine, sent_at, body, status)
@@ -125,7 +125,7 @@ struct GRDBMessageRepository: MessageRepository {
         }
     }
 
-    private static func isStored(_ messageId: String, in conn: Database) throws -> Bool {
+    static func isStored(_ messageId: String, in conn: Database) throws -> Bool {
         try Bool.fetchOne(conn, sql: "SELECT EXISTS(SELECT 1 FROM message WHERE message_id = ? COLLATE NOCASE)",
                           arguments: [messageId]) ?? false
     }

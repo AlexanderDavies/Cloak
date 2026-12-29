@@ -76,23 +76,18 @@ import LibSignalClient
         transport: any MessageTransport = FakeMessageTransport(),
         bundleClient: MockPreKeyBundleClient
     ) throws -> ChatThreadViewModel {
-        ChatThreadViewModel(
+        let database = alice.store.database
+        return ChatThreadViewModel(
             recipient: ResolvedRecipient(sub: "bob", deviceId: 1),
             myDeviceId: 1,
-            repository: try Self.makeRepository(),
+            repository: try GRDBMessageRepository(database: database),
             mySub: "alice",
             bundleClient: bundleClient,
             establisher: SessionEstablisher(store: alice.store, localAddress: alice.address),
             crypto: alice.crypto,
+            receiver: MessageReceiver(crypto: alice.crypto, database: database, mySub: "alice"),
             transport: transport,
             tokens: FakeAccessTokens())
-    }
-
-    /// A fresh temp-file SQLCipher-backed repository, independent of the SignalKeyStore databases.
-    private static func makeRepository() throws -> GRDBMessageRepository {
-        let path = NSTemporaryDirectory() + "ct-repo-\(UUID().uuidString).sqlite"
-        let database = try EncryptedDatabase.open(path: path, passphrase: "test-pass")
-        return try GRDBMessageRepository(database: database)
     }
 
     // MARK: - send() tests

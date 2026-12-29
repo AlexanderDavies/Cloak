@@ -37,7 +37,7 @@ import UIKit
     /// It shows only once, so it must not wait below the fold for someone to scroll.
     @Test func earlierMessages_atTheLargestTextSizeWithAnError_showWithoutScrolling() async throws {
         let window = try TestWindow(
-            list(repository: try WatchedRepository(), outcome: .skippedUndecryptable(count: 3)),
+            list(repository: try WatchedRepository(), unopened: FakeUnopenedMessages("a", "b", "c")),
             textSize: .accessibilityExtraExtraExtraLarge)
         defer { window.close() }
 
@@ -61,9 +61,9 @@ import UIKit
     }
 
     private func list(
-        repository: WatchedRepository, outcome: BacklogSyncOutcome = .completed
+        repository: WatchedRepository, unopened: FakeUnopenedMessages = FakeUnopenedMessages()
     ) -> ConversationListView {
-        .onFakes(repository: repository, sync: EarlierMessagesSync(outcome: outcome))
+        .onFakes(repository: repository, sync: EarlierMessagesSync(), unopened: unopened)
     }
 }
 
@@ -75,9 +75,7 @@ private struct OneKeyChange: KeyChangeReading {
 
 /// Finds messages from before a reinstall.
 private struct EarlierMessagesSync: BacklogSyncing {
-    let outcome: BacklogSyncOutcome
-
     func sync() async -> BacklogSyncResult {
-        BacklogSyncResult(outcome: outcome, explainsEarlierMessages: true)
+        BacklogSyncResult(outcome: .completed, explainsEarlierMessages: true)
     }
 }

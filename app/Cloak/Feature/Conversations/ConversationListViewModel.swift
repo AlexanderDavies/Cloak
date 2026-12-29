@@ -42,14 +42,17 @@ struct ConversationSummary: Identifiable, Equatable, Sendable {
 
     private let repository: any MessageRepository
     private let backlogSync: any BacklogSyncing
+    private let unopened: any UnopenedMessageStore
     private let settleDelay: Duration
     /// The running sync. Not tied to a view, so leaving the list or letting go of a pull does not cut it short.
     @ObservationIgnored private var sync: Task<Void, Never>?
 
     init(repository: any MessageRepository, backlogSync: any BacklogSyncing,
+         unopened: any UnopenedMessageStore,
          settleDelay: Duration = ConversationListViewModel.settleDelay) {
         self.repository = repository
         self.backlogSync = backlogSync
+        self.unopened = unopened
         self.settleDelay = settleDelay
     }
 
@@ -93,9 +96,7 @@ struct ConversationSummary: Identifiable, Equatable, Sendable {
         let result = await backlogSync.sync()
         if result.explainsEarlierMessages { notice = Self.earlierMessagesNotice }
         load()
-        if error == nil, let syncError = Self.message(for: result.outcome) {
-            error = syncError
-        }
+        if error == nil { error = Self.message(for: result.outcome) ?? tellOfUnopened() }
         syncCount += 1
     }
 
@@ -124,10 +125,28 @@ struct ConversationSummary: Identifiable, Equatable, Sendable {
         case .completed: nil
         case .unreachable: "Couldn't check for new messages. Pull down or reopen to retry."
         case .blocked: "Couldn't save new messages on this device. Reopen to retry."
-        case .skippedUndecryptable(let count):
-            count == 1
-                ? "1 message couldn't be opened on this device and was skipped."
-                : "\(count) messages couldn't be opened on this device and were skipped."
         }
+    }
+
+    /// The text for the messages that couldn't be opened and that the user was not told of, live ones included, which
+    /// from then on count as told.
+    private func tellOfUnopened() -> String? {
+        let messageIds: [String]
+        do {
+            messageIds = try unopened.untold(from: nil).map(\.messageId)
+        } catch {
+            Self.log.error("Unopened messages read failed \(Log.kind(of: error), privacy: .public)")
+            return nil
+        }
+        guard !messageIds.isEmpty else { return nil }
+        do {
+            try unopened.markTold(messageIds)
+        } catch {
+            // Shown all the same, and told again after the next sync.
+            Self.log.error("Unopened messages not marked told \(Log.kind(of: error), privacy: .public)")
+        }
+        return messageIds.count == 1
+            ? "1 message couldn't be opened on this device and was skipped."
+            : "\(messageIds.count) messages couldn't be opened on this device and were skipped."
     }
 }

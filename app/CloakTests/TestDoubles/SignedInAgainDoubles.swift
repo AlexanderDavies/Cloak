@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 import os
 @testable import Cloak
 
@@ -223,10 +224,11 @@ final class WatchedRepository: MessageRepository {
     private let stored: GRDBMessageRepository
     private let state = OSAllocatedUnfairLock(initialState: (read: Set<String>(), waiters: [Waiter]()))
 
-    init() throws {
-        stored = try GRDBMessageRepository(
-            database: EncryptedDatabase.open(path: ":memory:", passphrase: "test-pass"))
+    convenience init() throws {
+        try self.init(database: EncryptedDatabase.open(path: ":memory:", passphrase: "test-pass"))
     }
+
+    init(database: DatabaseQueue) throws { stored = try GRDBMessageRepository(database: database) }
 
     nonisolated func save(_ message: StoredMessage) throws { try stored.save(message) }
     nonisolated func contains(messageId: String) throws -> Bool { try stored.contains(messageId: messageId) }
@@ -288,7 +290,4 @@ struct FixedLookup: UserLookupClient {
 struct ReadableCrypto: MessageCrypting {
     func encrypt(_ plaintext: Data, to recipientSub: String, deviceId: UInt32) throws -> EncryptedPayload {
         EncryptedPayload(ciphertext: plaintext, type: .normal, recipientIdentityKey: Data())
-    }
-    func decrypt(_ ciphertext: Data, type: SignalMessageType, from senderSub: String, deviceId: UInt32) throws
-        -> Data { ciphertext }
-}
+    }}
