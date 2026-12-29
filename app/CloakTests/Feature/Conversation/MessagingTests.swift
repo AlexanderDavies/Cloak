@@ -232,6 +232,24 @@ private typealias Scenario = MessagingScenario
         #expect(test.saved.requests == [["bad"]])
     }
 
+    /// The server sends it again when it did not get the confirmation. Nothing else is due that would send another.
+    @Test func secondCopyOfAMessageAlreadyToldOf_isConfirmedAgain() async throws {
+        let phone = try ReceivingPhone()
+        let test = try Scenario(database: phone.alice.database, receiver: phone.receiver)
+        await test.open()
+        let bad = MessageEnvelope(try phone.tampered(id: "bad"))
+        await test.deliver(bad)
+        try phone.unopened.markTold(["bad"])
+        test.messaging.confirmationsAdded()
+        await test.passAMinute()
+        #expect(test.saved.requests == [["bad"]])
+
+        await test.deliver(bad)
+        await test.passAMinute()
+
+        #expect(test.saved.requests == [["bad"], ["bad"]])
+    }
+
     /// The server always names the sender. Without that nobody can say whose session the message is for.
     @Test func messageWithoutASender_isLeftToTheServer() async throws {
         let phone = try ReceivingPhone()

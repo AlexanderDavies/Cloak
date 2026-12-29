@@ -58,6 +58,21 @@ import Testing
         #expect(chat.error == nil)
     }
 
+    /// Over an open connection it has its result before the queue has finished adding it.
+    @Test(arguments: [true, false])
+    func tooLongText_isShownAsRejectedAtOnce(resultIsSaved: Bool) async throws {
+        await test.open()
+        let chat = test.openChat()
+        if !resultIsSaved { test.store.failing = [.finish] }
+
+        #expect(chat.send(String(repeating: "a", count: MessageContent.maximumSize)))
+
+        #expect(chat.bubbles.map(\.status) == [.rejected])
+        #expect(try test.stored().map(\.status) == [resultIsSaved ? .rejected : .sending])
+        #expect(test.openChat().bubbles.map(\.status) == [.rejected])
+        #expect(test.transport(0).writes.isEmpty)
+    }
+
     @Test func messageNotSent_showsItsResult() async throws {
         let test = try MessagingScenario([ScriptedTransport(receipt: .rejected)])
         let chat = test.openChat()

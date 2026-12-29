@@ -96,7 +96,12 @@ final class OutgoingQueue: OutgoingLaneOwner {
     }
 
     /// Saves a message as the contact's last and sends it when its turn comes. Throws when it cannot be saved.
-    func add(_ text: String, to recipient: ResolvedRecipient) throws -> StoredMessage {
+    /// - Parameter onSaved: called before the message's first ``onState``, which can come before this returns, and can
+    ///   already be its result. Whoever shows the message adds it here, or would miss that.
+    @discardableResult
+    func add(
+        _ text: String, to recipient: ResolvedRecipient, onSaved: (StoredMessage) -> Void = { _ in }
+    ) throws -> StoredMessage {
         guard !isEnded else { throw Ended() }
         try readIfNeeded()
         let message = StoredMessage(
@@ -104,6 +109,7 @@ final class OutgoingQueue: OutgoingLaneOwner {
             conversationId: ConversationKey.of([services.mySub, recipient.sub]), peerSub: recipient.sub, isMine: true,
             sentAt: now(), body: text, status: .sending)
         try services.store.enqueue(message)
+        onSaved(message)
         let lane = lane(for: recipient)
         lane.append(QueuedMessage(
             messageId: message.messageId, peerSub: recipient.sub, text: text, sentAt: message.sentAt,

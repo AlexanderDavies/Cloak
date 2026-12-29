@@ -97,6 +97,28 @@ import Testing
         #expect(try chat.test.tries(id) == 0)
     }
 
+    /// The refusal ends the first wait, however late it comes.
+    @Test func sentAgain_hasItsOwn10Seconds() async throws {
+        let chat = try KeyChangeQueue()
+        try chat.bobReinstalls()
+        _ = try await chat.addWithoutReceipt("m1")
+        chat.test.clock.advance(by: .seconds(9))
+
+        chat.server.withholdsReceipts = true
+        chat.giveReceipts()
+        await chat.test.link.writes.wait(for: 2)
+        await settle()
+        await chat.test.waitUntilAsleep()
+        chat.test.clock.advance(by: .milliseconds(9_999))
+        await settle()
+        #expect(chat.test.link.checks.isEmpty)
+
+        chat.test.clock.advance(by: .milliseconds(1))
+        await chat.test.link.checks.wait(for: 1)
+        #expect(chat.test.link.writes.count == 2)
+        chat.test.queue.end()  // the failed try would go on after the test
+    }
+
     @Test("spec:messaging/unavailable-new-keys-are-tried-again")
     func keysUnavailable_isAFailedTry() async throws {
         let chat = try KeyChangeQueue()

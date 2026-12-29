@@ -127,7 +127,8 @@ private extension ChatBubble {
     @discardableResult
     func send(_ text: String) -> Bool {
         do {
-            insert(bubble(for: try messaging.queue.add(text, to: recipient)))
+            // Shown before the queue goes on, so that every state it tells finds the bubble.
+            try messaging.queue.add(text, to: recipient) { insert(ChatBubble($0)) }
         } catch {
             Self.log.error("Send not saved \(Log.kind(of: error), privacy: .public)")
             self.error = Self.sendFailedMessage

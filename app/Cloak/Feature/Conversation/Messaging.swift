@@ -54,7 +54,9 @@ final class Messaging {
         connection.connectNow()  // it may have been started, and be waiting before its next attempt
     }
 
-    /// Closes the connection once the messages being tried have an answer. Call it in background time.
+    /// Closes the connection once the messages being tried have an answer. Call it in background time. When that ends
+    /// first, iOS suspends the app with the connection still open. Nothing is lost: the messages stay in the queue, and
+    /// this goes on when the app runs again.
     func enterBackground() async {
         visit += 1
         let leaving = visit
@@ -135,6 +137,8 @@ final class Messaging {
             case .alreadyStored:
                 confirmationsAdded()
             case .unopenable:
+                // One that the user was told of before is confirmed again.
+                confirmationsAdded()
                 events.post(.unopened(peerSub: senderSub))
             }
         } catch {
