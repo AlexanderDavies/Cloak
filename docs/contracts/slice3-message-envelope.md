@@ -1,6 +1,6 @@
 # Slice 3 — Message envelope (WebSocket)
 
-**Version:** 1.6
+**Version:** 1.7
 
 Supersedes `slice2-message-envelope.md`. The Slice 3 envelope adds a deterministic
 `conversationId` so the server can group messages into a conversation without ever
@@ -115,6 +115,11 @@ cannot be parsed, its `ciphertext` is missing or not base64, an otherwise valid 
 not a UUID, or the message could not be stored. A frame rejected for another reason that has no `messageId` gets no
 receipt either.
 
+When a message could not be stored for a reason that may pass, such as the database being unreachable or out of
+connections, the connection closes with code 1013 (try again later) (1.7). The client keeps the message, connects again
+after a growing wait and sends it again. Any other fault while storing closes with another code, normally 1011. A client
+that does not know 1013 treats it as any other close.
+
 Receipts come in the order in which the server received the frames, one for each frame that gets one (1.6). When a
 receipt cannot be sent, no later one is sent on that connection either. So a client can match receipts to the frames it
 sent on a connection by their order.
@@ -201,3 +206,4 @@ Unchanged from Slice 2 — contact discovery remains outside this slice's scope 
 | 1.4 | A repeated `messageId` is safe to send; frames of up to 64 KB; delivery stated as at least once. |
 | 1.5 | Wording only: the `rejected` row also names an id stored for another message, as 1.4 already said. |
 | 1.6 | Wording only: `sentAt` is in milliseconds since 1970, and receipts come in the order of the frames. |
+| 1.7 | The server closes with 1013 when a message could not be stored for a reason that may pass. Additive: any older client reconnects as before. |

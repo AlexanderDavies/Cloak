@@ -69,8 +69,12 @@ While connected, the app SHALL try a failing message up to 5 times over about a 
 - **THEN** the message waits for the next connection and the try does not count
 
 #### Scenario: Server closing the connection is a try
-- **WHEN** the server closes the connection while a message is unanswered
+- **WHEN** the server closes the connection while a message is unanswered, without saying that it cannot store messages for now
 - **THEN** that counts as a failed try
+
+#### Scenario: Server that cannot store uses no tries
+- **WHEN** the server closes the connection because it cannot store messages for now
+- **THEN** the message waits for the next connection and the try does not count
 
 #### Scenario: Message expires after 24 hours
 - **WHEN** a message has waited for 24 hours, with the app open or closed
@@ -105,6 +109,22 @@ The app SHALL NOT send a message whose payload before encryption is larger than 
 - **THEN** its frame is no larger than 65,536 bytes
 
 ## MODIFIED Requirements
+### Requirement: One bundle fetch per session
+The app SHALL fetch a recipient's bundle only when it has no session with them that it can send on, once even under concurrent sends. A session that the recipient has not answered for 30 days SHALL count as none.
+
+#### Scenario: Concurrent first sends fetch once
+- **WHEN** two first messages are sent at once
+- **THEN** the bundle is fetched once
+
+#### Scenario: Existing session is reused
+- **WHEN** a session already exists
+- **THEN** sending fetches no bundle
+
+#### Scenario: Unanswered session gets new keys
+- **GIVEN** a session that the recipient has never answered and that is more than 30 days old
+- **WHEN** the user sends a message
+- **THEN** the bundle is fetched once, and the message is sent in a new session
+
 ### Requirement: Sending after a contact's keys change
 When a queued message is refused because the recipient's keys changed, the app SHALL fetch their new keys, start a new session and send the message again with the same id. A refusal SHALL NOT count as a failed try, but a message refused again straight after new keys were fetched SHALL be marked not sent. The app SHALL do the same, within the same limits, when the stored identity key is not the one the session uses. The user SHALL NOT need to do anything.
 
