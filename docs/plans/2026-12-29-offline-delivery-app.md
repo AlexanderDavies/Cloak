@@ -269,6 +269,11 @@ Swift Testing. No new dependency.
 | 2026-12-30 | deferred | DoD round 3: minor (deferred): while keys cannot be fetched the connection is open, so the message says "Waiting to send" without "Connecting…"; honest, looked at in the manual acceptance |
 | 2026-12-30 | ruling | DoD round 3: Ruling: the coverage table's OutgoingRetryTests is right: KeyOutageTests.swift extends that suite |
 | 2026-12-30 | ruling | DoD round 3: Ruling: when closing with 4503 fails, the exception is still thrown on, so that Spring closes with 1011; that rare case logs a WARN and an ERROR |
+| 2026-12-30 | deferred | DoD round 4: minor (deferred): the shared error table in docs/contracts/README.md says that the client asks again after a 503; the user lookup shows a failure instead, as its spec says. One line, for the next change that touches contracts, because it would need another review round |
+| 2026-12-30 | deferred | DoD round 4: minor (deferred): when closing with 4503 fails, the warning still says that the message cannot be stored for now although the client got 1011; the app treats both as a lost connection |
+| 2026-12-30 | deferred | DoD round 4: minor (deferred): LoggableFailure is a logging helper in common.config; a naming point |
+| 2026-12-30 | deferred | DoD round 4: minor (deferred): one warning for each resend during a long outage; an alert should use the metric |
+| 2026-12-30 | ruling | DoD round 4: Ruling: the reviewers' other declined points are deferred in this log already or predate this change |
 
 ---
 
