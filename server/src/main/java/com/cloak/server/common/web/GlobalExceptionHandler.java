@@ -1,6 +1,7 @@
 package com.cloak.server.common.web;
 
 import com.cloak.server.common.config.DeliveryOutages;
+import com.cloak.server.common.config.LoggableFailure;
 import com.cloak.server.usecase.ConcurrentRegistrationException;
 import com.cloak.server.usecase.DependencyUnavailableException;
 import com.cloak.server.usecase.DeviceNotFoundException;
@@ -220,7 +221,7 @@ public class GlobalExceptionHandler {
   public ResponseEntity<WrappedResponse<Void>> onUnexpected(
       Exception ex, HttpServletRequest request) {
     if (DeliveryOutages.isOutage(ex)) {
-      log.warn("Database unavailable on {}: {}", route(request), ex.getClass().getName());
+      log.warn("Database unavailable on {}: {}", route(request), LoggableFailure.describe(ex));
       return dependencyUnavailable();
     }
     log.error("Unexpected error on {}", route(request), ex);

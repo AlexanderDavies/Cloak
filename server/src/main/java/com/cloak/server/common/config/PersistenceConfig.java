@@ -49,7 +49,7 @@ public class PersistenceConfig {
       try {
         super.doRollback(status);
       } catch (RuntimeException e) {
-        log.warn("Rollback failed, its connection is given up: {}", e.getClass().getName());
+        log.warn("Rollback failed, its connection is given up: {}", LoggableFailure.describe(e));
       }
     }
   }

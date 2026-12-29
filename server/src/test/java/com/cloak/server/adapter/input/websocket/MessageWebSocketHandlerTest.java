@@ -25,9 +25,11 @@ import io.micrometer.observation.ObservationHandler;
 import io.micrometer.observation.ObservationRegistry;
 import java.io.IOException;
 import java.security.Principal;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.Base64;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -92,16 +94,63 @@ class MessageWebSocketHandlerTest {
         .isInstanceOf(IllegalArgumentException.class);
   }
 
+  /** Not thrown on, as Spring would log it with a stack trace and outside the trace. */
   @Test
-  void faultThatMayPass_closesTheSessionWith4503_andIsStillThrown() throws Exception {
+  void faultThatMayPass_closesTheSessionWith4503_andIsLoggedOnce(CapturedOutput output)
+      throws Exception {
     WebSocketSession session = connected("s1");
+    doAnswer(call -> when(session.isOpen()).thenReturn(false)).when(session).close(any());
+    var outage =
+        new CannotCreateTransactionException("secret", new SQLException("secret", "08001"));
+    doThrow(outage).when(useCase).route(any(), any());
+    var recorded = new CopyOnWriteArrayList<Throwable>();
+
+    observedBy(recorded).handleTextMessage(session, frame());
+
+    verify(session).close(argThat(status -> status.getCode() == 4503));
+    verify(session, never()).sendMessage(any());
+    assertThat(recorded).containsExactly(outage);
+    assertThat(output.getAll().lines().filter(line -> line.contains(" -- ")))
+        .singleElement()
+        .asString()
+        .contains(
+            "11111111-1111-1111-1111-111111111111",
+            CannotCreateTransactionException.class.getName() + ", SQLState 08001");
+    assertThat(output.getAll()).doesNotContain("secret", "alice-sub", "bob-sub");
+  }
+
+  @Test
+  void faultThatMayPass_forNonUuidMessageId_doesNotLogIt(CapturedOutput output) throws Exception {
+    WebSocketSession session = connected("s1");
+    doAnswer(call -> when(session.isOpen()).thenReturn(false)).when(session).close(any());
+    doThrow(new CannotCreateTransactionException("down")).when(useCase).route(any(), any());
+
+    handler.handleTextMessage(session, frameWithMessageId(FORGED_ID_JSON));
+
+    assertThat(output.getAll()).contains("(not a UUID)").doesNotContain("forged");
+  }
+
+  /** Whatever is thrown, Spring closes for with 1011, if the session is still open. */
+  @Test
+  void closeWith4503Fails_faultIsLeftToSpringToCloseFor() throws Exception {
+    WebSocketSession session = connected("s1");
+    doThrow(new IOException("unreachable")).when(session).close(any());
+    var outage = new CannotCreateTransactionException("no connection");
+    doThrow(outage).when(useCase).route(any(), any());
+    var recorded = new CopyOnWriteArrayList<Throwable>();
+
+    assertThatThrownBy(() -> observedBy(recorded).handleTextMessage(session, frame()))
+        .isSameAs(outage);
+    assertThat(recorded).containsExactly(outage);
+  }
+
+  @Test
+  void sessionNoLongerRegistered_faultThatMayPass_isLeftToSpringToCloseFor() throws Exception {
+    WebSocketSession session = authenticatedSession();
     var outage = new CannotCreateTransactionException("no connection");
     doThrow(outage).when(useCase).route(any(), any());
 
     assertThatThrownBy(() -> handler.handleTextMessage(session, frame())).isSameAs(outage);
-
-    verify(session).close(argThat(status -> status.getCode() == 4503));
-    verify(session, never()).sendMessage(any());
   }
 
   /** Spring closes with 1011 whatever the handler throws and did not close for. */
@@ -299,29 +348,8 @@ class MessageWebSocketHandlerTest {
         "{" + INT_FIELDS + "\"toSub\":\"marker\"} | ciphertext is missing or not base64"
       })
   void unreadableFrame_failsWithFixedMessage_alsoInTheObservation(String frame, String expected) {
-    var recorded = new AtomicReference<Throwable>();
-    var observations = ObservationRegistry.create();
-    observations
-        .observationConfig()
-        .observationHandler(
-            new ObservationHandler<Observation.Context>() {
-              @Override
-              public void onError(Observation.Context context) {
-                recorded.set(context.getError());
-              }
-
-              @Override
-              public boolean supportsContext(Observation.Context context) {
-                return true;
-              }
-            });
-    var observed =
-        new MessageWebSocketHandler(
-            useCase,
-            registry,
-            new SessionFrameSender(),
-            JsonMapper.builder().build(),
-            observations);
+    var recorded = new CopyOnWriteArrayList<Throwable>();
+    var observed = observedBy(recorded);
 
     Throwable thrown =
         catchThrowable(
@@ -333,8 +361,29 @@ class MessageWebSocketHandlerTest {
         .hasMessage(expected)
         .hasNoCause()
         .hasNoSuppressedExceptions();
-    assertThat(recorded.get()).isSameAs(thrown);
+    assertThat(recorded).containsExactly(thrown);
     verifyNoInteractions(useCase);
+  }
+
+  /** A handler whose observations add each error they are given to this list. */
+  private MessageWebSocketHandler observedBy(List<Throwable> recorded) {
+    var observations = ObservationRegistry.create();
+    observations
+        .observationConfig()
+        .observationHandler(
+            new ObservationHandler<Observation.Context>() {
+              @Override
+              public void onError(Observation.Context context) {
+                recorded.add(context.getError());
+              }
+
+              @Override
+              public boolean supportsContext(Observation.Context context) {
+                return true;
+              }
+            });
+    return new MessageWebSocketHandler(
+        useCase, registry, new SessionFrameSender(), JsonMapper.builder().build(), observations);
   }
 
   private TextMessage frameWithMessageId(String jsonMessageId) {

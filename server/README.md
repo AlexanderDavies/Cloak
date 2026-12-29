@@ -143,8 +143,9 @@ validation yields one per field). `traceId` is on every body and also returned a
 or generates one). Error `message`s are sanitised, stable text — never stack traces, SQL,
 ciphertext, or PII. While the database cannot be reached or cannot answer for now (`DeliveryOutages`), every endpoint that
 needs it answers 503 with the code `DEPENDENCY_UNAVAILABLE`, after 3 s when no connection can be had; the same request may
-be sent again. The advice logs one warning for each such request, with the route (`/v1/keys/{sub}`, never the `sub`) and the
-exception's class. Any other fault is a 500 `INTERNAL_ERROR`, logged with its stack trace
+be sent again. The advice logs one warning for each such request, with the route (`/v1/keys/{sub}`, never the `sub`), the
+exception's class and the SQLState if there is one: 08001 is a database that cannot be reached, 57014 a slow statement,
+55P03 a lock. Any other fault is a 500 `INTERNAL_ERROR`, logged with its stack trace
 (`DatabaseOutageIntegrationTest`). Auth failures (401/403) emit the same envelope from the Spring Security
 entry point / access-denied handler. A 401 also carries `WWW-Authenticate` (RFC 6750), set by
 Spring's bearer entry point. With no token it is `Bearer resource_metadata="…"`, the URL of the open
@@ -290,6 +291,10 @@ ciphertext that is not base64, an id that is not a UUID) or one that could not b
 |------------|-----|-------------------|
 | 4503 (private: Apple's URLSession reports the registered 1013 as 1005, "no code") | It may pass: the database cannot be reached or drops the connection, no connection is free, a statement or lock timeout, a deadlock or serialization failure (`DeliveryOutages`) | Keeps the message and sends it again later with the same id |
 | 1011 | Anything else: a missing right, a broken constraint, a bug, and also a frame that cannot be read or an id that is not a UUID | Counts a failed try |
+
+For a 4503 the server logs one warning with the message id, the exception's class and the SQLState, under the frame's
+trace id; the frame's span and timer (`cloak.ws.ingest`) carry the error. If the connection cannot be closed with 4503, it
+is closed with 1011. Spring logs a 1011 as an error with a stack trace.
 
 Receipts and deliveries share each session through Spring's `ConcurrentWebSocketSessionDecorator` (send limit 10 s,
 buffer 512 KiB). The limits are checked only when a frame is sent while another write is under way; a session found over

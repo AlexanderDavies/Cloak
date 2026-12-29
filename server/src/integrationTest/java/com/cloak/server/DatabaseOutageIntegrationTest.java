@@ -18,12 +18,14 @@ import com.cloak.server.port.output.message.MessageOutboxPort.OutboxEntry;
 import com.cloak.server.port.output.message.MessagePublisherPort;
 import com.cloak.server.port.output.message.MessageRepositoryPort;
 import com.cloak.server.support.DeadLetterTopic;
+import com.cloak.server.support.IngestTrace;
 import com.cloak.server.support.IntegrationTestBase;
 import com.cloak.server.support.OutboundTopic;
 import com.cloak.server.support.Tokens;
 import com.github.dockerjava.api.DockerClient;
 import com.zaxxer.hikari.HikariDataSource;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.observation.ObservationRegistry;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.ServerSocket;
@@ -112,6 +114,7 @@ class DatabaseOutageIntegrationTest extends IntegrationTestBase {
   @Autowired TransactionTemplate tx;
   @Autowired JdbcTemplate jdbc;
   @Autowired MeterRegistry meters;
+  @Autowired ObservationRegistry observations;
   @Autowired JsonMapper json;
   @Autowired DataSource pool;
   @LocalServerPort int port;
@@ -235,13 +238,14 @@ class DatabaseOutageIntegrationTest extends IntegrationTestBase {
     alice.send(before.value());
     alice.awaitReceipts(accepted(before));
     var invalid = UUID.randomUUID().toString();
+    var behind = UUID.randomUUID().toString();
     String early;
 
     docker.stopContainerCmd(DATABASE.getContainerId()).exec();
     try {
       alice.sendInvalid(invalid);
       alice.send(during.value());
-      alice.send(UUID.randomUUID().toString()); // behind the one that fails: not looked at
+      alice.send(behind); // behind the one that fails: not looked at
 
       assertThat(alice.awaitClose()).isEqualTo(CANNOT_STORE_NOW);
       assertThat(alice.receipts()).containsExactly(accepted(before), invalid + " rejected");
@@ -258,11 +262,11 @@ class DatabaseOutageIntegrationTest extends IntegrationTestBase {
       awaitDatabaseAnswers();
     }
 
-    // One for each session, so the frame behind the first was not tried. Of these two only, as the
-    // line of the test before may still come: Spring logs a failure after the close.
-    var both = List.of(alice.serverSession(), early);
-    await().atMost(PATIENCE).until(() -> failedSessions(output).containsAll(both));
-    assertThat(failedSessions(output)).filteredOn(both::contains).containsExactlyElementsOf(both);
+    // One for each time it was sent, and none for the frame behind it.
+    assertThat(notStored(during.value(), output)).hasSize(2);
+    assertThat(notStored(behind, output)).isEmpty();
+    // Nothing from Spring, which would log each failure with a stack trace and no trace id.
+    assertThat(failedSessions(output)).doesNotContain(alice.serverSession(), early);
     assertThat(messages.find(during)).isEmpty();
     Alice again = connectAlice();
     again.send(during.value());
@@ -288,15 +292,31 @@ class DatabaseOutageIntegrationTest extends IntegrationTestBase {
   }
 
   @Test
-  void lockThatIsNotFreeInTime_connectionClosesWith4503() throws Exception {
+  void lockThatIsNotFreeInTime_connectionClosesWith4503_andOneWarningIsInTheTrace(
+      CapturedOutput output) throws Exception {
     Alice alice = connectAlice();
+    var trace = IngestTrace.ofNextFrame(observations);
     try (var admin = admin()) {
       lockMessages(admin);
       alice.send(during.value());
 
       assertThat(alice.awaitClose()).isEqualTo(CANNOT_STORE_NOW);
     }
+    assertThat(notStored(during.value(), output))
+        .singleElement()
+        .asString()
+        .contains("\"WARN\"", "\"traceId\":\"" + trace.id() + "\"", "Exception, SQLState 55P03")
+        .doesNotContain("stack_trace", "encrypted_message", alice.sub(), recipient);
     assertThat(alice.receipts()).isEmpty();
+  }
+
+  /** The server's lines about a message it could not store for now. */
+  private static List<String> notStored(String messageId, CapturedOutput output) {
+    return output
+        .getAll()
+        .lines()
+        .filter(line -> line.contains("Message " + messageId + " cannot be stored for now"))
+        .toList();
   }
 
   /** The rollback then fails as well, and must not take the place of the first failure. */
@@ -556,7 +576,7 @@ class DatabaseOutageIntegrationTest extends IntegrationTestBase {
         .filteredOn(line -> line.contains("GlobalExceptionHandler"))
         .singleElement()
         .asString()
-        .contains("\"WARN\"", " " + route + ":", "Exception");
+        .contains("\"WARN\"", " " + route + ":", "Exception, SQLState ");
   }
 
   /** The container's superuser, in a transaction. */

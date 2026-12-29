@@ -8,6 +8,7 @@ import com.cloak.server.usecase.DeviceNotFoundException;
 import com.cloak.server.usecase.UpstreamRejectedException;
 import com.cloak.server.usecase.UserNotFoundException;
 import java.lang.reflect.Method;
+import java.sql.SQLException;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -296,12 +297,17 @@ class GlobalExceptionHandlerTest {
   }
 
   @Test
-  void databaseOutage_returns503_likeAnyDependency() {
-    var outage = new CannotCreateTransactionException("connection to db:5432 refused");
+  void databaseOutage_returns503_likeAnyDependency(CapturedOutput output) {
+    var outage =
+        new CannotCreateTransactionException(
+            "connection to db:5432 refused", new SQLException("refused", "08001"));
 
     ResponseEntity<WrappedResponse<Void>> response = handler.onUnexpected(outage, request);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+    assertThat(output.getAll())
+        .contains("CannotCreateTransactionException, SQLState 08001")
+        .doesNotContain("refused");
     assertThat(response.getBody().errors())
         .isEqualTo(
             handler
