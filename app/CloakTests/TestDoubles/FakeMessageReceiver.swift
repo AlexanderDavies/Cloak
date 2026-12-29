@@ -1,5 +1,4 @@
 import Foundation
-import GRDB
 import os
 @testable import Cloak
 
@@ -49,22 +48,5 @@ extension ConversationListViewModel {
                      settleDelay: Duration = ConversationListViewModel.settleDelay) {
         self.init(repository: repository, backlogSync: backlogSync, unopened: FakeUnopenedMessages(),
                   settleDelay: settleDelay)
-    }
-}
-
-extension MessageCrypting {
-    /// The fakes only encrypt: received messages go to a ``MessageReceiving``.
-    func open<T>(_ ciphertext: Data, type: SignalMessageType, from senderSub: String, deviceId: UInt32,
-                 saving: (Data, Database) throws -> T) throws -> T {
-        throw OpensNothing()
-    }
-}
-
-private struct OpensNothing: Error {}
-
-extension MessageCrypto {
-    /// Opens a message without saving it.
-    func decrypt(_ ciphertext: Data, type: SignalMessageType, from senderSub: String, deviceId: UInt32) throws -> Data {
-        try open(ciphertext, type: type, from: senderSub, deviceId: deviceId) { plaintext, _ in plaintext }
     }
 }

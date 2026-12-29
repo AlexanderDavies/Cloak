@@ -11,24 +11,19 @@ struct EncryptedPayload: Sendable {
     let recipientIdentityKey: Data
 }
 
-/// Encrypts and decrypts Signal messages for a single local device (app/CLAUDE.md encryption boundary).
+/// Encrypts Signal messages for a single local device (app/CLAUDE.md encryption boundary).
 ///
 /// The first outbound message to a new peer is a `PreKeySignalMessage` (type == `.preKey`);
 /// subsequent messages use the normal Double-Ratchet path (type == `.normal`). Recipients branch
 /// on the envelope's `messageType` field (from ``SignalMessageType``) to choose the decrypt path.
 ///
 /// - Important: A PQXDH session must be established in `store` (via ``SessionEstablisher``)
-///   before `encrypt` is called. Opening a `.preKey` message establishes the
-///   inbound session on the recipient's side as a side-effect.
+///   before `encrypt` is called.
 protocol MessageCrypting: Sendable {
     func encrypt(_ plaintext: Data, to recipientSub: String, deviceId: UInt32) throws -> EncryptedPayload
-    /// Decrypts a message and hands its plaintext to `saving`, all in one transaction: when any step throws, nothing
-    /// has changed and the same ciphertext still opens.
-    func open<T>(_ ciphertext: Data, type: SignalMessageType, from senderSub: String, deviceId: UInt32,
-                 saving: (Data, Database) throws -> T) throws -> T
 }
 
-/// Real ``MessageCrypting`` implementation backed by a ``SignalKeyStore``.
+/// Real ``MessageCrypting`` implementation backed by a ``SignalKeyStore``, which also decrypts for ``MessageReceiver``.
 struct MessageCrypto: MessageCrypting {
     /// The Signal key store for this device — used as identity, session, prekey, and Kyber store.
     let store: SignalKeyStore
@@ -68,20 +63,9 @@ struct MessageCrypto: MessageCrypting {
 
     // MARK: - Decrypt
 
-    func open<T>(_ ciphertext: Data, type: SignalMessageType, from senderSub: String, deviceId: UInt32,
-                 saving: (Data, Database) throws -> T) throws -> T {
-        try store.exclusively {
-            try store.database.write { connection in
-                let plaintext = try decrypt(
-                    ciphertext, type: type, from: senderSub, deviceId: deviceId, in: connection)
-                return try saving(plaintext, connection)
-            }
-        }
-    }
-
     /// Decrypts a Signal ciphertext received from `senderSub`/`deviceId` as part of the caller's transaction, which
     /// must run inside ``SignalKeyStore/exclusively(_:)`` and also save the plaintext: decrypting spends the message's
-    /// key.
+    /// key. Decrypting a `.preKey` message also establishes the inbound session.
     ///
     /// - Parameters:
     ///   - ciphertext: Raw ciphertext bytes (the `ciphertext` field of an ``EncryptedPayload``).
