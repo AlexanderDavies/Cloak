@@ -21,7 +21,7 @@ Swift Testing. No new dependency.
 
 | Input | Version | Commit |
 |-------|---------|--------|
-| `docs/specs/changes/2026-12-29-offline-delivery-app/design.md` | 1.2 | `17dfe7189520` |
+| `docs/specs/changes/2026-12-29-offline-delivery-app/design.md` | 1.2 | `27258286843e` |
 | `docs/specs/changes/2026-12-29-offline-delivery-app/specs/messaging/spec.md` | — | `df5fffc8a9dc` |
 | `docs/specs/changes/2026-12-29-offline-delivery-app/specs/message-history/spec.md` | — | `28b650fa06d1` |
 | `docs/specs/capabilities/messaging/spec.md` | — | `28b650fa06d1` |
