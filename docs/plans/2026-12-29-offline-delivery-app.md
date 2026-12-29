@@ -163,6 +163,7 @@ Swift Testing. No new dependency.
 |------|------|------|
 | 2026-12-29 | deviation | The design says that libsignal works on a staging store when receiving. The plan gives it a store on the open transaction's connection instead: the same all-or-nothing result, and it can load any prekey a message names. |
 | 2026-12-29 | deviation | Task 2: `MessageCrypting.open(…saving:)` was not kept. `MessageReceiver` looks for the id in the same transaction, so it uses `MessageCrypto.decrypt(…, in:)`, and `MessageCrypting` only encrypts. |
+| 2026-12-29 | deviation | Task 3: `ConfirmationStore` gives and takes `PendingConfirmation` (id and copies), so an answer removes only what was asked and a copy that arrives meanwhile is confirmed again. `MessageReceiver` uses `crypto.store.database` and takes no database. |
 
 ---
 
