@@ -382,9 +382,9 @@ nothing checks the key it names, yet libsignal saves that key. A dishonest serve
 - The stored key is then no longer the session's, so libsignal refuses to encrypt.
 
 Sending recovers from this as it does when the server refuses a message for a contact's old key. The app fetches the
-contact's bundle, starts a new session with `replaceSession` and sends the message, with at most one fetch and one
-second try per message; then the message fails. This gives the server nothing new, because it can refuse any message
-anyway.
+contact's bundle, starts a new session with `replaceSession` and sends the message again. It does so once for each
+message: refused again, the message shows "Not sent" and goes out again only when the user asks. This gives the server
+nothing new, because it can refuse any message anyway.
 
 Accepting new keys keeps the chat working, but the change is then the only sign of a takeover: whoever controls the
 contact's account, or the server, can offer new keys too. Cloak has no way to compare keys yet.
@@ -422,11 +422,26 @@ sequenceDiagram
     Note over B: each mk used once, then deleted (forward secrecy)
     Note over B: turn → new DH pub, reseed root (post-compromise security)
     B->>A: msg3  (new DH pub, mk3)
-    A->>B: msg4  (new DH pub, mk5)
+    A->>B: msg4  (new DH pub, mk4)
 ```
 
 The ratchet also tolerates **out-of-order / missing messages** by caching skipped message
 keys — also part of Slice 3.
+
+**Sending again.** Every try encrypts the message anew, so each uses a message key of its own, and the tries carry the
+same `messageId`. The server keeps one copy, and the recipient's app skips an id it has stored without decrypting it. The
+keys of copies that never arrive are missing messages like any other.
+
+**A session without an answer.** libsignal refuses to encrypt with a session that the contact has never answered once it
+is 30 days old. The app then fetches the contact's bundle and runs the handshake again, which uses up another one-time
+prekey. A session that cannot be read does not count as a missing one, because a passing read error must not replace a
+working session: the try fails and is repeated.
+
+**Receiving is one transaction.** Decrypting spends the message key, so a crash between decrypting and saving would lose
+the message. The app therefore looks for a stored copy, decrypts, saves the message and queues its confirmation in one
+database transaction, which libsignal's stores read and write through too. If any part of the store fails, all of it is
+rolled back, the ratchet included, and the app fetches the message again. A message that cannot be opened leaves the
+ratchet unchanged too. Live and fetched messages take the same path.
 
 > **Why this forces encrypted-at-rest storage on the device.** To decrypt a message you
 > receive while the conversation has moved on, and to display conversation history, the
@@ -484,13 +499,15 @@ sequenceDiagram
     K->>WS2: consumer learns which message to deliver
     PG->>WS2: reads the stored message
     WS2-->>B: delivery frame to Bob's open session(s) (adds server-stamped fromSub)
-    Note over B: libsignal decrypt (path chosen by messageType) → plaintext, saved in SQLCipher
-    B->>PG: POST /v1/messages/saved: the server deletes its copy (the app calls it from Feature 4, part 2)
+    Note over B: libsignal decrypt (path chosen by messageType) → plaintext, saved in SQLCipher in the same transaction
+    B->>PG: POST /v1/messages/saved: the server deletes its copy
 ```
 
 If Bob is offline, the message waits in Postgres and his app fetches it later with `GET /v1/messages`. Once he has decrypted a
 message, its key is used up (§7), so the server's copy helps nobody and only records who wrote to whom. That
-is why it is deleted as soon as his device confirms it, and after 30 days in any case.
+is why it is deleted as soon as his device confirms it, and after 30 days in any case. His app confirms a message in
+the transaction that saves it. If it can never open one, it tells him first and confirms afterwards, because the server's
+copy is then the last.
 
 **What each store holds, and for how long:**
 
@@ -639,7 +656,7 @@ flowchart TB
 | Last-resort Kyber prekey (PQXDH) end-to-end | PQXDH amendment (within Slice 2) | ✅ Done |
 | Double Ratchet, persisted/restored history, out-of-order tolerance | Slice 3 | ✅ Done |
 | Offline delivery, server: outbox, dead letters, deletion once saved or after 30 days | Slice 4, part 1 | ✅ Done |
-| Offline delivery, app: resending, reconnecting, confirming saved messages | Slice 4, part 2 | ⬜ Upcoming |
+| Offline delivery, app: resending, reconnecting, confirming saved messages | Slice 4, part 2 | ✅ Done |
 | Multi-device fan-out | Slice 5 | ⬜ Upcoming |
 | One-time Kyber prekeys, prekey replenishment, key rotation, revocation | Slice 9 | ⬜ Upcoming |
 

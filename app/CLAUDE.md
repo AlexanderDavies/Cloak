@@ -86,10 +86,13 @@ no `Cloak-Tests` simulator (`.test-simulator`), no UI-test target, and `scripts/
 - Callers see `Data` in and ciphertext out; no libsignal type appears above the boundary. No custom crypto.
 - libsignal's identity, prekey, signed-prekey, Kyber-prekey and session stores are backed by GRDB + SQLCipher; the DB
   passphrase is in the Keychain. Private keys never leave the device and are never uploaded.
-- **Decrypt once, persist immediately.** The Double Ratchet deletes a message key after decrypting, so a decrypted
-  message is persisted to the encrypted store at once and never re-decrypted. A failed decrypt is permanent: the
-  backlog skips it and tells the user how many were lost; only a local, retryable failure (a write, a dedupe read)
-  may stop the queue for a retry.
+- **Decrypt and save in one transaction.** The Double Ratchet deletes a message key after decrypting, so looking for a
+  stored copy, decrypting, saving the message and queueing its confirmation are one database transaction
+  (`MessageReceiver`), for live and fetched messages alike. A stored message is never decrypted again. A failed decrypt is
+  permanent: the message is skipped, recorded and counted for the user. A failure of the store, also inside libsignal's
+  stores, never counts as one: everything is rolled back and the message is fetched again. Telling the user of a message
+  that cannot be opened is what allows its confirmation, after which the server deletes the last copy. So never call
+  `markTold` for a notice that was not in sight: go through `NoticeTelling`, which waits for a whole second in sight.
 - Plaintext never crosses the boundary outward: not to the transport, a log, a metric or a crash report. A type that
   holds decrypted content never also holds a network or logging collaborator.
 - Display order comes from the sender's `sentAt` inside the encrypted payload, never a server timestamp.
