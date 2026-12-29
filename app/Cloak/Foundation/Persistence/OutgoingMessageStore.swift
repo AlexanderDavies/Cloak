@@ -8,7 +8,7 @@ struct QueuedMessage: Equatable, Sendable {
     let sentAt: Date
     /// When it last joined the queue.
     let queuedAt: Date
-    /// How often sending it was started since it joined.
+    /// How many tries to send it have failed since it joined.
     let tries: Int
 }
 
@@ -18,7 +18,8 @@ protocol OutgoingMessageStore: Sendable {
     func enqueue(_ message: StoredMessage) throws
     /// In the order to send them.
     func queued() throws -> [QueuedMessage]
-    /// Returns the new count.
+    /// Counts a failed try of a message in the queue and returns the new count. Returns 0, and counts nothing, for any
+    /// other message.
     func recordTry(messageId: String) throws -> Int
     /// Takes a message out of the queue with its outcome, and returns whether that changed it. A message the server has
     /// is `sent` whatever was thought of it before; `failed` and `rejected` apply only to a `sending` one.

@@ -1,7 +1,7 @@
 import Foundation
 import OSLog
 
-/// Sets up the encrypted session with one contact, for one connection's messages.
+/// Sets up the encrypted session with one contact.
 @MainActor
 final class SessionSetup {
     private static let log = Log.logger(category: "conversation")
@@ -52,12 +52,20 @@ final class SessionSetup {
             isEstablished = true
             return replacedKey
         } catch {
-            establishing = nil  // allow a later send to retry establishment
+            // Allow a later send to retry establishment. It may have begun already, after a ``cancelFetch()``.
+            if establishing == task { establishing = nil }
             throw error
         }
     }
 
-    /// The connection has ended: no new session is set up from here on, not even with keys already being fetched.
+    /// Whoever asked for the session has given up. Keys that come after all are not used, and the next
+    /// ``ensure()`` fetches its own. A ``replace()`` is given up by cancelling its task.
+    func cancelFetch() {
+        establishing?.cancel()
+        establishing = nil
+    }
+
+    /// No new session is set up from here on, not even with keys already being fetched.
     func end() {
         hasEnded = true
         establishing?.cancel()
@@ -108,8 +116,9 @@ final class SessionSetup {
     }
 
     /// Call after every fetch, which can succeed although it was cancelled, with no suspension before the establisher
-    /// is called: the chat's next connection may have set up a session, which this one would replace.
+    /// is called: a later connection may have set up a session, which this one would replace.
     private func checkNotEnded() throws {
         guard !hasEnded else { throw WebSocketTransportError.notConnected }
+        try Task.checkCancellation()
     }
 }

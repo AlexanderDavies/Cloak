@@ -5,11 +5,12 @@ import Testing
 
 /// The outgoing queue: what waits to be sent, in which order, and how a message leaves it.
 struct OutgoingMessageStoreTests {
+    private let database: DatabaseQueue
     private let repository: GRDBMessageRepository
 
     init() throws {
-        repository = try GRDBMessageRepository(
-            database: EncryptedDatabase.open(path: ":memory:", passphrase: "test-pass"))
+        database = try EncryptedDatabase.open(path: ":memory:", passphrase: "test-pass")
+        repository = try GRDBMessageRepository(database: database)
     }
 
     private func message(
@@ -86,6 +87,19 @@ struct OutgoingMessageStoreTests {
         #expect(try repository.recordTry(messageId: "m1") == 1)
         #expect(try repository.recordTry(messageId: "M1") == 2)
         #expect(try repository.queued().map(\.tries) == [2])
+    }
+
+    /// 0 is not a number of tries: the message is not in the queue.
+    @Test(arguments: [MessageStatus.sent, .failed, .rejected])
+    func recordTry_messageNotQueued_changesNothing(status: MessageStatus) throws {
+        try enqueue("m1", endingAs: status)
+
+        #expect(try repository.recordTry(messageId: "m1") == 0)
+        #expect(try repository.recordTry(messageId: "unknown") == 0)
+
+        // Accepted or not, it did not count against the message.
+        let tries = try database.read { try Int.fetchOne($0, sql: "SELECT tries FROM message") }
+        #expect(tries == 0)
     }
 
     @Test(arguments: [MessageStatus.sending, .failed, .rejected])

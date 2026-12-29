@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 import Testing
 @testable import Cloak
 
@@ -6,277 +7,296 @@ import Testing
 /// keys as the real one does.
 @Suite(.timeLimit(.minutes(1))) @MainActor struct KeyChangeResendTests {
     @Test("spec:messaging/refused-message-is-sent-again")
-    func refusedMessage_isSentAgain_andTheContactOpensIt() async throws {
-        let chat = try KeyChangeScenario()
-        await chat.open()
+    func refused_isSentAgainWithNewKeys() async throws {
+        let chat = try KeyChangeQueue()
         let bob = try chat.bobReinstalls()
 
-        await (try chat.send("m1")).value
+        let id = try chat.test.add("m1")
+        await chat.test.wait(for: "m1 sent")
 
-        #expect(chat.writtenIds == ["m1", "m1"])
-        #expect(chat.transport.sent.last?.toIdentityKey == bob.identityKey.base64EncodedString())
-        #expect(chat.reports == ["m1 sent"])
-        #expect(try chat.storedStatuses() == [.sent])
+        #expect(chat.test.link.sent.map(\.messageId) == [id, id])
+        #expect(chat.test.link.sent.last?.toIdentityKey == bob.identityKey.base64EncodedString())
+        #expect(chat.test.reports == ["m1 sending", "m1 sent"])
+        #expect(chat.test.status(id) == .sent)
+        #expect(chat.test.keysReplaced == ["bob"])
 
-        await (try chat.send("m2")).value
+        try chat.test.add("m2")
+        await chat.test.wait(for: "m2 sent")
         #expect(try chat.server.openStored() == ["m1", "m2"])
         #expect(chat.server.fetches.count == 1)
         #expect(try chat.alice.store.changes(peerSub: "bob").count == 1)
-        #expect(chat.clock.sleeping < 1)
     }
 
-    enum Moment: CaseIterable { case beforeTheRefusal, duringTheFetch }
-
-    @Test("spec:messaging/refused-after-leaving-the-chat", arguments: Moment.allCases)
-    func refusedAfterLeaving_isStillSentAgain(moment: Moment) async throws {
-        let chat = try KeyChangeScenario()
-        await chat.open()
+    @Test("spec:messaging/several-waiting-messages-keep-their-order")
+    func severalWaiting_fetchKeysOnce_andKeepOrder() async throws {
+        let chat = try KeyChangeQueue()
+        chat.test.queue.connectionLost(.lost)
         try chat.bobReinstalls()
-        chat.server.holdsFetches = true
-        let sends = try await chat.sendWithoutReceipts("m1")
+        let ids = try ["m1", "m2", "m3"].map { try chat.test.add($0) }
 
-        if moment == .beforeTheRefusal { chat.connection.leave() }
-        await chat.giveReceipts()
-        await chat.server.fetches.wait(for: 1)
-        if moment == .duringTheFetch { chat.connection.leave() }
-        await settle()
-        #expect(try chat.storedStatuses() == [.sending])
-        #expect(chat.transport.disconnects.isEmpty)
-        #expect(chat.background.ended.isEmpty)
+        chat.test.queue.connectionOpened()
+        await chat.test.wait(for: "m3 sent")
 
-        chat.server.releaseFetch()
-        await sends[0].value
-
-        #expect(try chat.server.openStored() == ["m1"])
-        #expect(try chat.storedStatuses() == [.sent])
-        await chat.background.ended.wait(for: 1)
-        #expect(chat.transport.disconnects.count == 1)
-    }
-
-    // MARK: - Order
-
-    @Test("spec:messaging/several-refused-messages-keep-their-order")
-    func severalRefused_fetchOnce_andKeepTheirOrder() async throws {
-        let chat = try KeyChangeScenario()
-        await chat.open()
-        try chat.bobReinstalls()
-        let sends = try await chat.sendWithoutReceipts("m1", "m2", "m3")
-
-        await chat.giveReceipts()
-        for send in sends { await send.value }
-
-        #expect(chat.writtenIds == ["m1", "m2", "m3", "m1", "m2", "m3"])
+        #expect(chat.test.link.sent.map(\.messageId) == [ids[0]] + ids)
         #expect(chat.server.fetches.count == 1)
         #expect(try chat.server.openStored() == ["m1", "m2", "m3"])
-        #expect(try chat.storedStatuses() == [.sent, .sent, .sent])
     }
 
     @Test func messageTypedDuringTheFetch_goesOutLast() async throws {
-        let chat = try KeyChangeScenario()
-        await chat.open()
+        let chat = try KeyChangeQueue()
         try chat.bobReinstalls()
         chat.server.holdsFetches = true
-        var sends = [try chat.send("m1")]
+        try chat.test.add("m1")
         await chat.server.fetches.wait(for: 1)
 
-        sends.append(try chat.send("m2"))
-        sends.append(try chat.send("m3"))
-        await settle()
-        #expect(chat.writtenIds == ["m1"])
-        #expect(try chat.storedStatuses() == [.sending, .sending, .sending])
-
+        try chat.test.add("m2")
+        #expect(chat.test.link.writes.count == 1)
         chat.server.releaseFetch()
-        for send in sends { await send.value }
+        await chat.test.wait(for: "m2 sent")
 
-        #expect(chat.writtenIds == ["m1", "m1", "m2", "m3"])
-        #expect(try chat.server.openStored() == ["m1", "m2", "m3"])
+        #expect(try chat.server.openStored() == ["m1", "m2"])
         #expect(chat.server.fetches.count == 1)
     }
 
     // MARK: - Limits
 
     @Test("spec:messaging/second-refusal-fails-the-message")
-    func refusedTwice_fails_andIsNotSentAThirdTime() async throws {
-        let chat = try KeyChangeScenario()
-        await chat.open()
+    func secondRefusal_isNotSent() async throws {
+        let chat = try KeyChangeQueue()
         try chat.bobReinstalls()
         chat.server.refusesEverything = true
 
-        await (try chat.send("m1")).value
-        await settle()
+        let id = try chat.test.add("m1")
+        await chat.test.wait(for: "m1 failed")
 
-        #expect(chat.writtenIds == ["m1", "m1"])
+        #expect(chat.test.link.writes.count == 2)
         #expect(chat.server.fetches.count == 1)
-        #expect(chat.reports == ["m1 failed"])
-        #expect(try chat.storedStatuses() == [.failed])
+        #expect(chat.test.status(id) == .failed)
+        #expect(chat.test.queue.currentTry(to: "bob") == nil)
+
+        // By hand it has a fetch of its own again.
+        chat.server.refusesEverything = false
+        try chat.bobReinstalls()
+        try chat.test.queue.tryAgain(id)
+        await chat.test.wait(for: "m1 sent")
+        #expect(chat.server.fetches.count == 2)
     }
 
-    @Test("spec:messaging/unavailable-new-keys-fail-the-message")
-    func unavailableKeys_failTheMessage() async throws {
-        let chat = try KeyChangeScenario()
-        await chat.open()
+    @Test func refusals_areNoTries() async throws {
+        let chat = try KeyChangeQueue()
         try chat.bobReinstalls()
         chat.server.holdsFetches = true
-        chat.server.isUnavailable = true
-        let refused = try await chat.sendWithoutReceipts("m1", "m2")
-        await chat.giveReceipts()
+        let id = try chat.test.add("m1")
         await chat.server.fetches.wait(for: 1)
-        let held = try chat.send("m3")
-        await settle()
+        #expect(try chat.test.tries(id) == 0)
 
+        chat.server.withholdsReceipts = true
         chat.server.releaseFetch()
-        for send in refused { await send.value }
-        #expect(chat.reports == ["m1 failed", "m2 failed"])
+        await chat.test.link.writes.wait(for: 2)
+        await chat.test.waitUntilAsleep()
+        #expect(try chat.test.tries(id) == 0)
+    }
 
-        // The one held back goes on, is refused itself, and finds the keys.
-        await chat.server.fetches.wait(for: 2)
+    @Test("spec:messaging/unavailable-new-keys-are-tried-again")
+    func keysUnavailable_isAFailedTry() async throws {
+        let chat = try KeyChangeQueue()
+        try chat.bobReinstalls()
+        chat.server.isUnavailable = true
+        let id = try chat.test.add("m1")
+        await chat.server.fetches.wait(for: 1)
+        await chat.test.waitUntilAsleep()
+        #expect(try chat.test.tries(id) == 1)
+        #expect(chat.test.queue.state(of: id) == .sending)
+
         chat.server.isUnavailable = false
-        chat.server.releaseFetch()
-        await held.value
+        chat.test.clock.advance(by: .seconds(10))
+        await chat.test.wait(for: "m1 sent")
 
-        #expect(try chat.storedStatuses() == [.failed, .failed, .sent])
-        #expect(chat.writtenIds == ["m1", "m2", "m3", "m3"])
-        #expect(try chat.server.openStored() == ["m3"])
+        #expect(try chat.server.openStored() == ["m1"])
     }
 
     @Test("spec:messaging/forged-new-keys-are-not-trusted", arguments: ForgedSignature.allCases)
-    func forgedNewKeys_failTheMessage_andKeepKeyAndSession(forgery: ForgedSignature) async throws {
-        let chat = try KeyChangeScenario()
-        await chat.open()
+    func forgedKeys_changeNothingStored(forgery: ForgedSignature) async throws {
+        let chat = try KeyChangeQueue()
         try chat.bobReinstalls()
         chat.server.forgery = forgery
         chat.server.holdsFetches = true
-        let send = try chat.send("m1")
+        let id = try chat.test.add("m1")
         await chat.server.fetches.wait(for: 1)
         let before = try chat.alice.trustState(of: "bob")
 
         chat.server.releaseFetch()
-        await send.value
+        await chat.test.waitUntilAsleep()
 
         #expect(chat.sessions.replacements.count == 1)
-        #expect(chat.reports == ["m1 failed"])
-        #expect(chat.writtenIds == ["m1"])
+        #expect(try chat.test.tries(id) == 1)
+        #expect(chat.test.link.writes.count == 1)
+        #expect(chat.test.keysReplaced.isEmpty)
         #expect(try chat.alice.trustState(of: "bob") == before)
     }
 
-    @Test("spec:message-history/late-refusal-leaves-the-message-failed")
-    func lateRefusal_staysFailed_andIsNotSentAgain() async throws {
-        let chat = try KeyChangeScenario()
-        await chat.open()
+    /// The session may have been replaced since, by the try over the new connection.
+    @Test func keysFetchedForAnEarlierConnection_areNotUsed() async throws {
+        let chat = try KeyChangeQueue()
         try chat.bobReinstalls()
-        let send = try await chat.sendWithoutReceipts("m1")[0]
-        chat.clock.advance(by: .seconds(10))
-        await send.value
+        chat.server.holdsFetches = true
+        let id = try chat.test.add("m1")
+        await chat.server.fetches.wait(for: 1)
+        let earlier = chat.test.queue.currentTry(to: "bob")
+        let before = try chat.alice.trustState(of: "bob")
 
-        await chat.giveReceipts()
+        chat.test.queue.connectionLost(.lost)
+        chat.server.releaseFetch()
+        await earlier?.value
+
+        #expect(chat.sessions.replacements.isEmpty)
+        #expect(try chat.alice.trustState(of: "bob") == before)
+        #expect(try chat.test.tries(id) == 0)
+        chat.server.holdsFetches = false
+        chat.test.queue.connectionOpened()
+        await chat.test.wait(for: "m1 sent")
+        #expect(try chat.server.openStored() == ["m1"])
+    }
+
+    /// The first write ends only after the message was refused and sent again: that says nothing about the second.
+    @Test(arguments: [true, false])
+    func refusedBeforeTheWriteReturns_onlyTheSecondWriteCounts(firstFails: Bool) async throws {
+        let chat = try KeyChangeQueue()
+        try chat.bobReinstalls()
+        chat.test.link.holds = true
+        chat.test.link.answer = { _ in nil }
+        let id = try chat.test.add("m1")
+        await chat.test.link.writes.wait(for: 1)
+        let first = chat.test.queue.currentTry(to: "bob")
+        chat.test.link.holds = false
+        chat.test.queue.handle(MessageReceipt(messageId: id, outcome: .recipientKeysChanged))
+        await chat.test.link.writes.wait(for: 2)
+        // The 24 hours, and the second write's receipt.
+        await chat.test.clock.sleeps.wait(for: 2)
+
+        chat.test.link.failsSends = firstFails
+        chat.test.link.release()
+        await first?.value
         await settle()
 
-        #expect(chat.reports == ["m1 failed"])
-        #expect(try chat.storedStatuses() == [.failed])
-        #expect(chat.writtenIds == ["m1"])
-        #expect(chat.server.fetches.isEmpty)
+        #expect(chat.test.clock.sleeps.count == 2)
+        #expect(chat.test.link.checks.isEmpty)
+        chat.test.queue.handle(MessageReceipt(messageId: id, outcome: .accepted))
+        #expect(chat.test.status(id) == .sent)
     }
 
     // MARK: - Other ways the keys change
 
     @Test func secondKeyChangeLater_isHandledToo() async throws {
-        let chat = try KeyChangeScenario()
-        await chat.open()
-        for messageId in ["m1", "m2"] {
+        let chat = try KeyChangeQueue()
+        for text in ["m1", "m2"] {
             try chat.bobReinstalls()
-            await (try chat.send(messageId)).value
+            try chat.test.add(text)
+            await chat.test.wait(for: "\(text) sent")
         }
 
-        #expect(chat.writtenIds == ["m1", "m1", "m2", "m2"])
-        #expect(chat.reports == ["m1 sent", "m2 sent"])
+        #expect(chat.test.link.writes.count == 4)
         #expect(chat.server.fetches.count == 2)
         #expect(try chat.server.openStored() == ["m1", "m2"])
     }
 
     /// The contact's own message brought the new key, and a session to answer with.
     @Test func refusedAfterTheContactWroteFirst_isSentAgainWithoutAFetch() async throws {
-        let chat = try KeyChangeScenario()
-        await chat.open()
+        let chat = try KeyChangeQueue()
         let bob = try chat.bobReinstalls()
-        let send = try await chat.sendWithoutReceipts("m1")[0]
+        _ = try await chat.addWithoutReceipt("m1")
         try bob.establisher.establishOutbound(with: chat.alice.bundle(oneTimePreKey: 1), recipientSub: "alice")
         #expect(try chat.alice.decrypt(try bob.encrypt("new phone", to: "alice"), from: "bob") == "new phone")
 
-        await chat.giveReceipts()
-        await send.value
+        chat.giveReceipts()
+        await chat.test.wait(for: "m1 sent")
 
         #expect(chat.server.fetches.isEmpty)
-        #expect(chat.reports == ["m1 sent"])
         #expect(try chat.server.openStored() == ["m1"])
     }
 
     /// The key they wrote with was swapped on the way: the second try cannot be encrypted, so the new keys are fetched.
     @Test func swappedKeyWhileWaitingForTheRefusal_isRecovered() async throws {
-        let chat = try KeyChangeScenario()
-        await chat.open()
+        let chat = try KeyChangeQueue()
         try chat.bobReinstalls()
-        let send = try await chat.sendWithoutReceipts("m1")[0]
+        _ = try await chat.addWithoutReceipt("m1")
         try chat.alice.storeStrayKey(for: "bob")
 
-        await chat.giveReceipts()
-        await send.value
+        chat.giveReceipts()
+        await chat.test.wait(for: "m1 sent")
 
         #expect(chat.server.fetches.count == 1)
-        #expect(chat.writtenIds == ["m1", "m1"])
-        #expect(chat.reports == ["m1 sent"])
+        #expect(chat.test.link.writes.count == 2)
         #expect(try chat.server.openStored() == ["m1"])
     }
 
     enum Finder: CaseIterable { case encrypting, firstSetUp }
 
     @Test("spec:messaging/stored-key-differs-from-the-session", arguments: Finder.allCases)
-    func storedKeyDiffersFromTheSession_isRecovered(finder: Finder) async throws {
-        let chat = try KeyChangeScenario()
-        await chat.open()
+    func storedKeyDiffers_fetchesOnce_andSends(finder: Finder) async throws {
+        let chat = try KeyChangeQueue()
         try chat.alice.storeStrayKey(for: "bob")
         if finder == .firstSetUp { try chat.alice.forgetSessions() }
 
-        await (try chat.send("m1")).value
-        await (try chat.send("m2")).value
+        try chat.test.add("m1")
+        try chat.test.add("m2")
+        await chat.test.wait(for: "m2 sent")
 
         #expect(chat.server.fetches.count == 1)
-        #expect(chat.reports == ["m1 sent", "m2 sent"])
-        #expect(chat.writtenIds == ["m1", "m2"])
+        #expect(chat.test.link.writes.count == 2)
         #expect(try chat.server.openStored() == ["m1", "m2"])
     }
 
-    /// The fetch and the try that recovery on this phone used are the message's only ones.
+    /// The fetch that recovery on this phone used is the message's only one.
     @Test(arguments: Finder.allCases)
-    func recoveredHere_thenRefused_fails(finder: Finder) async throws {
-        let chat = try KeyChangeScenario()
-        await chat.open()
+    func recoveredHere_thenRefused_isNotSent(finder: Finder) async throws {
+        let chat = try KeyChangeQueue()
         try chat.alice.storeStrayKey(for: "bob")
         if finder == .firstSetUp { try chat.alice.forgetSessions() }
         chat.server.refusesEverything = true
 
-        await (try chat.send("m1")).value
-        await settle()
+        try chat.test.add("m1")
+        await chat.test.wait(for: "m1 failed")
 
         #expect(chat.server.fetches.count == 1)
-        #expect(chat.writtenIds == ["m1"])
-        #expect(chat.reports == ["m1 failed"])
+        #expect(chat.test.link.writes.count == 1)
     }
 
     /// The first session with a contact is not a recovery, so a change right after it is still recovered from.
     @Test func refusedAfterAnOrdinaryFirstSetUp_isSentAgain() async throws {
-        let chat = try KeyChangeScenario()
-        await chat.open()
+        let chat = try KeyChangeQueue()
         try chat.alice.forgetSessions()
-        let send = try await chat.sendWithoutReceipts("m1")[0]
+        let id = try await chat.addWithoutReceipt("m1")
         #expect(chat.server.fetches.count == 1)
 
         chat.server.withheld = []
-        chat.transport.answer("m1", .recipientKeysChanged)
         try chat.bobReinstalls()
-        chat.server.withholdsReceipts = false
-        await send.value
+        chat.test.queue.handle(MessageReceipt(messageId: id, outcome: .recipientKeysChanged))
+        await chat.test.wait(for: "m1 sent")
 
         #expect(chat.server.fetches.count == 2)
-        #expect(chat.reports == ["m1 sent"])
+    }
+
+    // MARK: - Logging
+
+    /// Changed keys are expected and recovered from. A message that stays refused is an error.
+    @Test(arguments: [false, true])
+    func refusal_isLoggedAsAnError_unlessItIsRecoveredFrom(isRefusedAgain: Bool) async throws {
+        let chat = try KeyChangeQueue()
+        try chat.bobReinstalls()
+        chat.server.refusesEverything = isRefusedAgain
+        let start = Date()
+
+        let id = try chat.test.add("secret words")
+        await chat.test.wait(for: isRefusedAgain ? "secret words failed" : "secret words sent")
+
+        func lines(_ level: OSLogEntryLog.Level) throws -> [String] {
+            try logged(category: "conversation", level: level, since: start)
+                .filter { $0.contains(id) && $0.contains("efused") }
+        }
+        let refused = "Message refused messageId=\(id) outcome=recipientKeysChanged"
+        #expect(try lines(.notice) == (isRefusedAgain ? [refused, refused] : [refused]))
+        #expect(try lines(.error) == (isRefusedAgain ? ["Refused again messageId=\(id)"] : []))
+        #expect(try !logged(since: start).contains { $0.contains("secret words") })
     }
 }

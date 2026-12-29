@@ -108,7 +108,13 @@ conversation list:
    the device has no bubble, so it always shows "Your message couldn't be sent."
    `ServerConnection` (`Foundation/Network`) will replace these connections with one for the whole app, which connects
    again by itself after 1 to 30 seconds, or at once when the network returns, and pings the server every 30 seconds.
-   Nothing creates it yet.
+   `OutgoingQueue` will send over it. A message stays in the encrypted database until it has a result, waits while there
+   is no connection, and goes on after a relaunch. Each contact's messages go out one at a time, in order
+   (`OutgoingLane`), and no contact waits for another. A message without a receipt within 10 seconds, or whose keys could
+   not be fetched, is tried up to 5 times in about a minute; one 24 hours old is not sent. A refusal for changed keys is
+   not a failed try, but one straight after new keys were fetched ends the message. A message's time and text may be
+   40,000 bytes (`MessageContent.maximumSize`), so that every frame stays under the server's 64 KB.
+   Nothing creates either of them yet.
    When the server refuses a message because the contact has new keys, or the stored key is not the session's, the app
    fetches the new keys, starts a new session and sends the message again with the same id, still showing `sending`
    (`KeyChangeRecovery`). Each message gets one key fetch and one second try, then fails; refused messages keep their
@@ -159,7 +165,7 @@ Because a sign-out can close the database while other work still holds it, two r
 
 The same database also holds what offline delivery needs: the confirmations owed to the server
 (`pending_confirmation`, which nothing sends yet), the messages that cannot be opened (`unopened_message`) and room for
-the outgoing queue (columns of `message`, not used yet). The first opening with these tables notes every message already
+the outgoing queue (columns of `message`, which only the `OutgoingQueue` uses). The first opening with these tables notes every message already
 received as history still to be confirmed, and queues any left at "Sending…".
 
 Local encrypted history (GRDB `message` table in the same SQLCipher database as the keys) is

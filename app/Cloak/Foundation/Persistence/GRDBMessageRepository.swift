@@ -172,8 +172,9 @@ extension GRDBMessageRepository: OutgoingMessageStore {
     func recordTry(messageId: String) throws -> Int {
         try database.write { conn in
             try Int.fetchOne(conn, sql: """
-                UPDATE message SET tries = tries + 1 WHERE message_id = ? COLLATE NOCASE RETURNING tries
-                """, arguments: [messageId]) ?? 0
+                UPDATE message SET tries = tries + 1
+                WHERE message_id = ? COLLATE NOCASE AND status = ? RETURNING tries
+                """, arguments: [messageId, MessageStatus.sending.rawValue]) ?? 0
         }
     }
 

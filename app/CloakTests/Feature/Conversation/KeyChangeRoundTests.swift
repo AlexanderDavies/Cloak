@@ -3,9 +3,36 @@ import OSLog
 import Testing
 @testable import Cloak
 
-/// How a round of recovery overlaps with receipts, writes, deadlines and the end of the connection. The suite itself is
-/// in `KeyChangeResendTests.swift`; these are apart to keep it within the length limit.
-extension KeyChangeResendTests {
+/// How a round of recovery overlaps with receipts, writes, deadlines and the end of the ``ChatConnection``.
+@Suite(.timeLimit(.minutes(1))) @MainActor struct KeyChangeRoundTests {
+    enum Moment: CaseIterable { case beforeTheRefusal, duringTheFetch }
+
+    @Test("spec:messaging/refused-after-leaving-the-chat", arguments: Moment.allCases)
+    func refusedAfterLeaving_isStillSentAgain(moment: Moment) async throws {
+        let chat = try KeyChangeScenario()
+        await chat.open()
+        try chat.bobReinstalls()
+        chat.server.holdsFetches = true
+        let sends = try await chat.sendWithoutReceipts("m1")
+
+        if moment == .beforeTheRefusal { chat.connection.leave() }
+        await chat.giveReceipts()
+        await chat.server.fetches.wait(for: 1)
+        if moment == .duringTheFetch { chat.connection.leave() }
+        await settle()
+        #expect(try chat.storedStatuses() == [.sending])
+        #expect(chat.transport.disconnects.isEmpty)
+        #expect(chat.background.ended.isEmpty)
+
+        chat.server.releaseFetch()
+        await sends[0].value
+
+        #expect(try chat.server.openStored() == ["m1"])
+        #expect(try chat.storedStatuses() == [.sent])
+        await chat.background.ended.wait(for: 1)
+        #expect(chat.transport.disconnects.count == 1)
+    }
+
     /// The new keys are there before the second message has its answer, which can still be a refusal.
     @Test(arguments: [true, false])
     func newKeysBeforeEveryAnswer_nothingIsSentAgainUntilThen(isAnswered: Bool) async throws {

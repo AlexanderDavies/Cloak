@@ -60,9 +60,12 @@ extension MessageEnvelope {
     enum CodecError: Error { case encoding }
 
     /// JSON text for the WebSocket wire. Pure + testable (lives here, not in the URLSession adapter,
-    /// so the coverage gate exercises the contract — not platform glue).
+    /// so the coverage gate exercises the contract — not platform glue). Slashes are not escaped: base64 is full of
+    /// them, and the server limits a frame's length.
     func jsonText() throws -> String {
-        guard let text = String(bytes: try JSONEncoder().encode(self), encoding: .utf8) else {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .withoutEscapingSlashes
+        guard let text = String(bytes: try encoder.encode(self), encoding: .utf8) else {
             throw CodecError.encoding
         }
         return text
