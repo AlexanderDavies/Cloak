@@ -21,12 +21,13 @@ Swift Testing. No new dependency.
 
 | Input | Version | Commit |
 |-------|---------|--------|
-| `docs/specs/changes/2026-12-29-offline-delivery-app/design.md` | 1.1 | `66a1d5ebab3f` |
-| `docs/specs/changes/2026-12-29-offline-delivery-app/specs/messaging/spec.md` | — | `66a1d5ebab3f` |
+| `docs/specs/changes/2026-12-29-offline-delivery-app/design.md` | 1.2 | `df5fffc8a9dc` |
+| `docs/specs/changes/2026-12-29-offline-delivery-app/specs/messaging/spec.md` | — | `df5fffc8a9dc` |
 | `docs/specs/changes/2026-12-29-offline-delivery-app/specs/message-history/spec.md` | — | `28b650fa06d1` |
 | `docs/specs/capabilities/messaging/spec.md` | — | `28b650fa06d1` |
 | `docs/specs/capabilities/message-history/spec.md` | — | `28b650fa06d1` |
 | `docs/contracts/feature4-saved-messages.md` | 1.2 | `28b650fa06d1` |
+| `docs/contracts/slice2-prekey-bundle.md` | 1.1 | `df5fffc8a9dc` |
 | `docs/contracts/slice3-message-envelope.md` | 1.7 | `66a1d5ebab3f` |
 | `docs/contracts/slice3-message-history.md` | 1.4 | `28b650fa06d1` |
 
@@ -52,6 +53,7 @@ Swift Testing. No new dependency.
 | `messaging` / Lost connection is not a try | Task 6 | `OutgoingRetryTests.missedReceipt_onALostConnection_isNoTry` | `spec:messaging/lost-connection-is-not-a-try` |
 | `messaging` / Server closing the connection is a try | Task 6 | `OutgoingRetryTests.serverClosesOnAMessage_countsAsATry` | `spec:messaging/server-closing-the-connection-is-a-try` |
 | `messaging` / Server that cannot store uses no tries | Task 11 | `OutgoingRetryTests.serverCannotStore_messageWaits_andUsesNoTry` | `spec:messaging/server-that-cannot-store-uses-no-tries` |
+| `messaging` / Keys the server cannot hand out use no tries | Task 12 | `OutgoingRetryTests.keysUnavailableForNow_messageWaits_andUsesNoTry` | `spec:messaging/keys-the-server-cannot-hand-out-use-no-tries` |
 | `messaging` / Message expires after 24 hours | Task 6 | `OutgoingRetryTests.waiting24Hours_isNotSent` | `spec:messaging/message-expires-after-24-hours` |
 | `messaging` / User sends it again | Task 6 | `OutgoingRetryTests.tryAgain_movesToTheEnd_withFreshTriesAndTime` | `spec:messaging/user-sends-it-again` |
 | `messaging` / Automatic try keeps the time | Task 6 | `OutgoingRetryTests.automaticTry_keepsTheTimeWritten` | `spec:messaging/automatic-try-keeps-the-time` |
@@ -704,3 +706,18 @@ Added on 2026-12-30 after the final review; design 1.1, contract 1.7.
 - [ ] **Step 6: Check and commit** each part: `./gradlew check`; `swiftlint lint --strict` and `./scripts/coverage.sh`.
 
 Commits: `feat(server): say when a message cannot be stored for now`, `feat(app): wait while the server cannot store messages`
+
+### Task 12: Keys during an outage, and the points of review round 2
+
+Added on 2026-12-30; design 1.2, contract `slice2-prekey-bundle.md` 1.1. Completes Task 11.
+
+**Agents:** `keel-spring-boot:implementer` for `server/` and `queue/CLAUDE.md`, loading `keel-spring-boot:api-and-errors` and
+`keel-spring-boot:testing`; `keel-ios:implementer` for `app/`, loading `keel-ios:api-and-errors` and `keel-ios:testing`
+
+- [ ] **Step 1: Server.** Every REST answer to a failure that `DeliveryOutages` calls an outage is 503 `DEPENDENCY_UNAVAILABLE` in the standard envelope, logged without a stack trace, SQL, `sub` or key; any other failure stays as it is. Tests on real infrastructure: `GET /v1/keys/{sub}` with the database stopped gives 503 and works again afterwards; a missing right still gives 500.
+- [ ] **Step 2: Server documents.** `server/README.md` (the error table, and that a record also waits on a lock or statement timeout, a deadlock or a serialization failure) and `queue/CLAUDE.md` about lines 79 and 80 (the same).
+- [ ] **Step 3: App.** `OutgoingRetryTests.keysUnavailableForNow_messageWaits_andUsesNoTry`: a first message and one after changed keys, 503 more than 5 times, waits 1, 2, 4, 8, 16, 30 seconds, "Waiting to send" in between, then sent with all its tries left; a 500 still counts as a try; the 24 hours still end it; other contacts do not wait.
+- [ ] **Step 4: App, from the review.** When the network returns and the check of the open connection fails, connect at once instead of after the backoff. The tests' queues close their databases when a test ends.
+- [ ] **Step 5: Check and commit** each part: `./gradlew check`; `swiftlint lint --strict`, `./scripts/coverage.sh`, `keel-specs coverage`.
+
+Commits: `feat(server): answer 503 while the database cannot answer`, `feat(app): wait for keys during an outage`
