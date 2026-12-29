@@ -172,6 +172,7 @@ Swift Testing. No new dependency.
 | 2026-12-29 | added | Task 7: `hasSession` throws when the stored session cannot be read, so a passing read error is a failed try and replaces no session. Results the store refused are also tried again when a later one is saved. |
 | 2026-12-29 | deviation | Task 8: "Sending…" shows on every message being sent, as the spec says, not only on the latest. `MessageContent` writes `sentAt` in whole milliseconds, so that a text measured while it is written has the same size when it is sent. The colour `TextAction` was added. |
 | 2026-12-29 | deviation | Task 9: `UnopenedTelling` and `ProblemTextView` were added, used by the list and the chat, and `screenLeft()` and `isAppInFront` beside `screenChanged(isInFront:)`, because one Bool cannot tell a covered screen from one that was left. Only the ids behind the shown count are marked told. "Connecting…" is announced once per outage. |
+| 2026-12-29 | deviation | Task 9: a notice is told only after it was visible for 1 second without a break on the screen in front, not when it enters the state; the expiry notice also needs the end of its row in view. This makes the design's "on screen, unlocked and in front" exact: before, a message could be confirmed whose count nobody saw. The lines under the list, and in the chat, scroll when they do not fit, the count first. `deleteNoticed` runs after the first telling. |
 
 ---
 
