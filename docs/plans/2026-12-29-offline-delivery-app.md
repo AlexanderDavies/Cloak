@@ -21,13 +21,13 @@ Swift Testing. No new dependency.
 
 | Input | Version | Commit |
 |-------|---------|--------|
-| `docs/specs/changes/2026-12-29-offline-delivery-app/design.md` | 1.1 | `c3bfddedb377` |
-| `docs/specs/changes/2026-12-29-offline-delivery-app/specs/messaging/spec.md` | — | `c3bfddedb377` |
+| `docs/specs/changes/2026-12-29-offline-delivery-app/design.md` | 1.1 | `66a1d5ebab3f` |
+| `docs/specs/changes/2026-12-29-offline-delivery-app/specs/messaging/spec.md` | — | `66a1d5ebab3f` |
 | `docs/specs/changes/2026-12-29-offline-delivery-app/specs/message-history/spec.md` | — | `28b650fa06d1` |
 | `docs/specs/capabilities/messaging/spec.md` | — | `28b650fa06d1` |
 | `docs/specs/capabilities/message-history/spec.md` | — | `28b650fa06d1` |
 | `docs/contracts/feature4-saved-messages.md` | 1.2 | `28b650fa06d1` |
-| `docs/contracts/slice3-message-envelope.md` | 1.7 | `c3bfddedb377` |
+| `docs/contracts/slice3-message-envelope.md` | 1.7 | `66a1d5ebab3f` |
 | `docs/contracts/slice3-message-history.md` | 1.4 | `28b650fa06d1` |
 
 ## Scenario coverage
@@ -242,6 +242,8 @@ Swift Testing. No new dependency.
 | 2026-12-30 | ruling | DoD round 1: Ruling (user, 2026-12-30): messages wait while the server cannot store them for now: close code 1013, contract 1.7, design 1.1, Task 11 — the user should not have to repair an outage |
 | 2026-12-30 | ruling | DoD round 1: Ruling (user, 2026-12-30): the 30-day session and the order of receipts are in the approved spec (design 1.1, delta, contract 1.6) |
 | 2026-12-30 | added | `server/README.md` also got the two sentences that part 1 left for the next change there: the offset reset and the `NaN` age gauge. |
+| 2026-12-30 | deviation | Task 11: close code 4503 instead of 1013. A trial on macOS and on the iOS 26.5 simulator showed that URLSession reports 1012, 1013 and 1014 as 1005 without a reason, and 1001, 1008, 1009, 1011 and 4000 and above as sent. |
+| 2026-12-30 | added | Task 11: the wait for a free database connection is 3 s (was 30 s) and for an answer 7 s (was 10 s), for the whole server, because the app gives up on a receipt after 10 s. `DeliveryOutages`, shared with the Kafka consumer, now knows lock timeouts, collisions and a failed rollback, and no longer takes a program limit or a dropped database for an outage. |
 
 ---
 
@@ -685,11 +687,11 @@ Added on 2026-12-30 after the final review; design 1.1, contract 1.7.
 - Server, modify: `MessageWebSocketHandler.java`, `server/README.md`; test: `MessageWebSocketHandlerTest`, `DatabaseOutageIntegrationTest`, `MessageReceiptIntegrationTest`
 - App, modify: `Cloak/Foundation/Network/MessageTransport.swift` (`WebSocketTransportError.init?(closeCode:)`), `README.md`; test: `OutgoingRetryTests`, `ServerConnectionTests`, the close-code test, `SessionAgeTests` (tag)
 
-- [ ] **Step 1: Server, failing tests.** With the database unreachable, a valid frame closes the connection with 1013 and gets no receipt. A fault that does not pass by itself (a missing right on the table) still closes with 1011. The answered frames before it keep their receipts.
-- [ ] **Step 2: Server.** Close with `CloseStatus.SERVICE_OVERLOAD` (1013) when checking or storing fails for a reason that may pass: the database cannot be reached, no connection is free, a timeout, or Spring's other transient or recoverable data access errors. The exception is still logged and recorded on the observation as today, without the `sub` or content.
+- [ ] **Step 1: Server, failing tests.** With the database unreachable, a valid frame closes the connection with 4503 and gets no receipt. A fault that does not pass by itself (a missing right on the table) still closes with 1011. The answered frames before it keep their receipts.
+- [ ] **Step 2: Server.** Close with a private status, 4503 (URLSession reports 1013 as 1005) when checking or storing fails for a reason that may pass: the database cannot be reached, no connection is free, a timeout, or Spring's other transient or recoverable data access errors. The exception is still logged and recorded on the observation as today, without the `sub` or content.
 - [ ] **Step 3: Server, from the review.** `framesSentWithoutWaiting_areAnsweredInTheirOrder` also waits for the deliveries to Bob. A unit test shows that when a receipt cannot be sent, the session is closed and nothing later is sent on it.
-- [ ] **Step 4: App, failing tests.** `serverCannotStore_messageWaits_andUsesNoTry`: closed with 1013 more than 5 times, the message is still waiting with all its tries, and is sent once the server answers. Reconnecting waits 1, 2, 4, 8, 16 and 30 seconds and does not start again at 1 while each connection is short.
-- [ ] **Step 5: App.** Code 1013 counts as lost.
+- [ ] **Step 4: App, failing tests.** `serverCannotStore_messageWaits_andUsesNoTry`: closed with 4503 more than 5 times, the message is still waiting with all its tries, and is sent once the server answers. Reconnecting waits 1, 2, 4, 8, 16 and 30 seconds and does not start again at 1 while each connection is short.
+- [ ] **Step 5: App.** Code 4503 counts as lost.
 - [ ] **Step 6: Check and commit** each part: `./gradlew check`; `swiftlint lint --strict` and `./scripts/coverage.sh`.
 
 Commits: `feat(server): say when a message cannot be stored for now`, `feat(app): wait while the server cannot store messages`
