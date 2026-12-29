@@ -37,8 +37,16 @@ final class OutgoingLane {
         /// The contact's keys were fetched because of this message over the current connection, which is done once:
         /// refused again, it fails.
         var hasFetchedKeys = false
+        /// Set until the contact's new keys have been fetched.
+        var fault: KeyFault?
         /// The state last told.
         var told: OutgoingState?
+    }
+
+    /// The contact's stored key does not do for a message.
+    private struct KeyFault {
+        /// The key it was refused for; `nil` when it could not even be encrypted.
+        let key: Data?
     }
 
     @MainActor
@@ -71,6 +79,8 @@ final class OutgoingLane {
     private var current: Try?
     /// The wait for the first message's next try.
     private var pause: Task<Void, Never>?
+    /// The wait before asking again for the contact's keys, which the server cannot hand out for now.
+    private var keyWait: Task<Void, Never>?
     /// The first message needs the contact's keys, which cannot be fetched before the user signs in again.
     private var needsSignIn = false
 
@@ -96,8 +106,8 @@ final class OutgoingLane {
 
     /// Starts the first message's next try, unless something is in its way. Everything that changes the lane ends here.
     func proceed() {
-        while let owner, owner.isConnected, owner.maySend, !needsSignIn, current == nil, pause == nil,
-              let first = entries.first {
+        while let owner, owner.isConnected, owner.maySend, !needsSignIn, keyWait == nil, current == nil,
+              pause == nil, let first = entries.first {
             guard let result = resultWithoutTrying(first, owner) else {
                 start(first)
                 break
@@ -118,6 +128,7 @@ final class OutgoingLane {
     func end() {
         abandonTry()
         pause?.cancel()
+        endKeyWait()
         entries = []
     }
 
@@ -133,7 +144,9 @@ final class OutgoingLane {
             abandonTry()
             pause?.cancel()
             pause = nil
-            needsSignIn = false  // the next one may do without new keys
+            // The next one may do without new keys.
+            needsSignIn = false
+            endKeyWait()
         }
         entries.remove(at: index)
         owner?.finished(entry.message, as: status)
@@ -142,7 +155,7 @@ final class OutgoingLane {
     // MARK: - States
 
     private func state(at index: Int) -> OutgoingState {
-        guard index == 0, !needsSignIn, let owner, owner.isConnected else { return .waiting }
+        guard index == 0, !needsSignIn, keyWait == nil, let owner, owner.isConnected else { return .waiting }
         // Between two tries it is still being sent, unless there will be none for now.
         return current != nil || (entries[0].hasBegun && owner.maySend) ? .sending : .waiting
     }
@@ -162,12 +175,14 @@ final class OutgoingLane {
     /// have changed them again since. A new connection proves that the user is signed in.
     func connectionOpened() {
         needsSignIn = false
+        endKeyWait()
         if !entries.isEmpty { entries[0].hasFetchedKeys = false }
         connectionLost(.lost)
     }
 
     func signedInAgain() {
         needsSignIn = false
+        endKeyWait()
         current?.isAfterNewSignIn = true
         proceed()
     }
@@ -203,7 +218,7 @@ final class OutgoingLane {
     private func start(_ first: Entry) {
         let gap = Self.gaps[min(first.failures, Self.gaps.count - 1)]
         entries[0].hasBegun = true
-        run(Try(pause: clock.countdown(gap)), fetchingKeys: false)
+        run(Try(pause: clock.countdown(gap)), fetchingKeys: needsNewKeys)
     }
 
     private func run(_ attempt: Try, fetchingKeys: Bool) {
@@ -213,21 +228,17 @@ final class OutgoingLane {
 
     private func run(_ attempt: Try, fetchingKeys: Bool) async {
         do {
-            if fetchingKeys {
-                try await session.replace()
-                guard isCurrent(attempt) else { return }
-                entries[0].hasFetchedKeys = true
-            } else {
-                let hasFetched = try await session.ensure()
-                guard isCurrent(attempt) else { return }
-                if hasFetched { entries[0].hasFetchedKeys = true }
-            }
+            try await setUpSession(for: attempt, fetchingKeys: fetchingKeys)
+            guard isCurrent(attempt) else { return }
             guard let payload = try encrypted(entries[0].message) else { return recoverKeys(of: attempt) }
             attempt.key = payload.recipientIdentityKey
             try await write(payload, for: attempt)
         } catch RenewalError.rejected {
             guard isCurrent(attempt) else { return }
             signInEnded(during: attempt)
+        } catch let error as KeysUnavailable {
+            guard isCurrent(attempt) else { return }
+            waitForKeys(error.wait)
         } catch {
             guard isCurrent(attempt) else { return }
             Self.log.error(
@@ -268,14 +279,6 @@ final class OutgoingLane {
         await failed(attempt)
     }
 
-    /// The keys could not be fetched because the user is signed out, which is no failure of the message.
-    private func signInEnded(during attempt: Try) {
-        Self.log.notice("Needs a sign-in messageId=\(self.entries[0].message.messageId, privacy: .public)")
-        abandonTry()
-        needsSignIn = !attempt.isAfterNewSignIn
-        proceed()
-    }
-
     /// Being without a connection is no failure, so a try fails only if the connection still works.
     private func failed(_ attempt: Try) async {
         let isWorking = await owner?.isConnectionWorking() ?? false
@@ -299,20 +302,6 @@ final class OutgoingLane {
         proceed()
     }
 
-    /// The message can't be opened, or not even encrypted, with the contact's stored key. It goes out again with the
-    /// contact's new keys, still as the same try.
-    private func recoverKeys(of attempt: Try) {
-        guard !entries[0].hasFetchedKeys else {
-            Self.log.error("Refused again messageId=\(self.entries[0].message.messageId, privacy: .public)")
-            finish(entries[0], as: .failed)
-            return proceed()
-        }
-        // The contact may have written since, which brings their new key.
-        let hasNewKey = attempt.key.map { !session.usesKey($0) } ?? false
-        abandonTry()
-        run(Try(pause: attempt.pause), fetchingKeys: !hasNewKey)
-    }
-
     private func isCurrent(_ attempt: Try) -> Bool { current === attempt }
 
     private func abandonTry() {
@@ -323,6 +312,69 @@ final class OutgoingLane {
 
     private func index(of messageId: String) -> Int? {
         entries.firstIndex { $0.message.messageId.caseInsensitiveCompare(messageId) == .orderedSame }
+    }
+}
+
+// MARK: - The contact's keys
+
+extension OutgoingLane {
+    /// Makes sure that there is a session with the contact, a new one with new keys when `fetchingKeys`.
+    private func setUpSession(for attempt: Try, fetchingKeys: Bool) async throws {
+        if fetchingKeys {
+            try await session.replace()
+            guard isCurrent(attempt) else { return }
+            entries[0].hasFetchedKeys = true
+            entries[0].fault = nil
+        } else if try await session.ensure(), isCurrent(attempt) {
+            entries[0].hasFetchedKeys = true
+        }
+    }
+
+    /// The message can't be opened, or not even encrypted, with the contact's stored key. It goes out again with the
+    /// contact's new keys, still as the same try.
+    private func recoverKeys(of attempt: Try) {
+        guard !entries[0].hasFetchedKeys else {
+            Self.log.error("Refused again messageId=\(self.entries[0].message.messageId, privacy: .public)")
+            finish(entries[0], as: .failed)
+            return proceed()
+        }
+        entries[0].fault = KeyFault(key: attempt.key)
+        abandonTry()
+        run(Try(pause: attempt.pause), fetchingKeys: needsNewKeys)
+    }
+
+    private var needsNewKeys: Bool {
+        guard let fault = entries.first?.fault else { return false }
+        // The contact may have written since, which brings their new key.
+        return fault.key.map(session.usesKey) ?? true
+    }
+
+    /// The keys could not be fetched because the user is signed out, which is no failure of the message.
+    private func signInEnded(during attempt: Try) {
+        Self.log.notice("Needs a sign-in messageId=\(self.entries[0].message.messageId, privacy: .public)")
+        abandonTry()
+        needsSignIn = !attempt.isAfterNewSignIn
+        proceed()
+    }
+
+    /// The server is in an outage, which is no failure of the message either.
+    private func waitForKeys(_ duration: Duration) {
+        Self.log.notice("Keys unavailable for now messageId=\(self.entries[0].message.messageId, privacy: .public)")
+        abandonTry()
+        let wait = clock.countdown(duration)
+        keyWait = Task {
+            // Cancelled just as the time passed, it may have been replaced already.
+            guard await wait(), !Task.isCancelled else { return }
+            keyWait = nil
+            proceed()
+        }
+        proceed()
+    }
+
+    /// Ends the wait before asking again for the contact's keys. Call ``proceed()`` or ``dropTooOld()`` afterwards.
+    func endKeyWait() {
+        keyWait?.cancel()
+        keyWait = nil
     }
 }
 

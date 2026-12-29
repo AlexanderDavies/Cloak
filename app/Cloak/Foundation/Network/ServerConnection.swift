@@ -28,7 +28,7 @@ final class ServerConnection {
     private final class Attempt {
         let transport: any MessageTransport
         /// The network has returned or the user has signed in again since it began, so its failure may belong to how
-        /// things were before.
+        /// things were before. Once open, it is set only while the connection is checked because the network returned.
         var isMadeAgainIfItFails = false
 
         init(transport: any MessageTransport) { self.transport = transport }
@@ -126,9 +126,11 @@ final class ServerConnection {
     func signedInAgain() { connectForNewReason() }
 
     /// An open connection may have been made over the network that is gone, so it is checked at once rather than with
-    /// the next ping.
+    /// the next ping. If it ends meanwhile, another follows at once.
     private func networkReturned() async {
-        if state == .open { _ = await check() } else { connectForNewReason() }
+        guard state == .open, let current else { return connectForNewReason() }
+        current.isMadeAgainIfItFails = true
+        if await check() { current.isMadeAgainIfItFails = false }
     }
 
     /// Like ``connectNow()``. If an attempt is in progress and fails, another follows at once.
@@ -161,6 +163,7 @@ final class ServerConnection {
         guard isCurrent(attempt) else { return await attempt.transport.disconnect() }
         let frames = await attempt.transport.inbound()
         guard isCurrent(attempt) else { return }
+        attempt.isMadeAgainIfItFails = false
         opened()
         do {
             for try await frame in frames { await handle(frame, from: attempt) }
@@ -194,7 +197,7 @@ final class ServerConnection {
         guard isCurrent(attempt) else { return }
         Self.log.notice("Connecting failed \(Log.kind(of: error), privacy: .public)")
         closeCurrent()
-        if attempt.isMadeAgainIfItFails { connect() } else { connectLater() }
+        connectAgain(after: attempt)
     }
 
     private func lost(_ attempt: Attempt, as loss: ConnectionLoss) {
@@ -202,12 +205,13 @@ final class ServerConnection {
         Self.log.notice("Connection lost byServer=\(loss == .closedByServer, privacy: .public)")
         closeCurrent()
         startAwayTimer()
-        connectLater()
+        connectAgain(after: attempt)
         // Last, so that whoever hears of it can stop or connect.
         onLoss?(loss)
     }
 
-    private func connectLater() {
+    private func connectAgain(after attempt: Attempt) {
+        guard !attempt.isMadeAgainIfItFails else { return connect() }
         let delay = backoff.next()
         nextAttempt = Task {
             guard await waited(delay) else { return }

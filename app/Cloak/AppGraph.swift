@@ -163,7 +163,7 @@ final class AppGraph {
         let crypto = MessageCrypto(store: keys, localAddress: address)
         let receiver = MessageReceiver(crypto: crypto, mySub: sub)
         let clock = ContinuousClock()  // goes on while the app is suspended
-        let backoff = Backoff(jitter: { .random(in: 0.8...1.0) })
+        let backoff = Self.makeBackoff()
         let connection = ServerConnection(
             makeTransport: makeTransport, tokens: session, network: PathMonitorNetworkReturn(), clock: clock,
             backoff: backoff)
@@ -186,6 +186,8 @@ final class AppGraph {
             mySub: sub)
     }
 
+    private static func makeBackoff() -> Backoff { Backoff(jitter: { .random(in: 0.8...1.0) }) }
+
     private func makeQueue(
         sub: String, crypto: MessageCrypto, keys: SignalKeyStore, address: ProtocolAddress,
         connection: ServerConnection
@@ -198,7 +200,8 @@ final class AppGraph {
                 background: background,
                 makeSession: { [session] recipient in
                     SessionSetup(
-                        recipient: recipient, bundleClient: bundles, establisher: establisher, tokens: session)
+                        recipient: recipient, bundleClient: bundles, establisher: establisher, tokens: session,
+                        backoff: Self.makeBackoff())
                 }),
             clock: ContinuousClock(), now: { Date() })
     }

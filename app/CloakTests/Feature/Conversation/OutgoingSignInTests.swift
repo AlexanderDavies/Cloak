@@ -206,7 +206,7 @@ private typealias Scenario = OutgoingScenario
 }
 
 /// There is a session with these contacts only, for the key that ``ReadableCrypto`` names.
-private struct SessionsWith: SessionEstablishing {
+struct SessionsWith: SessionEstablishing {
     let contacts: Set<String>
 
     func establishOutbound(with bundle: RemotePreKeyBundle, recipientSub: String) throws {}

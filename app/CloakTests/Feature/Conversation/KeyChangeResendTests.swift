@@ -123,14 +123,14 @@ import Testing
     func keysUnavailable_isAFailedTry() async throws {
         let chat = try KeyChangeQueue()
         try chat.bobReinstalls()
-        chat.server.isUnavailable = true
+        chat.server.failure = 500
         let id = try chat.test.add("m1")
         await chat.server.fetches.wait(for: 1)
         await chat.test.waitUntilAsleep()
         #expect(try chat.test.tries(id) == 1)
         #expect(chat.test.queue.state(of: id) == .sending)
 
-        chat.server.isUnavailable = false
+        chat.server.failure = nil
         chat.test.clock.advance(by: .seconds(10))
         await chat.test.wait(for: "m1 sent")
 

@@ -5,12 +5,11 @@ import Foundation
 /// refused, any other is stored. Gives out the bundle of their current keys.
 @MainActor
 final class ContactServer: PreKeyBundleClient {
-    struct Unavailable: Error {}
-
     var contact: Install { didSet { bundlesGiven = 0 } }
     /// Refuses messages for the current key too.
     var refusesEverything = false
-    var isUnavailable = false
+    /// The status of every answer to a key fetch while it is set.
+    var failure: Int?
     var forgery: ForgedSignature?
     /// Whether each fetch waits for ``releaseFetch()``.
     var holdsFetches = false
@@ -44,7 +43,7 @@ final class ContactServer: PreKeyBundleClient {
         } else {
             fetches.record()
         }
-        guard !isUnavailable else { throw Unavailable() }
+        if let failure { throw HTTPStatusError(status: failure) }
         defer { bundlesGiven += 1 }
         return contact.bundle(oneTimePreKey: bundlesGiven, forging: forgery)
     }

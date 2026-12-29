@@ -57,7 +57,7 @@ struct SessionAgeTests {
             recipient: ResolvedRecipient(sub: "bob", deviceId: 1), bundleClient: server,
             establisher: SessionEstablisher(
                 store: alice.store, localAddress: alice.establisher.localAddress, now: { time.withLock { $0 } }),
-            tokens: FakeAccessTokens())
+            tokens: FakeAccessTokens(), backoff: Backoff(jitter: { 1 }))
         _ = try await session.ensure()
         time.withLock { $0 = today.addingTimeInterval(-2 * Self.day) }
         _ = try await session.ensure()

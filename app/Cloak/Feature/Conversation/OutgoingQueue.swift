@@ -127,6 +127,7 @@ final class OutgoingQueue: OutgoingLaneOwner {
         guard try services.store.requeue(messageId: messageId, at: now()) else { return }
         // It is in the store's queue now, so a failed read is only repeated.
         readOrLog()
+        lanes.values.first { $0.state(of: messageId) != nil }?.endKeyWait()
         goOn()
     }
 

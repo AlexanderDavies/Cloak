@@ -17,6 +17,8 @@ final class SignOutScenario {
     /// Each connection attempt gets one of its own, which reaches nobody.
     let line = TransportLine { ScriptedTransport(holdsFirst: true) }
     private(set) var startup: AppStartup
+    /// Ends one graph built so far and closes its database. A graph's own tasks would keep it open after the test.
+    private var endings: [() -> Void] = []
 
     init(end: Result<Void, RenewalError> = .success(())) throws {
         location = DatabaseLocation(
@@ -34,6 +36,8 @@ final class SignOutScenario {
     }
 
     func cleanUp() {
+        endings.forEach { $0() }
+        endings = []
         try? KeychainSecret.delete(account: location.keyAccount)
         try? FileManager.default.removeItem(at: location.directory)
     }
@@ -47,14 +51,19 @@ final class SignOutScenario {
         do {
             let store = try LocalStore.open(in: location, web: web)
             let eraser = LocalDataEraser(database: store.database, location: location, web: web)
-            return .success(AppGraph(
+            let graph = AppGraph(
                 config: config, store: store,
                 edges: AppEdges(
                     tokenService: service, signIns: signIns, authenticator: FakeDeviceAuthenticator(),
                     publisher: AcceptingPublisher(),
                     makeTransport: { [line] in line.next() },
                     data: FailingKeyEraser(wrapped: eraser, refuses: refusesKeyDeletion)),
-                onSignedOut: onSignedOut))
+                onSignedOut: onSignedOut)
+            endings.append { [weak graph] in
+                graph?.messaging?.messaging.end()
+                try? store.database.close()
+            }
+            return .success(graph)
         } catch {
             return .failure(.storage)
         }

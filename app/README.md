@@ -120,7 +120,8 @@ or a failed attempt, is followed by another by itself after 1, 2, 4, 8, 16 and t
 shorter at random (the waits start again at 1 second only after a connection has lasted 30 seconds); at once when the
 network returns, the app comes to the front, the user signs in again or pulls the list down. It pings the server every 30 seconds, after a missed receipt, and at once when the network returns while the
 connection is open, because that may have been made over the network that is gone; without an answer within 5 seconds the
-connection counts as lost. The app lock does not close it. In the background it closes once the messages being tried
+connection counts as lost. If it is lost during the check on the network's return, the app connects again at once, once
+for each return. The app lock does not close it. In the background it closes once the messages being tried
 have their answer, or stays open when the time iOS grants ends first, and iOS then suspends the app. After 3 seconds
 without a connection, or of fetches that cannot reach the server, the list and an open chat show "Connecting…".
 VoiceOver says it once per outage, on the screen in front.
@@ -145,11 +146,16 @@ message cannot be made ready or written: the contact's keys could not be fetched
 failure too), the session could not be read or used, or writing to a connection that still works failed. While the app
 keeps running, the second to fifth tries start at least 10, 12, 16 and 22 seconds after the one before started, so 5
 tries take about a minute. The number of failed tries is stored, the wait is not: after a relaunch the next try starts as
-soon as the app is connected. Three things use up no try:
+soon as the app is connected. Four things use up no try:
 
 - **No connection.** The message waits ("Waiting to send"), and so do those behind it. A try that failed on a connection
   that turns out to be lost does not count either. A server that cannot store messages for now closes with code 4503,
   which counts as a lost connection, not as closed on the message; the 24 hours still apply.
+- **Keys the server cannot hand out for now.** When it answers a key fetch with 503, for a first message or after
+  changed keys, the contact's messages wait ("Waiting to send") and the keys are asked for again after 1, 2, 4, 8, 16
+  and then every 30 seconds, each up to a fifth shorter at random; at once with a new connection, a new sign-in or
+  "Try again". The waits start again at 1 second after a fetch that succeeded. Any other failed fetch is a failed try,
+  and the 24 hours still apply.
 - **An ended sign-in.** When the keys cannot be fetched because of it, the contact's messages wait until the user has
   signed in again or a new connection opens.
 - **Changed keys.** When the server refuses a message because the contact has new keys, or the stored key is not the

@@ -6,7 +6,8 @@ import os
 /// with the manual clock, and by ``clockShift`` besides.
 ///
 /// Once a message has been added, one sleep is under way for the 24 hours. A try that waits for its receipt, and the
-/// wait for the next try, are a second one for each contact.
+/// wait for the next try, are a second one for each contact. The queue ends with the scenario, or its waits would keep
+/// it and its database open after the test.
 @MainActor
 final class OutgoingScenario {
     /// What a session with a contact is made of.
@@ -16,8 +17,7 @@ final class OutgoingScenario {
         let sessions: any SessionEstablishing
     }
 
-    /// Shared with the queue's clock, which must not need the scenario: until it is ended, the queue goes on by itself
-    /// after a test, as it does in the app when no screen shows.
+    /// Shared with the queue's clock, which must not need the scenario: the queue ends a little later.
     @MainActor
     private final class Shift {
         var seconds: TimeInterval = 0
@@ -57,17 +57,24 @@ final class OutgoingScenario {
                 background: background,
                 makeSession: { recipient in
                     SessionSetup(recipient: recipient, bundleClient: keys.bundles, establisher: keys.sessions,
-                                 tokens: tokens)
+                                 tokens: tokens, backoff: Backoff(jitter: { 1 }))
                 }),
             clock: clock, now: { [clock] in Self.start + clock.now.offset.seconds + shift.seconds })
         link.clock = clock
-        link.onReceipt = { [queue] in queue.handle($0) }
+        link.onReceipt = { [weak queue] in queue?.handle($0) }
         queue.onKeysReplaced = { [weak self] in self?.keysReplaced.append($0) }
         queue.onState = { [weak self] messageId, peerSub, state in
             guard let self else { return }
             let message = store.message(messageId)
             reports.append("\(message?.peerSub == peerSub ? message?.body ?? "?" : "?") \(state.name)")
             reported.record()
+        }
+    }
+
+    deinit {
+        Task { @MainActor [queue, link] in
+            queue.end()
+            link.release()
         }
     }
 
@@ -262,6 +269,7 @@ final class FlakyOutgoingStore: OutgoingMessageStore {
 @MainActor
 final class HeldKeyServer: PreKeyBundleClient {
     let fetches = EventCount()
+    private(set) var answered = 0
     private var held: [CheckedContinuation<Void, any Error>] = []
 
     func fetchBundle(sub: String, accessToken: String) async throws -> RemotePreKeyBundle {
@@ -278,6 +286,7 @@ final class HeldKeyServer: PreKeyBundleClient {
     /// Answers the oldest fetch without an answer.
     func answer(with error: (any Error)? = nil) {
         guard !held.isEmpty else { return }
+        answered += 1
         let fetch = held.removeFirst()
         if let error { fetch.resume(throwing: error) } else { fetch.resume() }
     }

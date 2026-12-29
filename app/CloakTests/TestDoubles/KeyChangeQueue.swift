@@ -23,6 +23,8 @@ final class KeyChangeQueue {
         test.queue.connectionOpened()
     }
 
+    deinit { Task { @MainActor [server] in server.releaseFetch() } }
+
     /// Bob gets new keys, registered with the server.
     @discardableResult
     func bobReinstalls() throws -> Install {

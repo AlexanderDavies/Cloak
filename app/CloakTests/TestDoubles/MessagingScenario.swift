@@ -3,7 +3,8 @@ import GRDB
 @testable import Cloak
 
 /// Alice's whole messaging over a real database, on fakes at the network's edge: a scripted transport for each
-/// connection, and a backlog and confirmations that the test answers.
+/// connection, and a backlog and confirmations that the test answers. The messaging ends with the scenario, or its
+/// waits would keep it and its database open after the test.
 @MainActor
 final class MessagingScenario {
     let clock = ManualClock()
@@ -65,7 +66,7 @@ final class MessagingScenario {
                     background: WatchedBackgroundTime(),
                     makeSession: { recipient in
                         SessionSetup(recipient: recipient, bundleClient: keys.bundles, establisher: keys.sessions,
-                                     tokens: tokens)
+                                     tokens: tokens, backoff: Backoff(jitter: { 1 }))
                     }),
                 clock: clock, now: now),
             receiver: receiver ?? FakeMessageReceiver(repository), sync: sync,
@@ -75,6 +76,8 @@ final class MessagingScenario {
             events: MessageEvents())
         messaging.events.observe(self) { [weak self] in self?.events.append($0) }
     }
+
+    deinit { Task { @MainActor [messaging] in messaging.end() } }
 
     /// The transport of the attempt with this number, from 0.
     func transport(_ number: Int) -> ScriptedTransport { line.used[number] }

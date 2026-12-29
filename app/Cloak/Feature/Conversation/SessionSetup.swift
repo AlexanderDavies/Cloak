@@ -1,6 +1,11 @@
 import Foundation
 import OSLog
 
+/// The server cannot hand out the contact's keys for now (503). Ask again after `wait`, not sooner without a reason.
+struct KeysUnavailable: Error {
+    let wait: Duration
+}
+
 /// Sets up the encrypted session with one contact.
 @MainActor
 final class SessionSetup {
@@ -13,6 +18,8 @@ final class SessionSetup {
     private let bundleClient: any PreKeyBundleClient
     private let establisher: any SessionEstablishing
     private let tokens: any AccessTokens
+    /// Starts again after each fetch that succeeded.
+    private var backoff: Backoff
 
     /// In-flight establishment, memoized so concurrent sends share one
     /// (rather than each fetching a bundle + re-running X3DH, consuming extra one-time prekeys).
@@ -20,12 +27,13 @@ final class SessionSetup {
 
     init(
         recipient: ResolvedRecipient, bundleClient: any PreKeyBundleClient, establisher: any SessionEstablishing,
-        tokens: any AccessTokens
+        tokens: any AccessTokens, backoff: Backoff
     ) {
         self.recipient = recipient
         self.bundleClient = bundleClient
         self.establisher = establisher
         self.tokens = tokens
+        self.backoff = backoff
     }
 
     /// Ensures a PQXDH session with the contact exists, establishing one only if needed.
@@ -91,9 +99,18 @@ final class SessionSetup {
         onReplaced?()
     }
 
+    /// Throws ``KeysUnavailable`` for a 503, which can only be the answer to the fetch: tokens fail with a
+    /// `RenewalError`.
     private func fetchBundle() async throws -> RemotePreKeyBundle {
-        try await tokens.authorized { [bundleClient, recipient] in
-            try await bundleClient.fetchBundle(sub: recipient.sub, accessToken: $0)
+        do {
+            let bundle = try await tokens.authorized { [bundleClient, recipient] in
+                try await bundleClient.fetchBundle(sub: recipient.sub, accessToken: $0)
+            }
+            backoff.reset()
+            return bundle
+        } catch let error as HTTPStatusError where error.status == 503 {
+            try checkNotGivenUp()  // or nobody would wait that time
+            throw KeysUnavailable(wait: backoff.next())
         }
     }
 
