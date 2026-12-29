@@ -76,6 +76,10 @@ While connected, the app SHALL try a failing message up to 5 times over about a 
 - **WHEN** the server closes the connection because it cannot store messages for now
 - **THEN** the message waits for the next connection and the try does not count
 
+#### Scenario: Keys the server cannot hand out use no tries
+- **WHEN** the server cannot hand out a contact's keys for now
+- **THEN** the message waits, the keys are asked for again after a growing wait, and the try does not count
+
 #### Scenario: Message expires after 24 hours
 - **WHEN** a message has waited for 24 hours, with the app open or closed
 - **THEN** it shows "Not sent" with "Try again" and is not sent by itself
@@ -110,7 +114,7 @@ The app SHALL NOT send a message whose payload before encryption is larger than 
 
 ## MODIFIED Requirements
 ### Requirement: One bundle fetch per session
-The app SHALL fetch a recipient's bundle only when it has no session with them that it can send on, once even under concurrent sends. A session that the recipient has not answered for 30 days SHALL count as none.
+The app SHALL fetch a recipient's bundle only when it has no session with them that it can send on, once even under concurrent sends. A session that the recipient has never answered SHALL count as none once it is 30 days old.
 
 #### Scenario: Concurrent first sends fetch once
 - **WHEN** two first messages are sent at once
@@ -146,7 +150,7 @@ When a queued message is refused because the recipient's keys changed, the app S
 - **THEN** it shows "Not sent" with "Try again"
 
 #### Scenario: Unavailable new keys are tried again
-- **WHEN** the new keys cannot be fetched while connected
+- **WHEN** the new keys cannot be fetched while connected, and the server does not say that it cannot answer for now
 - **THEN** that counts as a failed try, and the message is tried again
 
 #### Scenario: Forged new keys are not trusted

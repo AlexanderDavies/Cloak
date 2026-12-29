@@ -1,5 +1,7 @@
 # Slice 2 — Prekey bundle fetch (REST)
 
+**Version:** 1.1
+
 Fetches the public key bundle for a remote device so the caller can open an X3DH
 (Extended Triple Diffie-Hellman) / PQXDH session with it. The bundle includes a
 Kyber post-quantum key (ML-KEM-1024) for PQXDH.
@@ -55,6 +57,7 @@ Bearer-authenticated (`Authorization: Bearer <Keycloak access token>`, `aud: clo
 | Status | Meaning |
 |--------|---------|
 | `404 Not Found` | The `sub` has no registered device bundle. |
+| `503 Service Unavailable` (1.1) | Code `DEPENDENCY_UNAVAILABLE`: the server cannot reach its database, or it cannot answer for now. No prekey was consumed, as far as the server knows. The client waits and asks again after a growing wait. |
 
 ## Server behaviour
 
@@ -89,3 +92,10 @@ The `PUT /v1/keys` publish contract (`slice1-device-key-bundle.md`) gains the sa
 `kyberPreKey` object (`{ keyId, publicKey, signature }`). That amendment is made in
 **Task BK** alongside the server handler change; do not edit `slice1-device-key-bundle.md`
 here.
+
+## Changelog
+
+| Version | Change |
+|---|---|
+| 1.0 | Slice 2: the endpoint. |
+| 1.1 | 503 while the server's database cannot answer, instead of 500. Additive: an older client treats both as a failure. |
