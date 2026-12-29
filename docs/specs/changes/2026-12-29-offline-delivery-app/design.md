@@ -1,6 +1,6 @@
 # Offline delivery (app) — Design
 
-- **Status:** Approved 2026-12-29, amendments approved 2026-12-30
+- **Status:** Approved 2026-12-29; amendment 1.1 approved 2026-12-30, 1.2 follows from that decision
 - **Version:** 1.2
 - **Date:** 2026-12-29
 - **Branch:** `feature/2026-12-29-offline-delivery-app`
@@ -103,7 +103,8 @@ safe for messages sent again; no app uses that yet.
   encryption, while connected. A missed receipt on a connection that turns out to be
   lost does not count. The number of tries is stored, so a relaunch does not reset it.
 - **Changed keys:** a refusal is not a failed try. The new keys are fetched once and the message goes out again; a refusal
-  straight after that makes it "Not sent", with "Try again". A failed fetch is a failed try, so it is repeated.
+  straight after that makes it "Not sent", with "Try again". A failed fetch is a failed try, unless the server answers 503,
+  and is repeated.
 - **Keys during an outage:** when the server answers a key fetch with 503, the message waits and no try is used. The fetch is
   repeated after 1, 2, 4, 8, 16 and then every 30 seconds, with the backoff's jitter.
 - **A session nobody answered:** libsignal refuses to encrypt on a session that the contact has never answered once it is 30
