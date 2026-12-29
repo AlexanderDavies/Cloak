@@ -255,6 +255,16 @@ Swift Testing. No new dependency.
 | 2026-12-30 | ruling | Task 11: Ruling: its app part gets no review of its own; the code, spec and iOS reviewers of round 2 review it with the other fixes (5d5575c..HEAD) — it is small, and they follow at once |
 | 2026-12-30 | ruling | Task 11: Ruling: these fixes are re-reviewed in round 2 by the Spring Boot, Kafka and code reviewers |
 | 2026-12-30 | deferred | Task 11: minor (deferred): in the Kafka consumer's reads a failed rollback still counts as an outage, as before |
+| 2026-12-30 | ruling | DoD round 2: Ruling: key fetches during an outage wait too (503, design 1.2, contract slice2-prekey-bundle 1.1, Task 12) — it completes what the user chose, so the user is told and not asked again |
+| 2026-12-30 | deferred | DoD round 2: minor (deferred): a message that always meets an outage-class error (such as a lock timeout) reconnects every 30 s until its 24 hours are over and holds up others; the price of waiting, unlikely with uniform inserts |
+| 2026-12-30 | deferred | DoD round 2: minor (deferred): a database that answers slowly can cost a try, because several waits in a row pass 10 s; known limit in the design |
+| 2026-12-30 | deferred | DoD round 2: minor (deferred): frames dropped on a closed session leave no log line; the app sends them again |
+| 2026-12-30 | ruling | DoD round 2: Ruling: what the code reviewer set aside in round 1 stays as it is: it follows the approved design or predates this change |
+| 2026-12-30 | ruling | Task 12: Ruling: an older fault is fixed in this branch: a failed request on /v1/keys/{sub} logged the sub — product rule, small, same file; and PUT /v1/keys also answers 503 when a lock is not free in time (contract rule of an unavailable dependency) |
+| 2026-12-30 | deferred | Task 12: minor (deferred): a connection lost during the commit of a key fetch can use up a one-time prekey unseen; the next fetch takes another |
+| 2026-12-30 | deferred | Task 12: minor (deferred): the Keycloak lookup's address holds a user's handle; that client is not traced today, and tracing it would export the handle (note for roadmap R3) |
+| 2026-12-30 | ruling | Task 12: Ruling: a message refused for changed keys remembers that it needs new keys, and one immediate reconnect follows any loss during the check on the network's return — both inside the design; round 3 reviews them |
+| 2026-12-30 | ruling | Task 12: Ruling: its two parts get no review of their own; round 3 reviews 4516284..HEAD |
 
 ---
 
