@@ -1,15 +1,9 @@
 import Foundation
 import os
 
-/// Errors surfaced by ``WebSocketMessageTransport``.
-enum WebSocketTransportError: Error {
-    /// `send` or `inbound` was called without a connection.
-    case notConnected
-}
-
 /// Real `MessageTransport` over `URLSessionWebSocketTask`, isolated as an actor
 /// (keel-ios:concurrency, keel-ios:api-and-errors).
-/// Reconnection, backoff, and the persisted offline outbox (keel-ios:api-and-errors) are later slices.
+/// It is one connection: ``ServerConnection`` makes a new transport to connect again.
 actor WebSocketMessageTransport: MessageTransport {
     private typealias Inbound = AsyncThrowingStream<InboundFrame, Error>.Continuation
 
@@ -71,6 +65,19 @@ actor WebSocketMessageTransport: MessageTransport {
         }
     }
 
+    func ping() async throws {
+        guard let task else { throw WebSocketTransportError.notConnected }
+        let pong = FirstResult()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { waiter in
+                pong.deliver(to: waiter)
+                task.sendPing { error in pong.set(error.map { .failure($0) } ?? .success(())) }
+            }
+        } onCancel: {
+            pong.set(.failure(CancellationError()))
+        }
+    }
+
     func disconnect() {
         task?.cancel(with: .goingAway, reason: nil)
         continuation?.finish()
@@ -104,9 +111,11 @@ actor WebSocketMessageTransport: MessageTransport {
             }
             receiveLoop(task, continuation)               // keep listening for the next frame
         case let .failure(error):
-            // Surface the dropped connection to the consumer instead of silently going deaf.
-            // Reconnection/backoff is a later slice (keel-ios:api-and-errors).
-            continuation.finish(throwing: error)
+            // Surface the end of the connection to the consumer instead of silently going deaf. URLSession reports
+            // 1012 (restart) as 1005, like a close frame without a code, so that counts as closed by the server.
+            let closeCode = task.closeCode.rawValue
+            Self.log.notice("The connection ended closeCode=\(closeCode, privacy: .public)")
+            continuation.finish(throwing: WebSocketTransportError(closeCode: closeCode) ?? error)
         }
     }
 }

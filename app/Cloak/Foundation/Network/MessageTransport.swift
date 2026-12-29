@@ -74,6 +74,24 @@ extension MessageEnvelope {
     }
 }
 
+/// Errors a ``MessageTransport`` surfaces about its connection.
+enum WebSocketTransportError: Error {
+    /// `send`, `ping` or `inbound` was called without a connection.
+    case notConnected
+    /// The server ended the connection with a close frame, other than for going away or restarting: it may have
+    /// objected to what it was sent.
+    case closedByServer
+
+    /// `nil` when the server went away (1001) or restarts (1012), and when no close frame came: then the connection
+    /// was lost. That is 0, or the codes 1006 and 1015, which no frame carries.
+    init?(closeCode: Int) {
+        switch closeCode {
+        case 0, 1001, 1006, 1012, 1015: return nil
+        default: self = .closedByServer
+        }
+    }
+}
+
 /// The network/WebSocket boundary (keel-ios:api-and-errors). Tests mock this; the app never talks
 /// to a live backend in tests (keel-ios:testing).
 protocol MessageTransport: Sendable {
@@ -85,7 +103,10 @@ protocol MessageTransport: Sendable {
     /// `connect` returns; frames that arrived in between are kept for it. A second call supersedes the first
     /// (multi-subscriber fan-out is a later-slice concern).
     /// The stream **finishes throwing** when the underlying transport fails, so the consumer can
-    /// surface the error instead of hanging forever (never silently drop messages — root CLAUDE.md).
+    /// surface the error instead of hanging forever (never silently drop messages — root CLAUDE.md), with
+    /// `WebSocketTransportError.closedByServer` when the server closed it.
     func inbound() async -> AsyncThrowingStream<InboundFrame, Error>
+    /// Returns when the server's pong has come. Throws when the connection ends first, but does not limit the wait.
+    func ping() async throws
     func disconnect() async
 }

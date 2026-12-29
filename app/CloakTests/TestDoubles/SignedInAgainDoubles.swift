@@ -80,6 +80,12 @@ final class ScriptedTransport: MessageTransport {
     let reads = EventCount()
     let readingEnded = EventCount()
     let disconnects = EventCount()
+    /// Each frame given to whoever asked for it.
+    let framesGiven = EventCount()
+    /// Every ping, whether answered or not.
+    let pings = EventCount()
+    /// Each held ping that has been answered.
+    let pingsAnswered = EventCount()
     private(set) var acceptedTokens: [String] = []
     private(set) var sent: [MessageEnvelope] = []
     private let refused: Set<String>
@@ -94,6 +100,13 @@ final class ScriptedTransport: MessageTransport {
     var failsSends: Bool
     /// Answers each written message instead of `receipt`, unless it returns `nil`.
     var answerTo: ((MessageEnvelope) -> MessageReceipt.Outcome?)?
+    /// Called when asked for the frames, before giving them.
+    var onSubscribe: (() -> Void)?
+    /// Pings get no answer until ``answerPings()``.
+    var holdsPings = false
+    /// No ping can be written.
+    var failsPings = false
+    private var heldPings: [CheckedContinuation<Void, Never>] = []
     private var held: CheckedContinuation<Void, Never>?
     private var inboundContinuation: AsyncThrowingStream<InboundFrame, Error>.Continuation?
     /// Frames that arrived before the chat subscribed.
@@ -151,15 +164,19 @@ final class ScriptedTransport: MessageTransport {
 
     /// The chat subscribes once its connection is open.
     func inbound() async -> AsyncThrowingStream<InboundFrame, Error> {
+        onSubscribe?()
         let (stream, continuation) = AsyncThrowingStream<InboundFrame, Error>.makeStream()
         inboundContinuation = continuation
         early.forEach { continuation.yield($0) }
         early = []
         continuation.onTermination = { [readingEnded] _ in Task { @MainActor in readingEnded.record() } }
         opened.record()
-        return AsyncThrowingStream(unfolding: { @MainActor [reads] in
+        return AsyncThrowingStream(unfolding: { @MainActor [reads, framesGiven] in
             reads.record()
-            for try await frame in stream { return frame }
+            for try await frame in stream {
+                framesGiven.record()
+                return frame
+            }
             return nil
         })
     }
@@ -170,6 +187,24 @@ final class ScriptedTransport: MessageTransport {
             held = continuation
             disconnects.record()
         }
+    }
+
+    func ping() async throws {
+        if holdsPings {
+            await withCheckedContinuation { continuation in
+                heldPings.append(continuation)
+                pings.record()
+            }
+            pingsAnswered.record()
+        } else {
+            pings.record()
+        }
+        if failsPings { throw URLError(.networkConnectionLost) }
+    }
+
+    func answerPings() {
+        heldPings.forEach { $0.resume() }
+        heldPings = []
     }
 
     func deliver(_ envelope: MessageEnvelope) { receive(.message(envelope)) }
@@ -187,9 +222,12 @@ final class ScriptedTransport: MessageTransport {
         held = nil
     }
 
-    func drop() {
-        inboundContinuation?.finish(throwing: URLError(.networkConnectionLost))
-    }
+    func drop() { endReading(throwing: URLError(.networkConnectionLost)) }
+
+    /// The server closes the connection because of what it was sent.
+    func closeByServer() { endReading(throwing: WebSocketTransportError.closedByServer) }
+
+    func endReading(throwing error: (any Error)?) { inboundContinuation?.finish(throwing: error) }
 }
 
 /// Serves `missed` to the new sign-in's token only, and the empty backlog to any other.

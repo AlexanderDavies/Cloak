@@ -106,6 +106,9 @@ conversation list:
    back when the chat is reopened or the user signs in again, so messages that fail with it or after it leave
    "Couldn't connect for new messages. Reopen the conversation to retry." in place. A message that can't be saved on
    the device has no bubble, so it always shows "Your message couldn't be sent."
+   `ServerConnection` (`Foundation/Network`) will replace these connections with one for the whole app, which connects
+   again by itself after 1 to 30 seconds, or at once when the network returns, and pings the server every 30 seconds.
+   Nothing creates it yet.
    When the server refuses a message because the contact has new keys, or the stored key is not the session's, the app
    fetches the new keys, starts a new session and sends the message again with the same id, still showing `sending`
    (`KeyChangeRecovery`). Each message gets one key fetch and one second try, then fails; refused messages keep their
@@ -236,7 +239,7 @@ SIM="iPhone 17" ./scripts/coverage.sh   # Swift Testing + coverage; fails below 
 Tests run against a **mocked** `MessageTransport` — no backend required. `NoticeScreenTests` reads the real screens'
 text from their pixels with Vision, because the views themselves are outside the coverage gate. SwiftLint runs as a
 build phase and fails on violations. The coverage gate counts the app's own sources, excluding pure views, the app
-entry, and platform-edge adapters (the real WebSocket, AppAuth and LocalAuthentication,
+entry, and platform-edge adapters (the real WebSocket, the network path monitor, AppAuth and LocalAuthentication,
 verified by manual E2E).
 
 ## Architecture
