@@ -10,14 +10,14 @@ final class SignOut {
 
     private let data: any LocalDataErasing
     private let session: SignInSession
-    private let endConnections: () -> Void
+    private let endMessaging: () -> Void
     /// Signing out happens once: later, the key and files in the same place belong to the next graph.
     private var hasBegun = false
 
-    init(data: any LocalDataErasing, session: SignInSession, endConnections: @escaping () -> Void) {
+    init(data: any LocalDataErasing, session: SignInSession, endMessaging: @escaping () -> Void) {
         self.data = data
         self.session = session
-        self.endConnections = endConnections
+        self.endMessaging = endMessaging
     }
 
     /// Throws only when the key could not be deleted; the user is then still signed in and can try again.
@@ -29,8 +29,8 @@ final class SignOut {
         hasBegun = true
         // Not the task it returns, which waits for Keycloak.
         await session.signOut()
-        // These store the messages still being sent as failed, so the database must still be open.
-        endConnections()
+        // Before the database closes, so that nothing still running reaches for it.
+        endMessaging()
         do {
             try data.deleteData()
         } catch {

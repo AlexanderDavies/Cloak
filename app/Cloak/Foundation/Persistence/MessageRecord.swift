@@ -18,7 +18,6 @@ protocol MessageRepository: Sendable {
     func save(_ message: StoredMessage) throws
     /// Whether this message is already in local history.
     func contains(messageId: String) throws -> Bool
-    func updateStatus(messageId: String, status: MessageStatus) throws
     func loadThread(conversationId: String) throws -> [StoredMessage]
     func latestPerConversation() throws -> [StoredMessage]
 }

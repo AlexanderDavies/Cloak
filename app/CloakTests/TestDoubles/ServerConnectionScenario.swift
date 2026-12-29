@@ -25,11 +25,11 @@ final class ServerConnectionScenario {
     /// Handling a message waits for ``finishHandling()``.
     var holdsHandling = false
     private var held: CheckedContinuation<Void, Never>?
-    private let line: Line
+    private let line: TransportLine
 
     /// - Parameter transports: for the first attempts; later ones get a transport that accepts everything.
     init(_ transports: [ScriptedTransport] = [], tokens: any AccessTokens = FakeAccessTokens()) {
-        let line = Line(transports)
+        let line = TransportLine(transports)
         self.line = line
         connection = ServerConnection(
             makeTransport: { line.next() }, tokens: tokens, network: network, clock: clock,
@@ -88,16 +88,23 @@ final class ServerConnectionScenario {
     }
 }
 
+/// Gives each attempt a transport of its own.
 @MainActor
-private final class Line {
+final class TransportLine {
     let made = EventCount()
     private(set) var used: [ScriptedTransport] = []
     private var waiting: [ScriptedTransport]
+    private let makeLater: () -> ScriptedTransport
 
-    init(_ transports: [ScriptedTransport]) { waiting = transports }
+    /// - Parameter makeLater: makes the ones after `transports`, by default ones that accept everything.
+    init(_ transports: [ScriptedTransport] = [],
+         then makeLater: @escaping () -> ScriptedTransport = { ScriptedTransport() }) {
+        waiting = transports
+        self.makeLater = makeLater
+    }
 
     func next() -> ScriptedTransport {
-        let transport = waiting.isEmpty ? ScriptedTransport() : waiting.removeFirst()
+        let transport = waiting.isEmpty ? makeLater() : waiting.removeFirst()
         used.append(transport)
         made.record()
         return transport

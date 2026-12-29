@@ -7,14 +7,13 @@ import SwiftUI
 struct ConversationListView: View {
     // Messaging dependencies injected from the composition root (keel-ios:architecture).
     let lookup: any UserLookupClient
-    let connections: ChatConnections
-    let receiver: any MessageReceiving
+    let messaging: Messaging
     let keyChangeLog: any KeyChangeReading
     let repository: any MessageRepository
     let mySub: String
     /// Gives each network call a current access token (keel-ios:auth-and-security).
     let tokens: any AccessTokens
-    /// Changes when the user has signed in again, for this screen and those it opens to catch up.
+    /// Changes when the user has signed in again, for messaging and the screens opened here to catch up.
     let signedInAgain: Int
 
     @State private var model: ConversationListViewModel
@@ -23,28 +22,24 @@ struct ConversationListView: View {
 
     init(
         lookup: any UserLookupClient,
-        connections: ChatConnections,
-        receiver: any MessageReceiving,
+        messaging: Messaging,
         keyChangeLog: any KeyChangeReading,
         repository: any MessageRepository,
         mySub: String,
-        backlogSync: any BacklogSyncing,
         unopened: any UnopenedMessageStore,
         tokens: any AccessTokens,
         signedInAgain: Int,
-        signOut: @escaping () async throws -> Void,
-        settleDelay: Duration = ConversationListViewModel.settleDelay
+        signOut: @escaping () async throws -> Void
     ) {
         self.lookup = lookup
-        self.connections = connections
-        self.receiver = receiver
+        self.messaging = messaging
         self.keyChangeLog = keyChangeLog
         self.repository = repository
         self.mySub = mySub
         self.tokens = tokens
         self.signedInAgain = signedInAgain
         _model = State(initialValue: ConversationListViewModel(
-            repository: repository, backlogSync: backlogSync, unopened: unopened, settleDelay: settleDelay))
+            repository: repository, messaging: messaging, unopened: unopened))
         _signOutModel = State(initialValue: SignOutViewModel(signOut: signOut))
     }
 
@@ -70,16 +65,13 @@ struct ConversationListView: View {
                                 recipient: recipient,
                                 repository: repository,
                                 mySub: mySub,
-                                receiver: receiver,
                                 keyChangeLog: keyChangeLog,
-                                connections: connections),
-                            signedInAgain: signedInAgain,
-                            syncCount: model.syncCount)
+                                messaging: messaging))
                     }
                 }
         }
         // On the stack, which stays while a chat covers the list. `onChange` ignores the value it starts with.
-        .onChange(of: signedInAgain) { Task { await model.signedInAgain() } }
+        .onChange(of: signedInAgain) { messaging.signedInAgain() }
     }
 
     // MARK: - List content
@@ -124,8 +116,7 @@ struct ConversationListView: View {
         // Attached to the list content, not to the NavigationStack: the stack never disappears, so
         // a modifier there runs once per app launch and the list would still read "No conversations
         // yet" after coming back from a thread. The content does re-appear on pop.
-        .onAppear { model.load() }
-        .task { await model.refreshOnAppear() }
+        .onAppear { model.open() }
         .refreshable { await model.refresh() }
         .navigationTitle("Chats")
         .toolbar {

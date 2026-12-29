@@ -46,15 +46,16 @@ private extension AppStartup {
             switch Launch.resolve(config: loadConfig(), openGraph: { _ in openStore() }) {
             case let .ready(config, websocketURL, opened):
                 .success(AppGraph(
-                    config: config, websocketURL: websocketURL, store: opened.store,
-                    edges: edges(config: config, opened: opened), onSignedOut: onSignedOut))
+                    config: config, store: opened.store,
+                    edges: edges(config: config, websocketURL: websocketURL, opened: opened),
+                    onSignedOut: onSignedOut))
             case let .failed(failure):
                 .failure(failure)
             }
         }
     }
 
-    private static func edges(config: AppConfig, opened: OpenStore) -> AppEdges {
+    private static func edges(config: AppConfig, websocketURL: URL, opened: OpenStore) -> AppEdges {
         AppEdges(
             tokenService: KeycloakTokenClient(
                 issuer: config.oidcIssuer, clientId: config.oidcClientID,
@@ -62,6 +63,7 @@ private extension AppStartup {
             signIns: KeychainSignInStore(),
             authenticator: LocalDeviceAuthenticator(),
             publisher: HTTPDeviceKeyPublisher(baseURL: config.apiBaseURL, runner: URLSessionHTTPRunner()),
+            makeTransport: { WebSocketMessageTransport(url: websocketURL) },
             data: LocalDataEraser(
                 database: opened.store.database, location: opened.location, web: web))
     }
@@ -85,14 +87,7 @@ private extension AppStartup {
     private static func openStore() -> OpenStore? {
         do {
             let location = try DatabaseLocation.standard()
-            let store = try LocalStore.open(in: location, web: web)
-            // Best-effort: if it fails, an interrupted send keeps showing "Sending…" until a later launch.
-            do {
-                try store.messages.failInterruptedSends()
-            } catch {
-                log.error("Marking interrupted sends failed \(Log.kind(of: error), privacy: .public)")
-            }
-            return OpenStore(store: store, location: location)
+            return OpenStore(store: try LocalStore.open(in: location, web: web), location: location)
         } catch {
             log.error("Local store failed to open \(Log.kind(of: error), privacy: .public)")
             return nil

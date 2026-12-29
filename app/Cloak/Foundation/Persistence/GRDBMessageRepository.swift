@@ -87,23 +87,6 @@ struct GRDBMessageRepository: MessageRepository {
         try database.readUnlessClosed { conn in try Self.isStored(messageId, in: conn) }
     }
 
-    func updateStatus(messageId: String, status: MessageStatus) throws {
-        try database.write { conn in
-            try conn.execute(sql: "UPDATE message SET status = ? WHERE message_id = ? COLLATE NOCASE",
-                             arguments: [status.rawValue, messageId])
-        }
-    }
-
-    /// Fails every send left at `sending`. Call once at launch, before any send can start: a
-    /// `sending` row then can only belong to a process that was killed mid-send, and nothing else
-    /// will ever move it on — without this it shows "Sending…" forever.
-    func failInterruptedSends() throws {
-        try database.write { conn in
-            try conn.execute(sql: "UPDATE message SET status = ? WHERE status = ?",
-                             arguments: [MessageStatus.failed.rawValue, MessageStatus.sending.rawValue])
-        }
-    }
-
     func loadThread(conversationId: String) throws -> [StoredMessage] {
         try database.readUnlessClosed { conn in
             try Row.fetchAll(conn, sql:
@@ -157,7 +140,7 @@ extension GRDBMessageRepository: OutgoingMessageStore {
 
     func queued() throws -> [QueuedMessage] {
         try database.readUnlessClosed { conn in
-            // `updateStatus` and `failInterruptedSends` leave `queue_order` behind, hence the status too.
+            // The status too: a message that has its result must never go out again.
             try Row.fetchAll(conn, sql: """
                 SELECT * FROM message WHERE queue_order IS NOT NULL AND status = ? ORDER BY queue_order
                 """, arguments: [MessageStatus.sending.rawValue]).map { row in

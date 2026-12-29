@@ -20,9 +20,6 @@ final class FlakySaveRepository: MessageRepository, @unchecked Sendable {
         try wrapped.save(message)
     }
     func contains(messageId: String) throws -> Bool { try wrapped.contains(messageId: messageId) }
-    func updateStatus(messageId: String, status: MessageStatus) throws {
-        try wrapped.updateStatus(messageId: messageId, status: status)
-    }
     func loadThread(conversationId: String) throws -> [StoredMessage] {
         try wrapped.loadThread(conversationId: conversationId)
     }

@@ -70,14 +70,12 @@ conversation list:
    deleted: any other account is refused and that one sign-in is ended in Keycloak. The refusal says "This iPhone has
    another account's messages. Sign in with that account. To use a different one, sign out of that account first or
    delete Cloak. Both remove the messages and keys on this iPhone." A saved sign-in that does not match the owner
-   (after a reinstall, say) is deleted. While the app runs, every request and chat connection gets its access token
-   from one `SignInSession`, which renews it shortly before it expires; if the server still answers 401, the token is
-   renewed and the request or connection is tried once more. A message sent while the chat is still connecting waits
-   for that attempt, then goes out in order, or shows as Failed if the attempt fails or the chat is closed; a message
-   already handed to an open connection is sent again only when the contact's keys changed (see **Chat thread**). If
+   (after a reinstall, say) is deleted. While the app runs, every request and the connection to the server get their
+   access token from one `SignInSession`, which renews it shortly before it expires; if the server still answers 401,
+   the token is renewed and the request or connection is tried once more. If
    Keycloak rejects a renewal, the sign-in has ended: the saved copy is deleted and the sign-in screen covers the open
    screens and says so. Messages, keys and an unsent draft are kept, and signing in with the same account returns to
-   the same screen. It then fetches missed messages and connects an open chat again.
+   the same screen. It then connects again, fetches missed messages and sends the waiting ones.
 2. **"Setting up secure keys…"** — the app generates a libsignal device-key bundle entirely on-device
    (identity key pair, signed prekey, 100 one-time prekeys). The public bundle is published to the server
    via `PUT /v1/keys`. **Private keys never leave the device**; they are stored in the
@@ -85,8 +83,8 @@ conversation list:
    After setup the key store is reloaded from that database; if the stored keys are missing or cannot be read,
    the app shows "Encryption keys unavailable" (restart the app) rather than a blank screen.
 3. **Conversation list** — renders from local encrypted history (last message + timestamp per
-   conversation), so it appears **before any network call**, then triggers a backlog sync to catch up
-   on anything missed while the app was closed. Tapping a row opens that thread. A first conversation
+   conversation), so it appears **before any network call**, and follows
+   what arrives and what is sent while it is open. Tapping a row opens that thread. A first conversation
    is started by resolving a peer handle (email or username) to a `ResolvedRecipient` via
    `GET /v1/users/lookup`. After a reinstall, or signing out and in again, the list also says, once, that messages
    from before the sign-in on this iPhone can't be shown (see the backlog sync below). The line is above the
@@ -99,41 +97,35 @@ conversation list:
    Each message's plaintext is `{ sentAt, text }`, encrypted as the Signal payload — the send
    timestamp never travels as cleartext metadata. The thread sorts and inserts by that
    sender-authoritative `sentAt`, so a late-arriving message lands at its correct position rather
-   than being appended. A message moves `sending → sent` once the server's receipt says it was accepted. It becomes
-   `failed` when it can't be written, is refused, or has no receipt within 10 seconds or before the connection ends;
-   a late "accepted" on the same connection still turns it to `sent`. Leaving the chat or the app doesn't stop the wait:
-   background time is held until every message has its result.
-   A send that fails while the connection is open shows "Your message couldn't be sent." An ended connection only comes
-   back when the chat is reopened or the user signs in again, so messages that fail with it or after it leave
-   "Couldn't connect for new messages. Reopen the conversation to retry." in place. A message that can't be saved on
-   the device has no bubble, so it always shows "Your message couldn't be sent."
-   `ServerConnection` (`Foundation/Network`) will replace these connections with one for the whole app, which connects
-   again by itself after 1 to 30 seconds, or at once when the network returns, and pings the server every 30 seconds.
-   `OutgoingQueue` will send over it. A message stays in the encrypted database until it has a result, waits while there
-   is no connection, and goes on after a relaunch. Each contact's messages go out one at a time, in order
-   (`OutgoingLane`), and no contact waits for another. A message without a receipt within 10 seconds, or whose keys could
-   not be fetched, is tried up to 5 times in about a minute; one 24 hours old is not sent. A refusal for changed keys is
-   not a failed try, but one straight after new keys were fetched ends the message. When keys cannot be fetched because
-   the sign-in has ended, that is no failed try either: the contact's messages wait until the user has signed in again
-   or a new connection opens, still for 24 hours at most. A message's time and text may be
-   40,000 bytes (`MessageContent.maximumSize`), so that every frame stays under the server's 64 KB.
-   Nothing creates either of them yet.
+   than being appended. A message moves `sending → sent` once the server's receipt says it was accepted.
+   A new message is saved in the outgoing queue before anything else, and leaving the chat or the app does not lose it.
+   If it can't be saved, the chat says "Your message couldn't be sent." and the text stays in the field.
+   `Messaging` runs one connection for the whole app (`ServerConnection`), whichever screen shows. It connects when the
+   app comes to the front, again by itself after 1 to 30 seconds, or at once when the network returns, and pings the
+   server every 30 seconds. In the background it closes once the messages being tried have their answer. It tells the
+   screens what happens through `MessageEvents`.
+   `OutgoingQueue` sends over it. A message stays in the encrypted database until it has a result, waits while there
+   is no connection, and goes on after a relaunch; until then the chat shows it as "Sending…". Each contact's messages
+   go out one at a time, in order (`OutgoingLane`), and no contact waits for another. A message without a receipt within
+   10 seconds, or whose keys could not be fetched, is tried up to 5 times in about a minute; one 24 hours old is not
+   sent. A late "accepted" still turns it to `sent`. A refusal for changed keys is not a failed try, but one straight
+   after new keys were fetched ends the message. When keys cannot be fetched because the sign-in has ended, that is no
+   failed try either: the contact's messages wait until the user has signed in again or a new connection opens, still
+   for 24 hours at most. A message's time and text may be 40,000 bytes (`MessageContent.maximumSize`), so that every
+   frame stays under the server's 64 KB.
    When the server refuses a message because the contact has new keys, or the stored key is not the session's, the app
-   fetches the new keys, starts a new session and sends the message again with the same id, still showing `sending`
-   (`KeyChangeRecovery`). Each message gets one key fetch and one second try, then fails; refused messages keep their
-   order, and newer ones wait for them. A key fetch request that gets no answer for 10 seconds fails, and its messages
-   with it; a 401 adds a token renewal and a second request with its own 10 seconds.
+   fetches the new keys, starts a new session and sends the message again with the same id, still showing `sending`.
+   A key fetch that gets no answer for 10 seconds is a failed try.
    When the contact's identity key is replaced by one not seen before, the chat shows a centred notice at the time it
    was noticed. The change is stored with the new key (`KeyChangeLog`), and an open chat reads the changes again after
-   a received message is saved, when sending replaces the key, and after a backlog sync.
+   a received message is saved, when sending replaces the key, and after a fetch of missed messages.
    The chat scrolls to its last row whenever rows are added. SwiftUI drops a scroll asked for during another, so rows
    added meanwhile are scrolled to when that one has ended. Every row is drawn, not only the visible ones: a lazy stack
    guesses heights, and a message taller than the screen made the scroll miss the end, or hang the app with VoiceOver on.
    Messages are grouped under centred day separators ("Today", "Yesterday", weekday, then date). Each
-   bubble shows its time inside, on its own line beneath the text, right-aligned; the Sending/Sent mark + label joins it
-   only on the latest outgoing message, and a Failed mark + label on every failed message.
-   A send interrupted by the app being killed shows as Failed on the next launch. All libsignal
-   operations share one lock, so backlog sync, live receive and sending never race on a session.
+   bubble shows its time inside, on its own line beneath the text, right-aligned; the Sent mark + label joins it
+   only on the latest outgoing message, and a Sending or Failed mark + label on every message that is not sent. All
+   libsignal operations share one lock, so backlog sync, live receive and sending never race on a session.
 
 **App lock.** Cloak locks when it launches with a saved sign-in, and after 60 seconds or more in the background;
 Face ID, Touch ID or the iPhone's passcode opens it. `AppLock` decides, and `SceneCover` keeps an opaque window over
@@ -143,14 +135,14 @@ screen shows, and nothing shows until the saved sign-in has been read.
 
 **Sign out.** The gear at the top right of the conversation list opens a menu with **Sign Out**, which asks first. It
 deletes everything Cloak holds on this iPhone (messages, keys, the device's owner, the saved sign-in, the web cache and
-cookies) and ends this iPhone's sign-in only. It works offline, does not wait for messages still being sent, and any
+cookies) and ends this iPhone's sign-in only. It works offline, drops messages still waiting to be sent, and any
 account can sign in afterwards. `SignOut` does it in this order:
 
 1. The database key is deleted from the Keychain, which makes the database unreadable. This is the only step that can
    fail the sign-out: the app then says "Couldn't sign out", and the user is still signed in with nothing deleted.
 2. The sign-in is deleted and the running session emptied. Keycloak's logout endpoint is told once, in background time,
    with no retry, so after an offline sign-out Keycloak keeps the sign-in until it lapses (30 days).
-3. Every chat connection is closed.
+3. `Messaging` ends for good: the connection closes, and nothing is sent, fetched, confirmed or stored any more.
 4. The database is closed and its files are deleted, then the web cache and cookies are emptied.
 
 A later failure is logged and does not stop the sign-out. `AppStartup` then replaces the whole `AppGraph`, so every
@@ -167,24 +159,26 @@ Because a sign-out can close the database while other work still holds it, two r
   background crashes on a closed queue.
 
 The same database also holds what offline delivery needs: the confirmations owed to the server
-(`pending_confirmation`, which nothing sends yet), the messages that cannot be opened (`unopened_message`) and room for
-the outgoing queue (columns of `message`, which only the `OutgoingQueue` uses). The first opening with these tables notes every message already
-received as history still to be confirmed, and queues any left at "Sending…".
+(`pending_confirmation`, which `ConfirmationSender` sends), the messages that cannot be opened (`unopened_message`) and
+the outgoing queue (columns of `message`, which only the `OutgoingQueue` uses). The first opening with these tables
+notes every message already received as history still to be confirmed, and queues any left at "Sending…", which are then
+sent.
 
 Local encrypted history (GRDB `message` table in the same SQLCipher database as the keys) is
 **authoritative** for what a device has seen: Double-Ratchet decryption is destructive, so a message
-can only ever be decrypted once and the server cannot re-serve it afterwards. When the conversation list
-appears, is pulled down, or the user signs in again,
-`BacklogSync` pulls `GET /v1/messages` from the device's stored high-water mark. It and the open chat hand every
-message to one `MessageReceiver`, which works in **one transaction**: it looks for the `messageId`, decrypts, saves the
-message and queues its confirmation. libsignal reads and writes through that transaction too (`TransactionKeyStore`), so
-a message is never decrypted without being saved. A message already in local history is skipped before the decrypt,
-because the server serves messages again that were delivered live, and decrypting one twice is impossible.
-A message that can never be opened (invalid base64, a failed decrypt, or malformed plaintext — e.g. sealed to a
-since-replaced identity) changes nothing but is recorded in `unopened_message`, and the high-water mark moves past it, so
-it cannot wedge the messages behind it. The conversation list says after each sync how many it has not told of yet.
-A failure of this iPhone's store, also inside libsignal's stores, is never taken for such a message: everything is rolled
-back, the mark stays, the user is told, and the next sync fetches the message again and opens it.
+can only ever be decrypted once and the server cannot re-serve it afterwards. `BacklogSync` pulls
+`GET /v1/messages` from the device's stored high-water mark, whenever `SyncScheduler` says so: when the connection
+opens, 4 seconds later, with backoff after a failure, when the conversation list is pulled down and when the user signs
+in again. It and the live connection hand every message to one `MessageReceiver`, which works in **one transaction**: it
+looks for the `messageId`, decrypts, saves the message and queues its confirmation. libsignal reads and writes through
+that transaction too (`TransactionKeyStore`), so a message is never decrypted without being saved. A message already in
+local history is skipped before the decrypt, because the server serves messages again that were delivered live, and
+decrypting one twice is impossible. A message that can never be opened (invalid base64, a failed decrypt, or malformed
+plaintext — e.g. sealed to a since-replaced identity) changes nothing but is recorded in `unopened_message`, and the
+high-water mark moves past it, so it cannot wedge the messages behind it. The conversation list says after each sync how
+many it has not told of yet. A failure of this iPhone's store, also inside libsignal's stores, is never taken for such a
+message: everything is rolled back, the mark stays, and the next sync, which follows by itself, fetches the message
+again and opens it. The list says so after a sync that could not save.
 The first sync of a new database (a new install, or after signing out) that reaches the end of the backlog settles
 whether the server left out messages made for this device's earlier keys. If it did, the list says so until the app is
 closed, beside any error, and never again for that database; that is stored next to the mark (`GRDBBacklogCursor`). An
@@ -192,9 +186,7 @@ updated install that already has a mark is not told.
 
 A sync also saves the page's `messagesExpiredAt`, the time the server last deleted a message that was never delivered
 (`expiry`, `ExpiryStore`); no screen says so yet. An install that already held received messages takes the time of its
-first sync after they were all confirmed as already told, since it can be about messages the app has. `SyncScheduler`
-repeats syncs by itself (when the connection opens, 4 seconds later, and with backoff after a failure); nothing creates
-it yet.
+first sync after they were all confirmed as already told, since it can be about messages the app has.
 
 Every client decodes the server's `{data, errors, traceId}` envelope through one type,
 `WrappedResponse` (`Foundation/Network`). A failed request throws `HTTPStatusError`, carrying the
@@ -208,8 +200,8 @@ received message that cannot be opened. Logs go through `os.Logger`
 `traceId`, an SQLite or URL error code, a decoding error's case, or else the error's type name, never its description,
 which can hold SQL or payload.
 Filter them in Console by subsystem `com.cloak.app`, the bundle id.
-Screens follow the same rule: a failure shows fixed text for what failed (a history read, a send, the inbound
-stream, an unreadable message, a lookup), and the error behind it is logged with `Log.kind(of:)`; an error's
+Screens follow the same rule: a failure shows fixed text for what failed (a history read, a send, saving new
+messages, an unreadable message, a lookup), and the error behind it is logged with `Log.kind(of:)`; an error's
 description never reaches the screen. A lookup failure also says why: offline (no network), a sign-in that
 could not be confirmed (401 again after the token was renewed), or the server or Keycloak unavailable (5xx, 429, or
 unreachable or timed out while online); the client maps every failure to `UserLookupError`, and a renewal that fails

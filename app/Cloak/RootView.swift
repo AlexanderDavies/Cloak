@@ -5,6 +5,7 @@ import UIKit
 /// decisions are in the model, the cover in ``SceneCover`` (both verified by units); excluded from coverage.
 struct RootView: View {
     let graph: AppGraph
+    @Environment(\.scenePhase) private var scenePhase
     @State private var signInModel: SignInViewModel
 
     init(graph: AppGraph) {
@@ -28,6 +29,13 @@ struct RootView: View {
             }
         }
         .background(SceneReader { graph.sceneCover.attach($0, isActive: $0.activationState == .foregroundActive) })
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            switch phase {
+            case .active: graph.enterForeground()
+            case .background: graph.enterBackground()
+            default: break  // Inactive: covered for a moment, or on the way to one of the others.
+            }
+        }
         .onChange(of: model.notice, initial: true) { _, notice in
             if let notice { signInModel.show(notice) }
         }
@@ -59,12 +67,10 @@ struct RootView: View {
     private func conversations(_ messaging: MessagingGraph) -> some View {
         ConversationListView(
             lookup: messaging.lookup,
-            connections: messaging.connections,
-            receiver: messaging.receiver,
+            messaging: messaging.messaging,
             keyChangeLog: messaging.keyChangeLog,
             repository: graph.messages,
             mySub: messaging.mySub,
-            backlogSync: messaging.backlogSync,
             unopened: graph.store.unopened,
             tokens: graph.session,
             signedInAgain: model.signedInAgainCount,

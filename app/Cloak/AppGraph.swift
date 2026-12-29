@@ -37,12 +37,9 @@ struct LocalStore {
 /// What the conversation screens need for one signed-in user.
 struct MessagingGraph {
     let lookup: any UserLookupClient
-    /// They finish sending after their chat is left, so they are kept here rather than by a screen.
-    let connections: ChatConnections
-    /// The one way in for messages, for the open chat and the backlog sync.
-    let receiver: any MessageReceiving
+    /// Goes on whichever screen shows, so it is kept here rather than by a screen.
+    let messaging: Messaging
     let keyChangeLog: any KeyChangeReading
-    let backlogSync: any BacklogSyncing
     let mySub: String
 }
 
@@ -52,6 +49,8 @@ struct AppEdges {
     let signIns: any SignInStore
     let authenticator: any DeviceAuthenticator
     let publisher: any DeviceKeyPublisher
+    /// Makes one for each attempt to connect to the server.
+    let makeTransport: () -> any MessageTransport
     let data: any LocalDataErasing
 }
 
@@ -61,6 +60,8 @@ struct AppEdges {
 @MainActor
 final class AppGraph {
     private static let log = Log.logger(category: "app")
+    /// This iPhone's: one device for each person until several are supported.
+    private static let deviceId: UInt32 = 1
 
     let auth: any AuthService
     let session: SignInSession
@@ -73,18 +74,18 @@ final class AppGraph {
 
     let store: LocalStore
     private let baseURL: URL
-    private let websocketURL: URL
+    private let makeTransport: () -> any MessageTransport
+    private var isInFront = false
     private let background = UIKitBackgroundTime(application: .shared)
     private let data: any LocalDataErasing
     private let onSignedOut: @MainActor () -> Void
     private lazy var signingOut = SignOut(
-        data: data, session: session, endConnections: { [weak self] in self?.messaging?.connections.endAll() })
+        data: data, session: session, endMessaging: { [weak self] in self?.messaging?.messaging.end() })
 
     /// - Parameter onSignedOut: called once, when the user has signed out and this graph is of no more use.
-    init(config: AppConfig, websocketURL: URL, store: LocalStore, edges: AppEdges,
-         onSignedOut: @escaping @MainActor () -> Void) {
+    init(config: AppConfig, store: LocalStore, edges: AppEdges, onSignedOut: @escaping @MainActor () -> Void) {
         self.store = store
-        self.websocketURL = websocketURL
+        makeTransport = edges.makeTransport
         self.onSignedOut = onSignedOut
         data = edges.data
         baseURL = config.apiBaseURL
@@ -111,6 +112,29 @@ final class AppGraph {
         Task { [model] in await model.launch() }
     }
 
+    // MARK: - Coming and going
+
+    /// Call when the app has become active, also when it is so from the start.
+    func enterForeground() {
+        isInFront = true
+        messaging?.messaging.enterForeground()
+    }
+
+    func enterBackground() {
+        isInFront = false
+        guard let messaging = messaging?.messaging else { return }
+        // Throws nothing: the work does not.
+        Task { [background, weak self] in
+            try await background.run { @MainActor in
+                // It can be back in front by the time iOS has given the time.
+                guard self?.isInFront == false else { return }
+                await messaging.enterBackground()
+            }
+        }
+    }
+
+    // MARK: - Signing out
+
     /// Deletes everything stored on this iPhone and ends this sign-in. Throws only when nothing could be deleted; the
     /// user is then still signed in. Calling it again after a sign-out, or during one, does nothing.
     func signOut() async throws {
@@ -122,7 +146,10 @@ final class AppGraph {
         var completion = SetupCompletion.resolve(database: store.database)
         if case let .ready(keys) = completion {
             do {
-                messaging = try makeMessaging(keys: keys, sub: sub)
+                let new = try makeMessaging(keys: keys, sub: sub)
+                messaging?.messaging.end()  // or both would connect
+                messaging = new
+                if isInFront { new.messaging.enterForeground() }
             } catch {
                 Self.log.error("Messaging setup failed \(Log.kind(of: error), privacy: .public)")
                 completion = .keysUnavailable
@@ -132,25 +159,47 @@ final class AppGraph {
     }
 
     private func makeMessaging(keys: SignalKeyStore, sub: String) throws -> MessagingGraph {
-        let address = try ProtocolAddress(name: sub, deviceId: 1)
+        let address = try ProtocolAddress(name: sub, deviceId: Self.deviceId)
         let crypto = MessageCrypto(store: keys, localAddress: address)
         let receiver = MessageReceiver(crypto: crypto, mySub: sub)
+        let clock = ContinuousClock()  // goes on while the app is suspended
+        let backoff = Backoff(jitter: { .random(in: 0.8...1.0) })
+        let connection = ServerConnection(
+            makeTransport: makeTransport, tokens: session, network: PathMonitorNetworkReturn(), clock: clock,
+            backoff: backoff)
+        let backlog = BacklogSync(
+            client: HTTPMessageHistoryClient(baseURL: baseURL, runner: URLSessionHTTPGetRunner()),
+            receiver: receiver, cursor: store.backlogCursor, confirmations: store.confirmations,
+            expiry: store.expiry, tokens: session)
+        let confirmations = ConfirmationSender(
+            store: store.confirmations,
+            client: HTTPSavedMessagesClient(baseURL: baseURL, runner: URLSessionHTTPRunner()),
+            tokens: session, deviceId: Self.deviceId, clock: clock, backoff: backoff)
         return MessagingGraph(
             lookup: HTTPUserLookupClient(baseURL: baseURL, runner: URLSessionHTTPGetRunner()),
-            connections: ChatConnections(
-                services: ChatConnection.Services(
-                    mySub: sub, myDeviceId: 1, repository: store.messages,
-                    bundleClient: HTTPPreKeyBundleClient(baseURL: baseURL, runner: URLSessionHTTPGetRunner()),
-                    establisher: SessionEstablisher(store: keys, localAddress: address),
-                    crypto: crypto, tokens: session, background: background),
-                clock: ContinuousClock(),  // goes on while the app is suspended
-                makeTransport: { [websocketURL] in WebSocketMessageTransport(url: websocketURL) }),
-            receiver: receiver,
+            messaging: Messaging(
+                connection: connection,
+                queue: makeQueue(sub: sub, crypto: crypto, keys: keys, address: address, connection: connection),
+                receiver: receiver, sync: SyncScheduler(sync: backlog, clock: clock, backoff: backoff),
+                confirmations: confirmations, events: MessageEvents()),
             keyChangeLog: keys,
-            backlogSync: BacklogSync(
-                client: HTTPMessageHistoryClient(baseURL: baseURL, runner: URLSessionHTTPGetRunner()),
-                receiver: receiver, cursor: store.backlogCursor, confirmations: store.confirmations,
-                expiry: store.expiry, tokens: session),
             mySub: sub)
+    }
+
+    private func makeQueue(
+        sub: String, crypto: MessageCrypto, keys: SignalKeyStore, address: ProtocolAddress,
+        connection: ServerConnection
+    ) -> OutgoingQueue {
+        let bundles = HTTPPreKeyBundleClient(baseURL: baseURL, runner: URLSessionHTTPGetRunner())
+        let establisher = SessionEstablisher(store: keys, localAddress: address)
+        return OutgoingQueue(
+            services: OutgoingQueue.Services(
+                mySub: sub, myDeviceId: Self.deviceId, store: store.messages, crypto: crypto, link: connection,
+                background: background,
+                makeSession: { [session] recipient in
+                    SessionSetup(
+                        recipient: recipient, bundleClient: bundles, establisher: establisher, tokens: session)
+                }),
+            clock: ContinuousClock(), now: { Date() })
     }
 }

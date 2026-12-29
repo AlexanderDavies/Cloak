@@ -29,34 +29,37 @@ struct ConversationSummary: Identifiable, Equatable, Sendable {
     private static let earlierMessagesNotice =
         "Messages from before you signed in on this iPhone can't be shown here."
 
-    /// Slightly longer than the server's backlog settle window (`cloak.messages.backlog-settle-lag`).
-    static let settleDelay: Duration = .seconds(4)
+    /// The scheduler repeats the fetch until saving works.
+    private static let saveFailedMessage = "Couldn't save new messages on this iPhone. Cloak will keep trying."
 
     /// One entry per conversation, newest-message-first (order comes from `latestPerConversation()`).
     private(set) var conversations: [ConversationSummary] = []
-    private(set) var error: String?
+    /// A repository read failure takes precedence: it makes the whole list untrustworthy.
+    var error: String? { readError ?? syncError }
     /// Something to know that is not an error. Once set, it stays for as long as this view model lives.
     private(set) var notice: String?
-    /// Goes up when a sync ends, so an open chat can show what it fetched.
-    private(set) var syncCount = 0
+    private var readError: String?
+    /// What the last sync to reach the server found wrong.
+    private var syncError: String?
 
     private let repository: any MessageRepository
-    private let backlogSync: any BacklogSyncing
+    private let messaging: Messaging
     private let unopened: any UnopenedMessageStore
-    private let settleDelay: Duration
-    /// The running sync. Not tied to a view, so leaving the list or letting go of a pull does not cut it short.
-    @ObservationIgnored private var sync: Task<Void, Never>?
 
-    init(repository: any MessageRepository, backlogSync: any BacklogSyncing,
-         unopened: any UnopenedMessageStore,
-         settleDelay: Duration = ConversationListViewModel.settleDelay) {
+    init(repository: any MessageRepository, messaging: Messaging, unopened: any UnopenedMessageStore) {
         self.repository = repository
-        self.backlogSync = backlogSync
+        self.messaging = messaging
         self.unopened = unopened
-        self.settleDelay = settleDelay
     }
 
-    /// Reads the current list from local history. Call from the view's `.task`.
+    /// Shows the list and follows what happens from then on. Call when the list appears, not in `init`: SwiftUI also
+    /// makes view models that it never shows.
+    func open() {
+        messaging.events.observe(self) { [weak self] in self?.follow($0) }
+        load()
+    }
+
+    /// Reads the current list from local history.
     func load() {
         do {
             conversations = try repository.latestPerConversation().map {
@@ -66,65 +69,39 @@ struct ConversationSummary: Identifiable, Equatable, Sendable {
                     lastMessage: $0.body,
                     sentAt: $0.sentAt)
             }
-            error = nil
+            readError = nil
         } catch {
             Self.log.error("Conversation list read failed \(Log.kind(of: error), privacy: .public)")
-            self.error = Self.readFailureMessage
+            readError = Self.readFailureMessage
         }
     }
 
-    /// Pulls any messages missed while away, then reloads from local history — the backlog sync is
-    /// what keeps local history caught up after the app was closed; local history stays the single
-    /// source of truth for what the list renders.
-    ///
-    /// A sync that could not complete surfaces on `self.error`. A stuck backlog is otherwise
-    /// invisible: the list still renders (from local history) and simply stops growing, so without
-    /// this the user is shown a silently-truncated inbox (root CLAUDE.md — never silently drop).
-    /// A repository read failure from `load()` takes precedence: it makes the whole list untrustworthy.
-    ///
-    /// Joins a sync that is already running rather than starting a second one.
-    func refresh() async {
-        let running = sync ?? Task {
-            await syncAndLoad()
-            sync = nil
+    /// The user pulled the list down.
+    func refresh() async { await messaging.refresh() }
+
+    private func follow(_ event: MessageEvent) {
+        switch event {
+        case .received, .outgoing: load()
+        case .synced(let result): take(result)
+        case .unopened, .keysChanged: break
         }
-        sync = running
-        await running.value
     }
 
-    private func syncAndLoad() async {
-        let result = await backlogSync.sync()
+    /// A stuck backlog is otherwise invisible: the list still renders (from local history) and simply stops growing, so
+    /// without a word the user is shown a silently-truncated inbox (root CLAUDE.md — never silently drop). The texts
+    /// are deliberately generic — a peer's `sub`, a message id, or an underlying error's description must never reach
+    /// the screen (app/CLAUDE.md Project notes, keel-ios:observability).
+    private func take(_ result: BacklogSyncResult) {
         if result.explainsEarlierMessages { notice = Self.earlierMessagesNotice }
         load()
-        if error == nil { error = Self.message(for: result.outcome) ?? tellOfUnopened() }
-        syncCount += 1
-    }
-
-    /// The list's on-appear pull. The server withholds a message until it settles, so one sent just
-    /// before the list appeared is collected by a single follow-up pull rather than waiting for the
-    /// next launch. Live delivery only reaches devices that are connected when a message is routed.
-    func refreshOnAppear() async {
-        await refresh()
-        try? await Task.sleep(for: settleDelay)
-        guard !Task.isCancelled else { return }
-        await refresh()
-    }
-
-    /// Catches up after an ended sign-in. A sync still running can be one the ended sign-in is about to fail, so this
-    /// one starts after it.
-    func signedInAgain() async {
-        await sync?.value
-        await refreshOnAppear()
-    }
-
-    /// User-facing text for a sync outcome. Deliberately generic — a peer's `sub`, a message id, or
-    /// an underlying error's description must never reach the screen
-    /// (app/CLAUDE.md Project notes, keel-ios:observability).
-    private static func message(for outcome: BacklogSyncOutcome) -> String? {
-        switch outcome {
-        case .completed: nil
-        case .unreachable: "Couldn't check for new messages. Pull down or reopen to retry."
-        case .blocked: "Couldn't save new messages on this device. Reopen to retry."
+        switch result.outcome {
+        case .completed:
+            // Behind a read failure the user would not see it, so they are told after a later sync.
+            syncError = readError == nil ? tellOfUnopened() : nil
+        case .blocked:
+            syncError = Self.saveFailedMessage
+        case .unreachable:
+            break  // Being offline is no error, and says nothing about saving.
         }
     }
 
@@ -145,6 +122,7 @@ struct ConversationSummary: Identifiable, Equatable, Sendable {
             // Shown all the same, and told again after the next sync.
             Self.log.error("Unopened messages not marked told \(Log.kind(of: error), privacy: .public)")
         }
+        messaging.confirmationsAdded()
         return messageIds.count == 1
             ? "1 message couldn't be opened on this device and was skipped."
             : "\(messageIds.count) messages couldn't be opened on this device and were skipped."

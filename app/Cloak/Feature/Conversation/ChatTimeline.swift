@@ -24,7 +24,7 @@ enum ChatTimeline {
         Messages they hadn't received won't arrive.
         """
 
-    /// A failed send always shows its status, so it can never pass for a sent one. Sending/Sent shows
+    /// A message that is not sent always shows its status, so it can never pass for a sent one. "Sent" shows
     /// only on the latest outgoing message — even after the peer replies — so the sender can always
     /// tell whether their last message went out, without a label under every bubble.
     ///
@@ -52,7 +52,7 @@ enum ChatTimeline {
         for bubble in bubbles {
             addKeyChanges(until: bubble.sentAt)
             startDay(of: bubble.sentAt, before: bubble.id)
-            let showsStatus = bubble.status == .failed || bubble.status == .rejected || bubble.id == latestOutgoingId
+            let showsStatus = bubble.status != .sent || bubble.id == latestOutgoingId
             items.append(.message(bubble, time: formatter.timeLabel(for: bubble.sentAt), showsStatus: showsStatus))
         }
         addKeyChanges(until: .distantFuture)

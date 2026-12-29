@@ -21,24 +21,6 @@ import Testing
         #expect(thread.map(\.messageId) == ["m1", "m2"])
     }
 
-    /// A send interrupted by the app being killed leaves its row at `sending` with nothing left to
-    /// finish it, so it would show "Sending…" forever. At launch no send is in flight, so every
-    /// `sending` row is failed — and only those rows.
-    @Test("spec:message-history/interrupted-sends-are-failed-on-relaunch")
-    func failInterruptedSendsMarksOnlySendingRowsFailed() throws {
-        let repo = try makeRepo()
-        for (id, status) in [("stuck", MessageStatus.sending), ("done", .sent), ("broken", .failed)] {
-            try repo.save(StoredMessage(messageId: id, conversationId: "c1", peerSub: "bob",
-                isMine: true, sentAt: Date(timeIntervalSince1970: 1), body: id, status: status))
-        }
-
-        try repo.failInterruptedSends()
-
-        let statuses = Dictionary(uniqueKeysWithValues: try repo.loadThread(conversationId: "c1")
-            .map { ($0.messageId, $0.status) })
-        #expect(statuses == ["stuck": .failed, "done": .sent, "broken": .failed])
-    }
-
     @Test func saveIsIdempotentOnMessageId() throws {
         let repo = try makeRepo()
         let msg = StoredMessage(messageId: "dup", conversationId: "c1", peerSub: "bob",
@@ -58,14 +40,6 @@ import Testing
         #expect(try repo.contains(messageId: "never-seen") == false)
     }
 
-    @Test func updateStatusChangesStoredStatus() throws {
-        let repo = try makeRepo()
-        try repo.save(StoredMessage(messageId: "m1", conversationId: "c1", peerSub: "bob",
-            isMine: true, sentAt: Date(timeIntervalSince1970: 1), body: "x", status: .sending))
-        try repo.updateStatus(messageId: "m1", status: .sent)
-        #expect(try repo.loadThread(conversationId: "c1").first?.status == .sent)
-    }
-
     @Test func saveSkipsAnIdAlreadyStoredInTheOtherCase() throws {
         let repo = try makeRepo()
         for (id, body) in [("ABC-1", "first"), ("abc-1", "again")] {
@@ -73,14 +47,6 @@ import Testing
                 isMine: false, sentAt: Date(timeIntervalSince1970: 1), body: body, status: .sent))
         }
         #expect(try repo.loadThread(conversationId: "c1").map(\.body) == ["first"])
-    }
-
-    @Test func updateStatusFindsAnIdStoredInTheOtherCase() throws {
-        let repo = try makeRepo()
-        try repo.save(StoredMessage(messageId: "ABC-1", conversationId: "c1", peerSub: "bob",
-            isMine: true, sentAt: Date(timeIntervalSince1970: 1), body: "x", status: .sending))
-        try repo.updateStatus(messageId: "abc-1", status: .sent)
-        #expect(try repo.loadThread(conversationId: "c1").first?.status == .sent)
     }
 
     /// Without it, each message of a backlog sync would scan the whole table.

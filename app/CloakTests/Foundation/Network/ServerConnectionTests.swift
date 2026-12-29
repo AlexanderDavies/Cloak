@@ -141,7 +141,8 @@ struct ServerConnectionTests {
 
     // MARK: - Signing in
 
-    @Test func refused401_renewsOnce() async {
+    @Test("spec:sign-in-session/refused-chat-connection-is-retried-once")
+    func refused401_renewsOnce() async {
         let tokens = FakeAccessTokens()
         let test = Scenario([ScriptedTransport(refusing: ["access-old"])], tokens: tokens)
         await test.open()

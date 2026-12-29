@@ -61,14 +61,25 @@ import Testing
 
     /// The status follows the latest outgoing message even after the peer has replied, so the
     /// sender can always see whether their last message went out.
-    @Test func showsSendingOrSentOnlyOnTheLatestOutgoingMessage() {
+    @Test func showsSentOnlyOnTheLatestOutgoingMessage() {
         let items = ChatTimeline.items(for: [
             bubble("mine-1", mine: true, status: .sent, hour: 9),
-            bubble("mine-2", mine: true, status: .sending, hour: 10),
+            bubble("mine-2", mine: true, status: .sent, hour: 10),
             bubble("theirs", mine: false, hour: 11)
         ], keyChanges: [], formatter: formatter)
 
         #expect(messagesShowingStatus(items) == ["mine-2"])
+    }
+
+    /// Several can wait at once, and none of them may look sent.
+    @Test func alwaysShowsTheStatusOfAWaitingMessage() {
+        let items = ChatTimeline.items(for: [
+            bubble("waiting-1", mine: true, status: .sending, hour: 9),
+            bubble("sent", mine: true, status: .sent, hour: 10),
+            bubble("waiting-2", mine: true, status: .sending, hour: 11)
+        ], keyChanges: [], formatter: formatter)
+
+        #expect(messagesShowingStatus(items) == ["waiting-1", "waiting-2"])
     }
 
     /// A failed message is never silently indistinguishable from a sent one, wherever it sits.

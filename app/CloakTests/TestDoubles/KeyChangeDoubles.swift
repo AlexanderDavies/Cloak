@@ -1,92 +1,6 @@
 import Foundation
 @testable import Cloak
 
-/// Alice's connection to Bob, with real libsignal stores for both and a server that knows Bob's current keys. They
-/// have chatted before, so Alice has a session.
-@MainActor
-final class KeyChangeScenario {
-    let alice: Install
-    let server: ContactServer
-    let sessions: WatchedSessions
-    let transport: ScriptedTransport
-    let repository: WatchedRepository
-    let background = WatchedBackgroundTime()
-    let clock = ManualClock()
-    let connection: ChatConnection
-    /// Every status the open chat was told, as "id status".
-    private(set) var reports: [String] = []
-    private var visit: Task<Void, any Error>?
-
-    init(holdsFirstSend: Bool = false) throws {
-        let bob: Install
-        (alice, bob) = try Install.chattingPair()
-        server = ContactServer(contact: bob)
-        sessions = WatchedSessions(alice.establisher)
-        repository = try WatchedRepository()
-        let transport = ScriptedTransport(holdsFirstSend: holdsFirstSend, receipt: nil)
-        self.transport = transport
-        transport.answerTo = { [server] in server.receive($0) }
-        connection = ChatConnection(
-            recipient: ResolvedRecipient(sub: "bob", deviceId: 1),
-            services: ChatConnection.Services(
-                mySub: "alice", myDeviceId: 1, repository: repository, bundleClient: server,
-                establisher: sessions, crypto: alice.crypto, tokens: FakeAccessTokens(), background: background),
-            transport: transport, clock: clock, onEnd: {})
-        connection.onStatus = { [weak self] in self?.reports.append("\($0) \($1.rawValue)") }
-    }
-
-    func open() async {
-        visit = Task { [connection] in try await connection.run() }
-        await transport.opened.wait(for: 1)
-    }
-
-    /// Bob gets new keys, registered with the server.
-    @discardableResult
-    func bobReinstalls() throws -> Install {
-        let bob = try Install("bob")
-        server.contact = bob
-        return bob
-    }
-
-    /// Stores a message as the chat does and hands it to the connection. Its text is its id.
-    func send(_ messageId: String) throws -> Task<Void, Never> {
-        let content = MessageContent(sentAt: Date(timeIntervalSince1970: 10), text: messageId)
-        try repository.save(StoredMessage(
-            messageId: messageId, conversationId: ConversationKey.of(["alice", "bob"]), peerSub: "bob", isMine: true,
-            sentAt: content.sentAt, body: content.text, status: .sending))
-        return Task { [connection] in await connection.send(content, messageId: messageId) }
-    }
-
-    /// Hands messages over one after the other, once the one before is written and its receipt withheld.
-    func sendWithoutReceipts(_ messageIds: String...) async throws -> [Task<Void, Never>] {
-        server.withholdsReceipts = true
-        var sends: [Task<Void, Never>] = []
-        for messageId in messageIds {
-            let sleeps = clock.sleeps.count
-            sends.append(try send(messageId))
-            await clock.sleeps.wait(for: sleeps + 1)
-        }
-        return sends
-    }
-
-    /// Gives the withheld receipts, all or the first few, and answers at once from then on. Returns when they have
-    /// been handled.
-    func giveReceipts(_ count: Int = .max) async {
-        server.withholdsReceipts = false
-        let given = server.withheld.prefix(count)
-        server.withheld.removeFirst(given.count)
-        let reads = transport.reads.count
-        given.forEach { transport.answer($0.messageId, $0.outcome) }
-        await transport.reads.wait(for: reads + given.count)
-    }
-
-    func storedStatuses() throws -> [MessageStatus] {
-        try repository.loadThread(conversationId: ConversationKey.of(["alice", "bob"])).map(\.status)
-    }
-
-    var writtenIds: [String] { transport.sent.map(\.messageId) }
-}
-
 /// Answers for one contact as the real server does: a message made for another key than their registered one is
 /// refused, any other is stored. Gives out the bundle of their current keys.
 @MainActor
@@ -152,7 +66,7 @@ final class ContactServer: PreKeyBundleClient {
     }
 }
 
-/// Real sessions that tell when one was replaced. Only a connection uses them, on the main actor.
+/// Real sessions that tell when one was replaced. Only a queue uses them, on the main actor.
 @MainActor
 final class WatchedSessions: SessionEstablishing {
     let replacements = EventCount()

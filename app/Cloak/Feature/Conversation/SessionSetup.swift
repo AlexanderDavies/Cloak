@@ -17,7 +17,6 @@ final class SessionSetup {
     /// In-flight establishment, memoized so concurrent sends share one
     /// (rather than each fetching a bundle + re-running X3DH, consuming extra one-time prekeys).
     private var establishing: Task<Bool, any Error>?
-    private var hasEnded = false
 
     init(
         recipient: ResolvedRecipient, bundleClient: any PreKeyBundleClient, establisher: any SessionEstablishing,
@@ -39,7 +38,7 @@ final class SessionSetup {
     func ensure() async throws -> Bool {
         // Asked every time: a session left unanswered expires, also while the app stays open.
         if try establisher.hasSession(recipientSub: recipient.sub, deviceId: recipient.deviceId) { return false }
-        try checkNotEnded()
+        try Task.checkCancellation()
         if let establishing { return try await establishing.value }
         let task = Task { try await establish() }
         establishing = task
@@ -55,17 +54,11 @@ final class SessionSetup {
         establishing = nil
     }
 
-    /// No new session is set up from here on, not even with keys already being fetched.
-    func end() {
-        hasEnded = true
-        establishing?.cancel()
-    }
-
     /// Fetches the contact's new keys and starts a new session with them.
     func replace() async throws {
-        try checkNotEnded()
+        try Task.checkCancellation()
         let bundle = try await fetchBundle()
-        try checkNotEnded()
+        try checkNotGivenUp()
         try acceptKeys(of: bundle)
     }
 
@@ -82,7 +75,7 @@ final class SessionSetup {
 
     private func establish() async throws -> Bool {
         let bundle = try await fetchBundle()
-        try checkNotEnded()
+        try checkNotGivenUp()
         do {
             try establisher.establishOutbound(with: bundle, recipientSub: recipient.sub)
             return false
@@ -106,8 +99,5 @@ final class SessionSetup {
 
     /// Call after every fetch, which can succeed although it was cancelled, with no suspension before the establisher
     /// is called: a later connection may have set up a session, which this one would replace.
-    private func checkNotEnded() throws {
-        guard !hasEnded else { throw WebSocketTransportError.notConnected }
-        try Task.checkCancellation()
-    }
+    private func checkNotGivenUp() throws { try Task.checkCancellation() }
 }

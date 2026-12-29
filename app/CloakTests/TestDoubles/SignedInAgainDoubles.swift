@@ -270,9 +270,6 @@ final class WatchedRepository: MessageRepository {
 
     nonisolated func save(_ message: StoredMessage) throws { try stored.save(message) }
     nonisolated func contains(messageId: String) throws -> Bool { try stored.contains(messageId: messageId) }
-    nonisolated func updateStatus(messageId: String, status: MessageStatus) throws {
-        try stored.updateStatus(messageId: messageId, status: status)
-    }
     /// Only the list's view model reads this, on the main actor.
     nonisolated func latestPerConversation() throws -> [StoredMessage] {
         MainActor.assumeIsolated { listReads.record() }

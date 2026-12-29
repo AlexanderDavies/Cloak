@@ -3,21 +3,23 @@ import GRDB
 import Testing
 @testable import Cloak
 
-/// Tests for `ConversationListViewModel`: mapping local history into list rows and the
-/// refresh-then-reload ordering against a real temp-DB `GRDBMessageRepository`.
-@Suite @MainActor struct ConversationListViewModelTests {
-    private func makeRepo() throws -> GRDBMessageRepository {
-        let path = NSTemporaryDirectory() + UUID().uuidString + ".sqlite"
-        let database = try EncryptedDatabase.open(path: path, passphrase: "test-pass")
-        return try GRDBMessageRepository(database: database)
+/// Tests for `ConversationListViewModel`: mapping local history into list rows, and what it says after each fetch. How
+/// it follows single messages is in `ConversationListLiveTests`.
+@Suite(.timeLimit(.minutes(1))) @MainActor struct ConversationListViewModelTests {
+    /// The open list over a backlog.
+    private func openList(
+        _ backlog: any BacklogSyncing, repository: (any MessageRepository)? = nil
+    ) throws -> (list: ConversationListViewModel, test: MessagingScenario) {
+        let test = try MessagingScenario(backlog: backlog)
+        let list = test.makeList(repository: repository)
+        list.open()
+        return (list, test)
     }
 
     @Test func loadMapsLatestPerConversation() throws {
-        let repo = try makeRepo()
-        try repo.save(StoredMessage(
-            messageId: "a2", conversationId: "cA", peerSub: "bob",
-            isMine: false, sentAt: Date(timeIntervalSince1970: 20), body: "newest", status: .sent))
-        let model = ConversationListViewModel(repository: repo, backlogSync: NoopSync())
+        let test = try MessagingScenario()
+        try test.save("newest", at: 20)
+        let model = test.makeList()
 
         model.load()
 
@@ -27,23 +29,19 @@ import Testing
 
     @Test("spec:message-history/conversations-are-newest-first")
     func loadOrdersConversationsNewestConversationFirst() throws {
-        let repo = try makeRepo()
-        try repo.save(StoredMessage(
-            messageId: "a1", conversationId: "cA", peerSub: "bob",
-            isMine: true, sentAt: Date(timeIntervalSince1970: 10), body: "older-convo", status: .sent))
-        try repo.save(StoredMessage(
-            messageId: "b1", conversationId: "cB", peerSub: "carol",
-            isMine: true, sentAt: Date(timeIntervalSince1970: 50), body: "newer-convo", status: .sent))
-        let model = ConversationListViewModel(repository: repo, backlogSync: NoopSync())
+        let test = try MessagingScenario()
+        try test.save("older-convo", at: 10, with: "bob")
+        try test.save("newer-convo", at: 50, with: "carol")
+        let model = test.makeList()
 
         model.load()
 
-        #expect(model.conversations.map(\.conversationId) == ["cB", "cA"])
+        #expect(model.conversations.map(\.peerSub) == ["carol", "bob"])
     }
 
     @Test("spec:message-history/read-failure-is-surfaced")
-    func loadSurfacesRepositoryErrorInsteadOfEmptyingSilently() {
-        let model = ConversationListViewModel(repository: ThrowingRepository(), backlogSync: NoopSync())
+    func loadSurfacesRepositoryErrorInsteadOfEmptyingSilently() throws {
+        let model = try MessagingScenario().makeList(repository: ThrowingRepository())
 
         model.load()
 
@@ -51,9 +49,8 @@ import Testing
         #expect(model.error != nil)
     }
 
-    @Test func loadClearsErrorAfterASubsequentSuccessfulLoad() {
-        let repository = FlakyRepository(failFirstNCalls: 1)
-        let model = ConversationListViewModel(repository: repository, backlogSync: NoopSync())
+    @Test func loadClearsErrorAfterASubsequentSuccessfulLoad() throws {
+        let model = try MessagingScenario().makeList(repository: FlakyRepository(failFirstNCalls: 1))
 
         model.load()
         #expect(model.error != nil)
@@ -64,86 +61,42 @@ import Testing
         #expect(model.conversations.first?.conversationId == "cA")
     }
 
-    @Test func refreshSyncsBacklogBeforeReloadingFromLocalHistory() async throws {
-        let repo = try makeRepo()
-        let backlogMessage = StoredMessage(
-            messageId: "z1", conversationId: "cZ", peerSub: "zoe",
-            isMine: false, sentAt: Date(timeIntervalSince1970: 999), body: "arrived while away", status: .sent)
-        let sync = InsertingSync(repository: repo, message: backlogMessage)
-        let model = ConversationListViewModel(repository: repo, backlogSync: sync)
+    @Test func fetchedMessages_appearInTheList() async throws {
+        let database = try EncryptedDatabase.open(path: ":memory:", passphrase: "test-pass")
+        let receiver = FakeMessageReceiver(try GRDBMessageRepository(database: database))
+        let backlog = ServedBacklog()
+        backlog.messages = [try .readable("arrived while away", id: "z1")]
+        let test = try MessagingScenario(
+            database: database, receiver: receiver, backlog: backlog.sync(to: receiver, in: database))
+        let model = test.makeList()
+        model.open()
+        #expect(model.conversations.isEmpty)
 
-        await model.refresh()
+        await test.fetch()
 
-        #expect(sync.syncCallCount == 1)
-        #expect(model.conversations.first?.conversationId == "cZ")
-        #expect(model.conversations.first?.lastMessage == "arrived while away")
-        #expect(model.conversations.first?.peerSub == "zoe")
+        #expect(model.conversations.map(\.lastMessage) == ["arrived while away"])
     }
 
-    /// The server withholds messages for a few seconds until they settle, so a message sent just
-    /// before the list appeared would otherwise wait for the next launch. One follow-up pull after
-    /// the settle window collects it.
-    @Test func refreshOnAppearPullsAgainAfterTheSettleWindow() async throws {
-        let repo = try makeRepo()
-        let backlogMessage = StoredMessage(
-            messageId: "z1", conversationId: "cZ", peerSub: "zoe",
-            isMine: false, sentAt: Date(timeIntervalSince1970: 999), body: "settled late", status: .sent)
-        let sync = InsertingSync(repository: repo, message: backlogMessage)
-        let model = ConversationListViewModel(repository: repo, backlogSync: sync, settleDelay: .zero)
+    /// A backlog that cannot be saved is stuck: nothing behind it can arrive. The list keeps rendering from local
+    /// history, so without a word the user sees a plausible-looking but silently-truncated inbox.
+    @Test func unsavableBacklog_isShown_untilAFetchCompletes() async throws {
+        let (model, test) = try openList(GatedSync([.blocked, .unreachable]))
 
-        await model.refreshOnAppear()
+        await test.fetch()
+        #expect(model.error == "Couldn't save new messages on this iPhone. Cloak will keep trying.")
 
-        #expect(sync.syncCallCount == 2)
+        // Says nothing about saving.
+        await model.refresh()
+        #expect(model.error == "Couldn't save new messages on this iPhone. Cloak will keep trying.")
+        await model.refresh()
+        #expect(model.error == nil)
     }
 
-    /// A backlog that cannot get past a message is permanently stuck: nothing behind it can ever
-    /// arrive. The list keeps rendering from local history, so without surfacing the outcome the
-    /// user sees a plausible-looking but silently-truncated inbox and no signal at all.
-    @Test func refreshSurfacesABlockedBacklogToTheUser() async throws {
-        let repo = try makeRepo()
-        let model = ConversationListViewModel(repository: repo, backlogSync: OutcomeSync(outcome: .blocked))
+    /// Being offline is no error of the list: fetching goes on by itself.
+    @Test func unreachableServer_isNoError() async throws {
+        let (model, test) = try openList(GatedSync([.unreachable]))
 
-        await model.refresh()
-
-        #expect(model.error != nil)
-    }
-
-    @Test func refreshSurfacesAnUnreachableBacklog() async throws {
-        let repo = try makeRepo()
-        let model = ConversationListViewModel(repository: repo, backlogSync: OutcomeSync(outcome: .unreachable))
-
-        await model.refresh()
-
-        #expect(model.error != nil)
-    }
-
-    /// The surfaced text is shown on screen, so it must never carry a peer `sub`, a message id, or
-    /// an underlying error description (root CLAUDE.md principle 6).
-    @Test func surfacedSyncErrorCarriesNoIdentifiers() async throws {
-        let repo = try makeRepo()
-        try repo.save(StoredMessage(
-            messageId: "secret-message-id", conversationId: "secret-conversation", peerSub: "secret-peer",
-            isMine: false, sentAt: Date(timeIntervalSince1970: 1), body: "secret-body", status: .sent))
-        let model = ConversationListViewModel(repository: repo, backlogSync: OutcomeSync(outcome: .blocked))
-
-        await model.refresh()
-
-        let surfaced = try #require(model.error)
-        for leak in ["secret-message-id", "secret-conversation", "secret-peer", "secret-body"] {
-            #expect(!surfaced.contains(leak))
-        }
-    }
-
-    @Test func refreshClearsASyncErrorOnceTheBacklogRecovers() async throws {
-        let repo = try makeRepo()
-        let sync = OutcomeSync(outcome: .blocked)
-        let model = ConversationListViewModel(repository: repo, backlogSync: sync)
-
-        await model.refresh()
-        #expect(model.error != nil)
-
-        sync.outcome = .completed
-        await model.refresh()
+        await test.fetch()
 
         #expect(model.error == nil)
     }
@@ -151,13 +104,11 @@ import Testing
     /// A repository read failure makes the whole list untrustworthy, so it must not be masked by a
     /// sync message about missing *new* messages.
     @Test func repositoryReadFailureTakesPrecedenceOverASyncOutcome() async throws {
-        let model = ConversationListViewModel(
-            repository: ThrowingRepository(), backlogSync: OutcomeSync(outcome: .unreachable))
+        let (model, test) = try openList(GatedSync([.blocked]), repository: ThrowingRepository())
 
-        await model.refresh()
+        await test.fetch()
 
-        let surfaced = try #require(model.error)
-        #expect(surfaced == ConversationListViewModel.readFailureMessage)
+        #expect(model.error == ConversationListViewModel.readFailureMessage)
     }
 }
 
@@ -169,23 +120,23 @@ extension ConversationListViewModelTests {
     @Test("spec:message-history/earlier-messages-are-explained-once")
     func earlierMessages_areExplainedOnce() async throws {
         let phone = try ReinstalledPhone()
-        let model = try phone.launch(serving: [
+        let (model, test) = try phone.launch(serving: [
             .success(phone.page("m1", hasMore: true, hasEarlier: true)),
             .success(phone.page("m2", hasEarlier: true)),
             .success(phone.page(hasEarlier: true))
         ])
         #expect(model.notice == nil)
 
-        await model.refresh()
+        await test.fetch()
         #expect(model.notice == Self.earlierMessages)
         #expect(model.error == nil)
 
-        await model.refresh()
+        await test.fetch()
         model.load()
         #expect(model.notice == Self.earlierMessages)
 
-        let relaunched = try phone.launch(serving: [.success(phone.page(hasEarlier: true))])
-        await relaunched.refresh()
+        let (relaunched, relaunchedTest) = try phone.launch(serving: [.success(phone.page(hasEarlier: true))])
+        await relaunchedTest.fetch()
         #expect(relaunched.notice == nil)
     }
 
@@ -195,7 +146,7 @@ extension ConversationListViewModelTests {
     @Test(arguments: Interruption.allCases)
     func earlierMessages_notExplained_untilASyncReachesTheEnd(interruption: Interruption) async throws {
         let phone = try ReinstalledPhone()
-        let interrupted = switch interruption {
+        let (interrupted, interruptedTest) = switch interruption {
         case .unreachable:
             try phone.launch(serving: [
                 .success(phone.page("m1", hasMore: true, hasEarlier: true)), .failure(URLError(.notConnectedToInternet))
@@ -205,12 +156,12 @@ extension ConversationListViewModelTests {
         case .noProgress:
             try phone.launch(serving: [.success(phone.page(hasMore: true, hasEarlier: true))])
         }
-        await interrupted.refresh()
+        await interruptedTest.fetch()
         #expect(interrupted.notice == nil)
-        #expect((interrupted.error == nil) == (interruption == .noProgress))
+        #expect((interrupted.error == nil) == (interruption != .blocked))
 
-        let relaunched = try phone.launch(serving: [.success(phone.page("m2", hasEarlier: true))])
-        await relaunched.refresh()
+        let (relaunched, relaunchedTest) = try phone.launch(serving: [.success(phone.page("m2", hasEarlier: true))])
+        await relaunchedTest.fetch()
 
         #expect(relaunched.notice == Self.earlierMessages)
     }
@@ -223,9 +174,9 @@ extension ConversationListViewModelTests {
                 INSERT INTO backlog_cursor(id, cursor) VALUES (1, 'cur-1');
                 """)
         }
-        let model = try phone.launch(serving: [.success(phone.page("m2", hasEarlier: true))])
+        let (model, test) = try phone.launch(serving: [.success(phone.page("m2", hasEarlier: true))])
 
-        await model.refresh()
+        await test.fetch()
 
         #expect(model.conversations.count == 1)
         #expect(model.notice == nil)
@@ -234,14 +185,14 @@ extension ConversationListViewModelTests {
     /// The last page's answer counts, and it settles the matter also when there are none.
     @Test func noEarlierMessagesAtTheEndOfTheFirstSync_areNeverExplainedLater() async throws {
         let phone = try ReinstalledPhone()
-        let model = try phone.launch(serving: [
+        let (model, test) = try phone.launch(serving: [
             .success(phone.page("m1", hasMore: true, hasEarlier: true)), .success(phone.page("m2")),
             .success(phone.page(hasEarlier: true))
         ])
 
-        await model.refresh()
+        await test.fetch()
         #expect(model.notice == nil)
-        await model.refresh()
+        await test.fetch()
         #expect(model.notice == nil)
     }
 }
@@ -273,14 +224,16 @@ private struct ReinstalledPhone {
     @MainActor
     func launch(
         serving pages: [Result<BacklogPage, any Error>], failingSaves: Int = 0
-    ) throws -> ConversationListViewModel {
-        let repository = FlakySaveRepository(
-            wrapping: try GRDBMessageRepository(database: database), failures: failingSaves)
-        return ConversationListViewModel(repository: repository, backlogSync: BacklogSync(
-            client: PagesClient(pages), receiver: FakeMessageReceiver(repository),
-            cursor: try GRDBBacklogCursor(database: database),
+    ) throws -> (list: ConversationListViewModel, test: MessagingScenario) {
+        let receiver = FakeMessageReceiver(FlakySaveRepository(
+            wrapping: try GRDBMessageRepository(database: database), failures: failingSaves))
+        let test = try MessagingScenario(database: database, receiver: receiver, backlog: BacklogSync(
+            client: PagesClient(pages), receiver: receiver, cursor: try GRDBBacklogCursor(database: database),
             confirmations: GRDBConfirmationStore(database: database), expiry: GRDBExpiryStore(database: database),
             tokens: FakeAccessTokens()))
+        let list = test.makeList()
+        list.open()
+        return (list, test)
     }
 }
 
@@ -296,26 +249,6 @@ private actor PagesClient: MessageHistoryClient {
     }
 }
 
-private struct NoopSync: BacklogSyncing {
-    func sync() async -> BacklogSyncResult {
-        BacklogSyncResult(outcome: .completed, explainsEarlierMessages: false)
-    }
-}
-
-/// Reports a fixed (mutable) sync outcome without touching storage — for asserting how the view
-/// model surfaces each outcome.
-private final class OutcomeSync: BacklogSyncing, @unchecked Sendable {
-    var outcome: BacklogSyncOutcome
-
-    init(outcome: BacklogSyncOutcome) {
-        self.outcome = outcome
-    }
-
-    func sync() async -> BacklogSyncResult {
-        BacklogSyncResult(outcome: outcome, explainsEarlierMessages: false)
-    }
-}
-
 /// Always fails `latestPerConversation()` — proves a read failure surfaces on `error` rather than
 /// silently rendering as an empty conversation list.
 private struct ThrowingRepository: MessageRepository {
@@ -323,7 +256,6 @@ private struct ThrowingRepository: MessageRepository {
 
     func save(_ message: StoredMessage) throws {}
     func contains(messageId: String) throws -> Bool { false }
-    func updateStatus(messageId: String, status: MessageStatus) throws {}
     func loadThread(conversationId: String) throws -> [StoredMessage] { [] }
     func latestPerConversation() throws -> [StoredMessage] { throw ReadFailure() }
 }
@@ -342,7 +274,6 @@ private final class FlakyRepository: MessageRepository, @unchecked Sendable {
 
     func save(_ message: StoredMessage) throws {}
     func contains(messageId: String) throws -> Bool { false }
-    func updateStatus(messageId: String, status: MessageStatus) throws {}
     func loadThread(conversationId: String) throws -> [StoredMessage] { [] }
 
     func latestPerConversation() throws -> [StoredMessage] {
@@ -353,24 +284,5 @@ private final class FlakyRepository: MessageRepository, @unchecked Sendable {
         return [StoredMessage(
             messageId: "a1", conversationId: "cA", peerSub: "bob",
             isMine: false, sentAt: Date(timeIntervalSince1970: 10), body: "recovered", status: .sent)]
-    }
-}
-
-/// Records invocation count and, on `sync()`, writes straight into the shared repository — standing
-/// in for a real `BacklogSync` decrypting-and-persisting an inbound message.
-private final class InsertingSync: BacklogSyncing, @unchecked Sendable {
-    private let repository: any MessageRepository
-    private let message: StoredMessage
-    private(set) var syncCallCount = 0
-
-    init(repository: any MessageRepository, message: StoredMessage) {
-        self.repository = repository
-        self.message = message
-    }
-
-    func sync() async -> BacklogSyncResult {
-        syncCallCount += 1
-        try? repository.save(message)
-        return BacklogSyncResult(outcome: .completed, explainsEarlierMessages: false)
     }
 }

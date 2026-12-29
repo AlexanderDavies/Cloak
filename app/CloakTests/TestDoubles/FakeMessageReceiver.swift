@@ -41,12 +41,3 @@ final class FakeUnopenedMessages: UnopenedMessageStore {
     func markTold(_ messageIds: [String]) throws { ids.withLock { $0.removeAll { messageIds.contains($0) } } }
     func deleteNoticed(before date: Date) throws {}
 }
-
-extension ConversationListViewModel {
-    /// A list with no unopened messages to tell of.
-    convenience init(repository: any MessageRepository, backlogSync: any BacklogSyncing,
-                     settleDelay: Duration = ConversationListViewModel.settleDelay) {
-        self.init(repository: repository, backlogSync: backlogSync, unopened: FakeUnopenedMessages(),
-                  settleDelay: settleDelay)
-    }
-}

@@ -29,7 +29,7 @@ import Testing
             server.receive($0) == .accepted ? nil : .recipientKeysChanged
         }
 
-        let send = Task { [model = chat.model] in await model.send("hello") }
+        chat.model.send("hello")
         await chat.transport.writes.wait(for: path == .refused ? 2 : 1)
         await settle()
 
@@ -37,7 +37,7 @@ import Testing
         #expect(chat.notices == 1)
 
         chat.transport.answer(try #require(chat.model.bubbles.first).id, .accepted)
-        await send.value
+        await chat.waitUntilSent()
         #expect(chat.model.bubbles.map(\.status) == [.sent])
         #expect(chat.notices == 1)
     }
@@ -52,7 +52,7 @@ import Testing
 
         switch path {
         case .openChat: await chat.deliver(message)
-        case .backlogSync: try await chat.syncBacklog(message)
+        case .backlogSync: await chat.syncBacklog(message)
         }
 
         #expect(chat.rows == ["day Today", "new phone", "notice"])
@@ -73,13 +73,9 @@ import Testing
         try alice.database.close()
 
         let reopened = try EncryptedDatabase.open(path: path, passphrase: "k")
-        let model = ChatThreadViewModel(
-            recipient: ResolvedRecipient(sub: "bob", deviceId: 1), myDeviceId: 1,
-            repository: try GRDBMessageRepository(database: reopened), mySub: "alice",
-            bundleClient: UnreachableBundleClient(), establisher: FixedSessions(exists: true), crypto: ReadableCrypto(),
-            keyChangeLog: try SignalKeyStore(database: reopened, identity: .generate(), registrationId: 1),
-            transport: ScriptedTransport(), tokens: FakeAccessTokens())
-        model.loadHistory()
+        let model = try MessagingScenario(database: reopened).makeChat(
+            keyChangeLog: try SignalKeyStore(database: reopened, identity: .generate(), registrationId: 1))
+        model.open()
 
         #expect(NoticeChat.rows(of: model) == ["day Yesterday", "before", "day Today", "notice", "after"])
     }
@@ -93,7 +89,8 @@ import Testing
 
         switch contact {
         case .sending:
-            await chat.model.send("hello")
+            chat.model.send("hello")
+            await chat.waitUntilSent()
         case .receiving:
             await chat.deliver(try chat.write("hello", from: chat.server.contact, oneTimePreKey: 0))
         }
@@ -121,7 +118,8 @@ import Testing
         #expect(try chat.alice.storedKey(of: "bob") == oldBob.identityKey)
         #expect(chat.rows == ["day Today", "late", "new phone", "notice"])
 
-        await chat.model.send("welcome back")
+        chat.model.send("welcome back")
+        await chat.waitUntilSent()
         #expect(try chat.alice.storedKey(of: "bob") == bob.identityKey)
         #expect(chat.model.bubbles.last?.status == .sent)
         #expect(chat.notices == 1)
@@ -138,9 +136,8 @@ private final class NoticeChat {
     let server: ContactServer
     let transport = ScriptedTransport(receipt: nil)
     let model: ChatThreadViewModel
-    private let repository: WatchedRepository
-    private let receiver: MessageReceiver
-    private var visit: Task<Void, Never>?
+    private let backlog = ServedBacklog()
+    private let test: MessagingScenario
 
     init(haveChatted: Bool = true) throws {
         let bob: Install
@@ -149,14 +146,15 @@ private final class NoticeChat {
         } else {
             (alice, bob) = (try Install("alice", now: Self.noticedAt), try Install("bob"))
         }
-        server = ContactServer(contact: bob)
-        repository = try WatchedRepository(database: alice.database)
-        receiver = MessageReceiver(crypto: alice.crypto, mySub: "alice")
-        transport.answerTo = { [server] in server.receive($0) }
-        model = ChatThreadViewModel(
-            recipient: ResolvedRecipient(sub: "bob", deviceId: 1), myDeviceId: 1, repository: repository,
-            mySub: "alice", bundleClient: server, establisher: alice.establisher, crypto: alice.crypto,
-            receiver: receiver, keyChangeLog: alice.store, transport: transport, tokens: FakeAccessTokens())
+        let server = ContactServer(contact: bob)
+        self.server = server
+        transport.answerTo = { server.receive($0) }
+        let receiver = MessageReceiver(crypto: alice.crypto, mySub: "alice")
+        test = try MessagingScenario(
+            [transport], database: alice.database,
+            keys: .init(crypto: alice.crypto, bundles: server, sessions: alice.establisher), receiver: receiver,
+            backlog: backlog.sync(to: receiver, in: alice.database), start: Self.noticedAt)
+        model = test.makeChat(keyChangeLog: alice.store)
     }
 
     var rows: [String] { Self.rows(of: model) }
@@ -179,9 +177,12 @@ private final class NoticeChat {
     }
 
     func open() async {
-        visit = await model.open(over: transport)
-        await transport.reads.wait(for: 1)
+        model.open()
+        await test.fetch()
     }
+
+    /// The latest message.
+    func waitUntilSent() async { await test.wait { self.model.bubbles.last?.status == .sent } }
 
     func write(
         _ text: String, from bob: Install, secondsAfterTheNotice seconds: TimeInterval = 0, oneTimePreKey: Int? = nil
@@ -202,27 +203,15 @@ private final class NoticeChat {
         return (bob, try write(text, from: bob, secondsAfterTheNotice: seconds, oneTimePreKey: 1))
     }
 
-    /// Returns when the chat has handled the message.
-    func deliver(_ payload: EncryptedPayload) async {
-        let reads = transport.reads.count
-        transport.deliver(MessageEnvelope(
-            messageId: UUID().uuidString.lowercased(), toSub: "alice", toDeviceId: 1, fromDeviceId: 1,
-            messageType: payload.type, conversationId: "c", ciphertext: payload.ciphertext.base64EncodedString(),
-            fromSub: "bob"))
-        await transport.reads.wait(for: reads + 1)
+    /// Returns when the message has been handled.
+    func deliver(_ payload: EncryptedPayload) async { await test.deliver(MessageEnvelope(received(payload))) }
+
+    func syncBacklog(_ payload: EncryptedPayload) async {
+        backlog.messages = [BacklogMessage(received(payload))]
+        await test.fetch()
     }
 
-    /// The list syncs while the chat covers it, then the chat reads its history, as the screens do.
-    func syncBacklog(_ payload: EncryptedPayload) async throws {
-        let served = BacklogMessage(
-            messageId: "m1", fromSub: "bob", fromDeviceId: 1, toDeviceId: 1, messageType: payload.type,
-            conversationId: "c", ciphertext: payload.ciphertext.base64EncodedString(), cursor: "1")
-        let list = ConversationListViewModel(repository: repository, backlogSync: BacklogSync(
-            client: FakeMessageHistoryClient(pages: [BacklogPage(messages: [served], hasMore: false)]),
-            receiver: receiver, cursor: try GRDBBacklogCursor(database: alice.database),
-            confirmations: FakeHistoryConfirmations(), expiry: FakeExpiryStore(), tokens: FakeAccessTokens()))
-        await list.refresh()
-        #expect(list.syncCount == 1)
-        model.loadHistory()
+    private func received(_ payload: EncryptedPayload) -> ReceivedMessage {
+        ReceivedMessage(payload, id: UUID().uuidString.lowercased())
     }
 }

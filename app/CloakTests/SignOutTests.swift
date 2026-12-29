@@ -11,7 +11,7 @@ import Testing
 
         #expect(try await steps.makeSignOut().run())
 
-        #expect(steps.taken == ["key, signed in", "connections, signed out", "data, signed out"])
+        #expect(steps.taken == ["key, signed in", "messaging, signed out", "data, signed out"])
     }
 
     @Test func undeletableData_isLogged_andStillSignsOut() async throws {
@@ -67,6 +67,6 @@ private final class Steps: LocalDataErasing {
         let session = SignInSession(
             service: FakeTokenService(), store: signIns, background: FakeBackgroundTime(),
             canSave: { true }, now: { Date() })
-        return SignOut(data: self, session: session, endConnections: { self.record("connections") })
+        return SignOut(data: self, session: session, endMessaging: { self.record("messaging") })
     }
 }

@@ -153,12 +153,4 @@ struct OutgoingMessageStoreTests {
 
         #expect(try repository.queued().isEmpty)
     }
-
-    @Test func interruptedSendFailed_isNoLongerQueued() throws {
-        try repository.enqueue(message("m1", at: 100))
-
-        try repository.failInterruptedSends()
-
-        #expect(try repository.queued().isEmpty)
-    }
 }

@@ -77,8 +77,7 @@ import UIKit
     }
 
     private func listWindow(_ signOut: FakeSignOut) throws -> TestWindow {
-        try TestWindow(ConversationListView.onFakes(
-            repository: try WatchedRepository(), sync: GatedSync(), signOut: signOut.run))
+        try TestWindow(MessagingScenario().makeListView(signOut: signOut.run))
     }
 }
 

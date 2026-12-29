@@ -14,7 +14,8 @@ final class SignOutScenario {
     let web: WebTraces
     private let refusesKeyDeletion = OSAllocatedUnfairLock(initialState: false)
     private let config: AppConfig
-    private let websocketURL: URL
+    /// Each connection attempt gets one of its own, which reaches nobody.
+    let line = TransportLine { ScriptedTransport(holdsFirst: true) }
     private(set) var startup: AppStartup
 
     init(end: Result<Void, RenewalError> = .success(())) throws {
@@ -28,7 +29,6 @@ final class SignOutScenario {
         config = AppConfig(
             apiBaseURL: try #require(URL(string: "https://api.example.com")),
             oidcIssuer: try #require(URL(string: "https://id.example.com/realms/cloak")), oidcClientID: "cloak-ios")
-        websocketURL = try #require(URL(string: "wss://api.example.com/ws"))
         startup = AppStartup { _ in .failure(.storage) }
         relaunch()
     }
@@ -48,10 +48,11 @@ final class SignOutScenario {
             let store = try LocalStore.open(in: location, web: web)
             let eraser = LocalDataEraser(database: store.database, location: location, web: web)
             return .success(AppGraph(
-                config: config, websocketURL: websocketURL, store: store,
+                config: config, store: store,
                 edges: AppEdges(
                     tokenService: service, signIns: signIns, authenticator: FakeDeviceAuthenticator(),
                     publisher: AcceptingPublisher(),
+                    makeTransport: { [line] in line.next() },
                     data: FailingKeyEraser(wrapped: eraser, refuses: refusesKeyDeletion)),
                 onSignedOut: onSignedOut))
         } catch {
