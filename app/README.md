@@ -155,6 +155,11 @@ Because a sign-out can close the database while other work still holds it, two r
 - Leave GRDB's `automaticMemoryManagement` off, because in GRDB 6.24.1 its clean-up on a memory warning or in the
   background crashes on a closed queue.
 
+The same database also has room for what offline delivery needs, which nothing uses yet: the outgoing queue (columns
+of `message`), the confirmations owed to the server (`pending_confirmation`) and the messages that cannot be opened
+(`unopened_message`). The first opening with these tables notes every message already received as history still to be
+confirmed, and queues any left at "Sending…".
+
 Local encrypted history (GRDB `message` table in the same SQLCipher database as the keys) is
 **authoritative** for what a device has seen: Double-Ratchet decryption is destructive, so a message
 can only ever be decrypted once and the server cannot re-serve it afterwards. When the conversation list

@@ -210,7 +210,7 @@ private struct MessageStatusView: View {
             glyph
             Text(status.displayLabel)
         }
-        .foregroundStyle(status == .failed ? Color.white : Color.white.opacity(0.75))
+        .foregroundStyle(status == .failed || status == .rejected ? Color.white : Color.white.opacity(0.75))
     }
 
     @ViewBuilder private var glyph: some View {
@@ -219,7 +219,7 @@ private struct MessageStatusView: View {
             Image(systemName: "circle").foregroundStyle(Color.white.opacity(0.6))
         case .sent:
             Image(systemName: "circle").foregroundStyle(Color(red: 0.53, green: 0.94, blue: 0.67))
-        case .failed:
+        case .failed, .rejected:
             Image(systemName: "exclamationmark.circle.fill").symbolRenderingMode(.palette)
                 .foregroundStyle(Color.white, Color.red)
         }

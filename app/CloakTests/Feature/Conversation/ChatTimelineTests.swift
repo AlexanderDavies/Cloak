@@ -138,5 +138,6 @@ import Testing
         #expect(MessageStatus.sending.displayLabel == "Sending…")
         #expect(MessageStatus.sent.displayLabel == "Sent")
         #expect(MessageStatus.failed.displayLabel == "Failed to send")
+        #expect(MessageStatus.rejected.displayLabel == "Failed to send")
     }
 }

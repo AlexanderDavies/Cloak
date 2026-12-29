@@ -161,7 +161,8 @@ struct ChatBubble: Identifiable, Equatable, Sendable {
         case .failed: showSendError(for: messageId)
         // Accepted after it was shown as failed.
         case .sent where error == Self.sendFailedMessage && failedMessageId == messageId: error = nil
-        case .sent, .sending: break
+        // A rejected message's bubble says that it failed, and there is nothing to try again.
+        case .sent, .sending, .rejected: break
         }
     }
 

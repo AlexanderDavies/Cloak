@@ -7,7 +7,10 @@ import UIKit
 /// The encrypted database and the stores over it, opened together: any one failing means there is no usable storage.
 struct LocalStore {
     let database: DatabaseQueue
+    /// Also the outgoing queue.
     let messages: GRDBMessageRepository
+    let confirmations: GRDBConfirmationStore
+    let unopened: GRDBUnopenedMessageStore
     let backlogCursor: GRDBBacklogCursor
     let registration: GRDBRegistrationState
     let owners: GRDBDeviceOwnerStore
@@ -15,6 +18,8 @@ struct LocalStore {
     init(database: DatabaseQueue) throws {
         self.database = database
         messages = try GRDBMessageRepository(database: database)
+        confirmations = GRDBConfirmationStore(database: database)
+        unopened = GRDBUnopenedMessageStore(database: database)
         backlogCursor = try GRDBBacklogCursor(database: database)
         registration = try GRDBRegistrationState(database: database)
         owners = try GRDBDeviceOwnerStore(database: database)

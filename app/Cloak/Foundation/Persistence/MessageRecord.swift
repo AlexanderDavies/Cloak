@@ -3,7 +3,8 @@ import OSLog
 
 private let persistenceLog = Log.logger(category: "persistence")
 
-enum MessageStatus: String, Codable, Sendable { case sending, sent, failed }
+/// `sending`: in the outgoing queue. `rejected`: refused for good, so it is never offered to be sent again.
+enum MessageStatus: String, Codable, Sendable { case sending, sent, failed, rejected }
 
 /// A message in the local encrypted history (plaintext `body`, protected at rest by SQLCipher).
 struct StoredMessage: Equatable, Sendable {

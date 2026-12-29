@@ -105,8 +105,10 @@ import Testing
         try database.write { conn in
             try conn.execute(sql: "DROP INDEX IF EXISTS idx_message_id_nocase")
             for id in ["ABC-1", "abc-1"] {
-                try conn.execute(sql: "INSERT INTO message VALUES (?, 'c1', 'bob', 0, 1, 'x', 'sent')",
-                                 arguments: [id])
+                try conn.execute(sql: """
+                    INSERT INTO message(message_id, conversation_id, peer_sub, is_mine, sent_at, body, status)
+                    VALUES (?, 'c1', 'bob', 0, 1, 'x', 'sent')
+                    """, arguments: [id])
             }
         }
 

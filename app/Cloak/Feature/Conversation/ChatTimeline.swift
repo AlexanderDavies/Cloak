@@ -52,7 +52,7 @@ enum ChatTimeline {
         for bubble in bubbles {
             addKeyChanges(until: bubble.sentAt)
             startDay(of: bubble.sentAt, before: bubble.id)
-            let showsStatus = bubble.status == .failed || bubble.id == latestOutgoingId
+            let showsStatus = bubble.status == .failed || bubble.status == .rejected || bubble.id == latestOutgoingId
             items.append(.message(bubble, time: formatter.timeLabel(for: bubble.sentAt), showsStatus: showsStatus))
         }
         addKeyChanges(until: .distantFuture)
@@ -66,7 +66,7 @@ extension MessageStatus {
         switch self {
         case .sending: "Sending…"
         case .sent: "Sent"
-        case .failed: "Failed to send"
+        case .failed, .rejected: "Failed to send"
         }
     }
 }
