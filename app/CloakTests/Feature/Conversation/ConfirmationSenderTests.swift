@@ -15,9 +15,11 @@ struct ConfirmationSenderTests {
         phone = try ReceivingPhone()
     }
 
-    private func sender(_ store: any ConfirmationStore) -> ConfirmationSender {
+    private func sender(
+        _ store: any ConfirmationStore, tokens: any AccessTokens = FakeAccessTokens()
+    ) -> ConfirmationSender {
         ConfirmationSender(
-            store: store, client: server, tokens: FakeAccessTokens(), deviceId: 3, clock: clock,
+            store: store, client: server, tokens: tokens, deviceId: 3, clock: clock,
             backoff: Backoff(jitter: { 1 }))
     }
 
@@ -31,6 +33,12 @@ struct ConfirmationSenderTests {
 
     private func add(_ id: String) throws {
         try phone.alice.database.write { try ConfirmationRows.add(id, in: $0) }
+    }
+
+    /// As registering the device again with a new identity key does.
+    private func saveNewIdentity() throws {
+        try SignalKeyStore(database: phone.alice.database, identity: .generate(), registrationId: 8)
+            .saveLocalIdentity()
     }
 
     private func pending() throws -> [String] { try phone.confirmations.pendingIds(limit: 1000) }
@@ -153,8 +161,7 @@ struct ConfirmationSenderTests {
         sender(store).connectionChanged(isOpen: true)
         await clock.sleeps.wait(for: 1)
 
-        try SignalKeyStore(database: phone.alice.database, identity: .generate(), registrationId: 8)
-            .saveLocalIdentity()
+        try saveNewIdentity()
         clock.advance(by: .seconds(1))
         await store.emptied.wait(for: 1)
 
@@ -249,6 +256,96 @@ struct ConfirmationSenderTests {
 
         #expect(server.requests == [ids, ids])
     }
+}
+
+/// What can change while a request is on its way, or about to be.
+extension ConfirmationSenderTests {
+    /// The replacement copy has the same id, and the answer to the request made before the change says nothing of it.
+    @Test func newIdentityWhileARequestIsOut_theSameIdQueuedAgain_isStillSent() async throws {
+        try add("m1")
+        server.holdNext()
+        let store = WatchedConfirmationStore(phone.confirmations)
+        sender(store).connectionChanged(isOpen: true)
+        await server.calls.wait(for: 1)
+
+        try saveNewIdentity()
+        try add("m1")
+        server.answer()
+        await store.emptied.wait(for: 1)
+
+        #expect(server.requests == [["m1"], ["m1"]])
+        #expect(try pending().isEmpty)
+    }
+
+    @Test func newIdentityWhileTheTokenIsRenewed_theOldIdsAreNotSentAgain() async throws {
+        let ids = try queue(2)
+        server.failNext(with: HTTPStatusError(status: 401, codes: [], traceId: nil))
+        let tokens = HeldRenewal()
+        let store = WatchedConfirmationStore(phone.confirmations)
+        sender(store, tokens: tokens).connectionChanged(isOpen: true)
+        await tokens.renewals.wait(for: 1)
+
+        try saveNewIdentity()
+        try add("later")
+        tokens.release()
+        await store.emptied.wait(for: 1)
+
+        #expect(server.requests == [ids, ["later"]])
+        #expect(clock.sleeping == 0)
+    }
+
+    @Test func connectionClosedWhileTheTokenIsRenewed_sendsNothingUntilOpenAgain() async throws {
+        let ids = try queue(1)
+        server.failNext(with: HTTPStatusError(status: 401, codes: [], traceId: nil))
+        let tokens = HeldRenewal()
+        let store = WatchedConfirmationStore(phone.confirmations)
+        let sender = sender(store, tokens: tokens)
+        sender.connectionChanged(isOpen: true)
+        await tokens.renewals.wait(for: 1)
+        let run = try #require(sender.run)
+
+        sender.connectionChanged(isOpen: false)
+        tokens.release()
+        await run.value
+        #expect(server.requests == [ids])
+        #expect(try pending() == ids)
+
+        sender.connectionChanged(isOpen: true)
+        await store.emptied.wait(for: 1)
+
+        #expect(server.requests == [ids, ids])
+    }
+
+    @Test func endedWhileTheTokenIsRenewed_sendsNothingMore() async throws {
+        let ids = try queue(1)
+        server.failNext(with: HTTPStatusError(status: 401, codes: [], traceId: nil))
+        let tokens = HeldRenewal()
+        let sender = sender(phone.confirmations, tokens: tokens)
+        sender.connectionChanged(isOpen: true)
+        await tokens.renewals.wait(for: 1)
+        let run = try #require(sender.run)
+
+        sender.end()
+        tokens.release()
+        await run.value
+
+        #expect(server.requests == [ids])
+        #expect(try pending() == ids)
+    }
+
+    @Test func checkBeforeSendingFails_nothingIsSent_andItIsRepeated() async throws {
+        let ids = try queue(1)
+        let store = WatchedConfirmationStore(phone.confirmations)
+        store.nextCheckFailure = DatabaseError(resultCode: .SQLITE_IOERR)
+        sender(store).connectionChanged(isOpen: true)
+        await clock.sleeps.wait(for: 1)
+        #expect(server.requests.isEmpty)
+
+        clock.advance(by: .seconds(1))
+        await store.emptied.wait(for: 1)
+
+        #expect(server.requests == [ids])
+    }
 
     @Test func queuedWhileARequestIsOut_isSentAfterItsAnswer() async throws {
         _ = try queue(1)
@@ -278,12 +375,14 @@ struct ConfirmationSenderTests {
         sender.connectionChanged(isOpen: true)
         await server.calls.wait(for: 1)
 
+        let run = try #require(sender.run)
+
         sender.end()
         server.answer()
         sender.wake()
         sender.connectionChanged(isOpen: false)
         sender.connectionChanged(isOpen: true)
-        await settle()
+        await run.value
 
         #expect(server.requests == [ids])
         #expect(try pending() == ids)

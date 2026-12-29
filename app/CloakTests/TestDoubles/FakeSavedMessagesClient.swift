@@ -43,6 +43,8 @@ final class FakeSavedMessagesClient: SavedMessagesClient {
 final class WatchedConfirmationStore: ConfirmationStore {
     private let store: any ConfirmationStore
     @MainActor let emptied = EventCount()
+    /// The error the next check of what is still owed fails with.
+    @MainActor var nextCheckFailure: (any Error)?
 
     init(_ store: any ConfirmationStore) { self.store = store }
 
@@ -54,6 +56,15 @@ final class WatchedConfirmationStore: ConfirmationStore {
     }
 
     func remove(_ confirmations: [PendingConfirmation]) throws { try store.remove(confirmations) }
+
+    func stillOwes(_ confirmations: [PendingConfirmation]) throws -> Bool {
+        let failure = MainActor.assumeIsolated {
+            defer { nextCheckFailure = nil }
+            return nextCheckFailure
+        }
+        if let failure { throw failure }
+        return try store.stillOwes(confirmations)
+    }
 
     func hasUnconfirmedHistory() throws -> Bool { try store.hasUnconfirmedHistory() }
 }

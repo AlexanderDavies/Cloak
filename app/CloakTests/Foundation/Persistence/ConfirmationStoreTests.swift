@@ -38,7 +38,9 @@ struct ConfirmationStoreTests {
     @Test func add_sameIdInEitherCase_isOneRowCountingItsCopies() throws {
         try add("abc-1", "ABC-1")
 
-        #expect(try store.pending(limit: 200) == [PendingConfirmation(messageId: "abc-1", copies: 2)])
+        let pending = try store.pending(limit: 200)
+        #expect(pending.map(\.messageId) == ["abc-1"])
+        #expect(pending.map(\.copies) == [2])
     }
 
     @Test func add_historyIdAgain_keepsItsPlaceInTheHistory() throws {
@@ -58,8 +60,10 @@ struct ConfirmationStoreTests {
 
         try store.remove(read)
 
-        #expect(try store.pending(limit: 200) == [PendingConfirmation(messageId: "m1", copies: 2)])
-        try store.remove(try store.pending(limit: 200))
+        let left = try store.pending(limit: 200)
+        #expect(left.map(\.messageId) == ["m1"])
+        #expect(left.map(\.copies) == [2])
+        try store.remove(left)
         #expect(try store.pending(limit: 200).isEmpty)
     }
 
@@ -69,6 +73,37 @@ struct ConfirmationStoreTests {
         try store.confirmed(["M1", "m3"])
 
         #expect(try store.pendingIds() == ["m2"])
+    }
+
+    @Test func stillOwes_queuedAgainSinceItWasRead_isTrue() throws {
+        try add("m1", "m2")
+        let read = try store.pending(limit: 200)
+
+        try add("m1")
+
+        #expect(try store.stillOwes(read))
+    }
+
+    @Test func stillOwes_oneOfThemRemoved_isFalse() throws {
+        try add("m1", "m2")
+        let read = try store.pending(limit: 200)
+
+        try store.confirmed(["m2"])
+
+        #expect(try store.stillOwes(read) == false)
+    }
+
+    /// The newest row is the one whose number SQLite would otherwise hand out again.
+    @Test func queuedAfterAllWereDropped_isNotTheRowReadBefore() throws {
+        try add("m1")
+        let read = try store.pending(limit: 200)
+        try database.write { try ConfirmationRows.removeAll(in: $0) }
+
+        try add("m1")
+        try store.remove(read)
+
+        #expect(try store.stillOwes(read) == false)
+        #expect(try store.pendingIds() == ["m1"])
     }
 
     @Test func hasUnconfirmedHistory_followsTheHistoryRows() throws {
@@ -83,9 +118,12 @@ struct ConfirmationStoreTests {
     }
 
     @Test func databaseClosed_readsThrow() throws {
+        try add("m1")
+        let read = try store.pending(limit: 200)
         try database.close()
 
         #expect(throws: DatabaseError.self) { try store.pendingIds() }
+        #expect(throws: DatabaseError.self) { try store.stillOwes(read) }
         #expect(throws: DatabaseError.self) { try store.hasUnconfirmedHistory() }
     }
 }

@@ -3,6 +3,8 @@ import GRDB
 
 /// One confirmation owed to the server.
 struct PendingConfirmation: Equatable, Sendable {
+    /// Its row's number, never used again: the same message queued after this was dropped is another one.
+    let id: Int64
     let messageId: String
     /// How often it has been queued. More than when it was read means another copy arrived since, which the request
     /// made then may not cover.
@@ -15,6 +17,8 @@ protocol ConfirmationStore: Sendable {
     func pending(limit: Int) throws -> [PendingConfirmation]
     /// Removes those not queued again since they were read.
     func remove(_ confirmations: [PendingConfirmation]) throws
+    /// Whether none of them has been removed or dropped since it was read. One queued again is still owed.
+    func stillOwes(_ confirmations: [PendingConfirmation]) throws -> Bool
     /// Whether any message stored before confirmations existed is still unconfirmed.
     func hasUnconfirmedHistory() throws -> Bool
 }
@@ -42,7 +46,8 @@ enum ConfirmationRows {
         // A row is kept until the server has answered for every copy of it, a new identity key or sign-out.
         try conn.execute(sql: """
             CREATE TABLE pending_confirmation(
-                message_id TEXT PRIMARY KEY, is_history INTEGER NOT NULL, copies INTEGER NOT NULL DEFAULT 1);
+                id INTEGER PRIMARY KEY AUTOINCREMENT, message_id TEXT NOT NULL UNIQUE, is_history INTEGER NOT NULL,
+                copies INTEGER NOT NULL DEFAULT 1);
             INSERT OR IGNORE INTO pending_confirmation(message_id, is_history)
                 SELECT lower(message_id), 1 FROM message WHERE is_mine = 0 ORDER BY sent_at, message_id;
             """)
@@ -56,17 +61,26 @@ struct GRDBConfirmationStore: ConfirmationStore {
     func pending(limit: Int) throws -> [PendingConfirmation] {
         try database.readUnlessClosed { conn in
             try Row.fetchAll(conn, sql: """
-                SELECT message_id, copies FROM pending_confirmation ORDER BY is_history DESC, rowid LIMIT ?
+                SELECT id, message_id, copies FROM pending_confirmation ORDER BY is_history DESC, id LIMIT ?
                 """, arguments: [limit])
-                .map { PendingConfirmation(messageId: $0["message_id"], copies: $0["copies"]) }
+                .map { PendingConfirmation(id: $0["id"], messageId: $0["message_id"], copies: $0["copies"]) }
         }
     }
 
     func remove(_ confirmations: [PendingConfirmation]) throws {
         try database.write { conn in
             for confirmation in confirmations {
-                try conn.execute(sql: "DELETE FROM pending_confirmation WHERE message_id = ? AND copies = ?",
-                                 arguments: [confirmation.messageId.lowercased(), confirmation.copies])
+                try conn.execute(sql: "DELETE FROM pending_confirmation WHERE id = ? AND copies = ?",
+                                 arguments: [confirmation.id, confirmation.copies])
+            }
+        }
+    }
+
+    func stillOwes(_ confirmations: [PendingConfirmation]) throws -> Bool {
+        try database.readUnlessClosed { conn in
+            try confirmations.allSatisfy { confirmation in
+                try Bool.fetchOne(conn, sql: "SELECT EXISTS(SELECT 1 FROM pending_confirmation WHERE id = ?)",
+                                  arguments: [confirmation.id]) ?? false
             }
         }
     }

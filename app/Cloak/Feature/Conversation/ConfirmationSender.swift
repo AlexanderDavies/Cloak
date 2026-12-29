@@ -1,8 +1,13 @@
 import Foundation
 import OSLog
 
-/// Sends the server the confirmations that are owed, one request at a time, while the connection is open. What is owed
-/// is read from the store before each request, so that one dropped there is never sent again.
+/// A batch that is not to be sent after all.
+private struct BatchOutdated: Error {}
+
+/// Sends the server the confirmations that are owed, one request at a time, while the connection is open. Just before
+/// each send, the one after a refused token included, it checks that the connection is still open and that nothing in
+/// the batch has been dropped from the store, as all are for a new identity key; a request already on its way cannot be
+/// recalled. The server's answer removes only what the request was made for.
 @MainActor
 final class ConfirmationSender {
     private static let log = Log.logger(category: "conversation")
@@ -17,8 +22,8 @@ final class ConfirmationSender {
     private var backoff: Backoff
     private var isOpen = false
     private var isEnded = false
-    /// The one run through what is owed, while there is one.
-    private var run: Task<Void, Never>?
+    /// The one run through what is owed, while there is one. A test awaits it to know that the sender is done.
+    private(set) var run: Task<Void, Never>?
     /// What that run is waiting out, cancelled to cut the wait short.
     private var pause: Task<Void, Never>?
 
@@ -68,11 +73,13 @@ final class ConfirmationSender {
             do {
                 let batch = try store.pending(limit: Self.batchLimit)
                 guard !batch.isEmpty else { return }
-                try await confirm(batch.map(\.messageId))
+                try await confirm(batch)
                 guard !isEnded else { return }
                 // One queued again meanwhile stays, and goes in the next request.
                 try store.remove(batch)
                 backoff.reset()
+            } catch is BatchOutdated {
+                // Nothing was sent: the loop looks again at what is owed, and whether it may send at all.
             } catch {
                 guard !isEnded else { return }
                 Self.log.error("Confirming failed, to be repeated \(Log.kind(of: error), privacy: .public)")
@@ -82,10 +89,11 @@ final class ConfirmationSender {
     }
 
     /// Returns when the server has answered for good: a request it calls invalid would be refused again.
-    private func confirm(_ ids: [String]) async throws {
+    private func confirm(_ batch: [PendingConfirmation]) async throws {
+        let ids = batch.map(\.messageId)
         do {
-            try await tokens.authorized { [client, deviceId] token in
-                try await client.confirm(ids, deviceId: deviceId, accessToken: token)
+            try await tokens.authorized { token in
+                try await self.send(batch, accessToken: token)
             }
         } catch let error as HTTPStatusError where error.status == 400 {
             Self.log.error(
@@ -94,6 +102,12 @@ final class ConfirmationSender {
                 \(Log.kind(of: error), privacy: .public)
                 """)
         }
+    }
+
+    /// Waiting for a token takes time, in which the reasons to send the batch can end.
+    private func send(_ batch: [PendingConfirmation], accessToken: String) async throws {
+        guard !isEnded, isOpen, try store.stillOwes(batch) else { throw BatchOutdated() }
+        try await client.confirm(batch.map(\.messageId), deviceId: deviceId, accessToken: accessToken)
     }
 
     private func wait(_ duration: Duration) async {
