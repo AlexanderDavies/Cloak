@@ -151,7 +151,7 @@ private final class NoticeChat {
         }
         server = ContactServer(contact: bob)
         repository = try WatchedRepository(database: alice.database)
-        receiver = MessageReceiver(crypto: alice.crypto, database: alice.database, mySub: "alice")
+        receiver = MessageReceiver(crypto: alice.crypto, mySub: "alice")
         transport.answerTo = { [server] in server.receive($0) }
         model = ChatThreadViewModel(
             recipient: ResolvedRecipient(sub: "bob", deviceId: 1), myDeviceId: 1, repository: repository,

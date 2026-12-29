@@ -25,7 +25,7 @@ struct ReceivingPhone {
         }
         messages = try GRDBMessageRepository(database: alice.database)
         receiver = MessageReceiver(
-            crypto: alice.crypto, database: alice.database, mySub: "alice", now: { Date(timeIntervalSince1970: 100) })
+            crypto: alice.crypto, mySub: "alice", now: { Date(timeIntervalSince1970: 100) })
         confirmations = GRDBConfirmationStore(database: alice.database)
         unopened = GRDBUnopenedMessageStore(database: alice.database)
     }

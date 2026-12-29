@@ -45,22 +45,20 @@ struct MessageReceiver: MessageReceiving {
     private static let log = Log.logger(category: "conversation")
 
     private let crypto: MessageCrypto
-    private let database: DatabaseQueue
     private let mySub: String
     private let now: @Sendable () -> Date
 
     /// - Parameters:
-    ///   - database: holds both the messages and the keys that `crypto` uses.
+    ///   - crypto: its key store's database also holds the messages.
     ///   - now: the time an unopened message is noticed at.
-    init(crypto: MessageCrypto, database: DatabaseQueue, mySub: String,
-         now: @escaping @Sendable () -> Date = { Date() }) {
+    init(crypto: MessageCrypto, mySub: String, now: @escaping @Sendable () -> Date = { Date() }) {
         self.crypto = crypto
-        self.database = database
         self.mySub = mySub
         self.now = now
     }
 
     func receive(_ message: ReceivedMessage) throws -> ReceiveOutcome {
+        let database = crypto.store.database
         do {
             // Held for both transactions, so no other copy of the message is received in between.
             return try crypto.store.exclusively {

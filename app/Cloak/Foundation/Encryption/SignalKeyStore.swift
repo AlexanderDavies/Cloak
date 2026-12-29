@@ -205,9 +205,7 @@ final class SignalKeyStore: IdentityKeyStore, PreKeyStore, SignedPreKeyStore, Se
     func markKyberPreKeyUsed(
         id: UInt32, signedPreKeyId: UInt32, baseKey: PublicKey, context: StoreContext
     ) throws {
-        try writing {
-            try $0.markKyberPreKeyUsed(id: id, signedPreKeyId: signedPreKeyId, baseKey: baseKey, context: context)
-        }
+        // No-op: the last-resort key is never consumed; it stays in the store indefinitely.
     }
 }
 

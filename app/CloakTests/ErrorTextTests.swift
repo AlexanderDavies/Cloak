@@ -142,7 +142,8 @@ private struct LeakyTransport: MessageTransport {
 private struct PassthroughCrypto: MessageCrypting {
     func encrypt(_ plaintext: Data, to recipientSub: String, deviceId: UInt32) throws -> EncryptedPayload {
         EncryptedPayload(ciphertext: plaintext, type: .normal, recipientIdentityKey: Data())
-    }}
+    }
+}
 
 private struct LeakyReceiver: MessageReceiving {
     func receive(_ message: ReceivedMessage) throws -> ReceiveOutcome { throw LeakyError() }

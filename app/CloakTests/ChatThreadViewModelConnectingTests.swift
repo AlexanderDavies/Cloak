@@ -300,4 +300,5 @@ private final class RecordingCrypto: MessageCrypting {
         guard text != unencryptable else { throw Refused() }
         texts.withLock { $0.append(text) }
         return EncryptedPayload(ciphertext: plaintext, type: .normal, recipientIdentityKey: Data())
-    }}
+    }
+}

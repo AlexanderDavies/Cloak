@@ -149,4 +149,5 @@ struct FixedSessions: SessionEstablishing {
 private struct PlainCrypto: MessageCrypting {
     func encrypt(_ plaintext: Data, to recipientSub: String, deviceId: UInt32) throws -> EncryptedPayload {
         EncryptedPayload(ciphertext: plaintext, type: .normal, recipientIdentityKey: Data())
-    }}
+    }
+}

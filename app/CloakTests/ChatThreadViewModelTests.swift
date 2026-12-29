@@ -85,7 +85,7 @@ import LibSignalClient
             bundleClient: bundleClient,
             establisher: SessionEstablisher(store: alice.store, localAddress: alice.address),
             crypto: alice.crypto,
-            receiver: MessageReceiver(crypto: alice.crypto, database: database, mySub: "alice"),
+            receiver: MessageReceiver(crypto: alice.crypto, mySub: "alice"),
             transport: transport,
             tokens: FakeAccessTokens())
     }

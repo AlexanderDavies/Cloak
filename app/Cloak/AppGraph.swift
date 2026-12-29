@@ -132,7 +132,7 @@ final class AppGraph {
     private func makeMessaging(keys: SignalKeyStore, sub: String) throws -> MessagingGraph {
         let address = try ProtocolAddress(name: sub, deviceId: 1)
         let crypto = MessageCrypto(store: keys, localAddress: address)
-        let receiver = MessageReceiver(crypto: crypto, database: store.database, mySub: sub)
+        let receiver = MessageReceiver(crypto: crypto, mySub: sub)
         return MessagingGraph(
             lookup: HTTPUserLookupClient(baseURL: baseURL, runner: URLSessionHTTPGetRunner()),
             connections: ChatConnections(
