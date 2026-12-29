@@ -145,7 +145,7 @@ safe for messages sent again; no app uses that yet.
 | No receipt | Tried again with the same id; "Not sent · Try again" after 5 tries |
 | The server closes the connection on a message | Counts as a try, so one message cannot hold up the rest for long |
 | The server is reachable but cannot store messages for now | It closes with 4503. Messages wait and no try is used; reconnecting waits longer each time, up to 30 seconds. Keys it cannot hand out for now (503) are asked for again in the same way |
-| The database answers, but so slowly that several waits in a row pass 10 seconds | Known limit: it looks like a missing receipt and costs a try |
+| The database answers, but so slowly that several waits in a row pass 10 seconds | Known limit: it looks like a missing receipt or a failed key fetch and costs a try |
 | Cloak is closed or killed while sending | The message is still queued and goes on at the next launch |
 | Saving a new outgoing message fails | "Your message couldn't be sent.", as today; the text stays in the field |
 | Saving a received message fails | Nothing is changed or confirmed, and it is fetched again; the list says so meanwhile |
