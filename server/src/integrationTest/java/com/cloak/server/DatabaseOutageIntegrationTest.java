@@ -36,12 +36,14 @@ import java.sql.SQLException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -227,6 +229,7 @@ class DatabaseOutageIntegrationTest extends IntegrationTestBase {
     alice.send(before.value());
     alice.awaitReceipts(accepted(before));
     var invalid = UUID.randomUUID().toString();
+    String early;
 
     docker.stopContainerCmd(DATABASE.getContainerId()).exec();
     try {
@@ -239,19 +242,21 @@ class DatabaseOutageIntegrationTest extends IntegrationTestBase {
 
       // The app comes back during the outage, and now the pool has not even a broken connection.
       pool.unwrap(HikariDataSource.class).getHikariPoolMXBean().softEvictConnections();
-      Alice early = connectAlice();
-      early.send(during.value());
-      assertThat(early.awaitClose()).isEqualTo(CANNOT_STORE_NOW);
-      assertThat(early.receipts()).isEmpty();
+      Alice back = connectAlice();
+      early = back.serverSession();
+      back.send(during.value());
+      assertThat(back.awaitClose()).isEqualTo(CANNOT_STORE_NOW);
+      assertThat(back.receipts()).isEmpty();
     } finally {
       docker.startContainerCmd(DATABASE.getContainerId()).exec();
       awaitDatabaseAnswers();
     }
 
-    // One for each session, so the frame behind the first was not tried. By session, as the line of
-    // the test before may still come: Spring logs a failure after the close.
-    await().atMost(PATIENCE).until(() -> failedSessions(output).size() >= 2);
-    assertThat(failedSessions(output)).doesNotHaveDuplicates();
+    // One for each session, so the frame behind the first was not tried. Of these two only, as the
+    // line of the test before may still come: Spring logs a failure after the close.
+    var both = List.of(alice.serverSession(), early);
+    await().atMost(PATIENCE).until(() -> failedSessions(output).containsAll(both));
+    assertThat(failedSessions(output)).filteredOn(both::contains).containsExactlyElementsOf(both);
     assertThat(messages.find(during)).isEmpty();
     Alice again = connectAlice();
     again.send(during.value());
@@ -293,7 +298,9 @@ class DatabaseOutageIntegrationTest extends IntegrationTestBase {
   void connectionLostWhileStoring_connectionClosesWith4503() throws Exception {
     Alice alice = connectAlice();
     try (var admin = admin();
-        var statement = admin.createStatement()) {
+        var watcher = admin();
+        var statement = watcher.createStatement()) {
+      watcher.setAutoCommit(true); // in a transaction, Postgres would repeat its first answer
       lockMessages(admin);
       alice.send(during.value());
       await()
@@ -338,6 +345,30 @@ class DatabaseOutageIntegrationTest extends IntegrationTestBase {
     assertThat(messages.find(during)).isEmpty();
   }
 
+  /** The pool drops a connection for this state (0A000), so the rollback fails here as well. */
+  @Test
+  void lastingFaultThatCostsTheConnection_connectionClosesWith1011() throws Exception {
+    Alice alice = connectAlice();
+    try (var admin = admin();
+        var statement = admin.createStatement()) {
+      admin.setAutoCommit(true);
+      statement.execute(
+          "CREATE FUNCTION not_supported() RETURNS trigger LANGUAGE plpgsql AS"
+              + " $$BEGIN RAISE EXCEPTION 'no' USING ERRCODE = '0A000'; END$$");
+      try {
+        statement.execute(
+            "CREATE TRIGGER not_supported BEFORE INSERT ON encrypted_message"
+                + " FOR EACH ROW EXECUTE FUNCTION not_supported()");
+        alice.send(during.value());
+
+        assertThat(alice.awaitClose()).isEqualTo(CloseStatus.SERVER_ERROR.getCode());
+      } finally {
+        statement.execute("DROP FUNCTION not_supported() CASCADE");
+      }
+    }
+    assertThat(alice.receipts()).isEmpty();
+  }
+
   /** The container's superuser, in a transaction. */
   private static Connection admin() throws SQLException {
     Connection admin =
@@ -369,6 +400,8 @@ class DatabaseOutageIntegrationTest extends IntegrationTestBase {
   /** The JDK's client: it reports the close code as sent, and Tomcat's does not for every code. */
   private Alice connectAlice() {
     String token = Tokens.accessToken(issuerUri(), "alice");
+    String sub = Tokens.subject(token);
+    Set<String> earlier = serverSessions(sub);
     var receipts = new CopyOnWriteArrayList<String>();
     var closed = new CompletableFuture<Integer>();
     var listener =
@@ -400,13 +433,24 @@ class DatabaseOutageIntegrationTest extends IntegrationTestBase {
             .orTimeout(30, TimeUnit.SECONDS)
             .join();
     sockets.add(socket);
-    return new Alice(Tokens.subject(token), recipient, socket, receipts, closed);
+    await().atMost(PATIENCE).until(() -> !earlier.containsAll(serverSessions(sub)));
+    String serverSession =
+        serverSessions(sub).stream().filter(id -> !earlier.contains(id)).findFirst().orElseThrow();
+    return new Alice(sub, recipient, serverSession, socket, receipts, closed);
+  }
+
+  /** The ids the server knows a user's connections by. */
+  private Set<String> serverSessions(String sub) {
+    return sessions.sessionsFor(sub).stream()
+        .map(WebSocketSession::getId)
+        .collect(Collectors.toSet());
   }
 
   /** A connection of Alice's, with what came back on it: {@code "<messageId> <outcome>"}. */
   private record Alice(
       String sub,
       String recipient,
+      String serverSession,
       WebSocket socket,
       List<String> receipts,
       CompletableFuture<Integer> closed) {

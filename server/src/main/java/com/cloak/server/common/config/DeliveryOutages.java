@@ -8,6 +8,7 @@ import java.util.Set;
 import org.apache.avro.InvalidNumberEncodingException;
 import org.hibernate.TransactionException;
 import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.RecoverableDataAccessException;
 import org.springframework.dao.TransientDataAccessException;
 import org.springframework.kafka.support.serializer.DeserializationException;
 import org.springframework.transaction.CannotCreateTransactionException;
@@ -40,14 +41,21 @@ public final class DeliveryOutages {
    */
   public static boolean isOutage(Throwable failure) {
     boolean decoding = false;
+    Throwable beforeRollback = null;
     for (Throwable each = failure; each != null; each = each.getCause()) {
       if (each instanceof DeliveryFailure known) {
         return known.isOutage();
       }
+      if (each.getSuppressed().length > 0) {
+        beforeRollback = each.getSuppressed()[0];
+      }
+      if (isRollbackOnLostConnection(each)) {
+        return beforeRollback == null || isOutage(beforeRollback);
+      }
       if ((each instanceof DataAccessResourceFailureException && !hasSqlState(each.getCause()))
           || each instanceof TransientDataAccessException
+          || each instanceof RecoverableDataAccessException
           || each instanceof CannotCreateTransactionException
-          || isFailedOnLostConnection(each)
           || (each instanceof SQLException answer && isDatabaseOutage(answer.getSQLState()))
           || (decoding && isRegistryOutage(each))) {
         return true;
@@ -67,9 +75,11 @@ public final class DeliveryOutages {
 
   /**
    * When a statement loses its connection, the rollback fails too, and Spring throws the rollback's
-   * exception instead of the statement's. It comes from the pool, which gives no state.
+   * exception instead of the statement's. It comes from the pool, which gives no state. The pool
+   * also drops a connection for a few states that no wait cures, such as 0A000 (not supported), so
+   * the statement's own failure decides where {@link PersistenceConfig} kept it.
    */
-  private static boolean isFailedOnLostConnection(Throwable failure) {
+  private static boolean isRollbackOnLostConnection(Throwable failure) {
     return failure instanceof TransactionException
         && failure.getCause() instanceof SQLException refusal
         && refusal.getSQLState() == null;

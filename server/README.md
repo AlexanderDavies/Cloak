@@ -72,7 +72,8 @@ A database call ends after 5 s and a wait for a lock after 2 s, by the server's 
 database hangs or the network to it is gone, those never run out, so the driver gives up on an answer after 7 s and closes
 the connection (`socketTimeout`, `DatabaseOutageIntegrationTest`). Flyway's connections have no such limit. A call waits
 at most 3 s for a free connection (`connection-timeout`), up to 5 s longer if the database hangs. Keep these under the 10 s
-after which the app gives up on a receipt: it has to hear before then that its message cannot be stored for now.
+after which the app gives up on a receipt: it has to hear before then that its message cannot be stored for now. Each limit
+holds for one wait, not for a whole frame: several in a row can pass the 10 s, which costs the message one of its tries.
 
 Settings for stored messages and their delivery:
 

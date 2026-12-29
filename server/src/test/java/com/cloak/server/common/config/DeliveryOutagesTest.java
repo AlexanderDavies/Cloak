@@ -17,12 +17,14 @@ import org.hibernate.exception.internal.SQLStateConversionDelegate;
 import org.hibernate.exception.internal.StandardSQLExceptionConverter;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.QueryTimeoutException;
+import org.springframework.dao.RecoverableDataAccessException;
 import org.springframework.dao.TransientDataAccessResourceException;
 import org.springframework.jdbc.UncategorizedSQLException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -40,6 +42,7 @@ class DeliveryOutagesTest {
         new DataAccessResourceFailureException("down"),
         new TransientDataAccessResourceException("down"),
         new QueryTimeoutException("slow"),
+        new RecoverableDataAccessException("try again"),
         new CannotCreateTransactionException("no connection"),
         undecoded(new IOException("refused")),
         undecoded(
@@ -129,13 +132,18 @@ class DeliveryOutagesTest {
   /** The pool answers for a connection it found broken, and gives no state. */
   @Test
   void rollbackOnLostConnection_isAnOutage() {
-    var rollback =
-        new JpaSystemException(
-            new TransactionException(
-                "Unable to rollback against JDBC Connection",
-                new SQLException("Connection is closed")));
+    assertThat(DeliveryOutages.isOutage(failedRollback())).isTrue();
+  }
 
-    assertThat(DeliveryOutages.isOutage(rollback)).isTrue();
+  /** The pool drops a connection for some states that no wait cures, such as 0A000. */
+  @ParameterizedTest
+  @CsvSource({"08006, true", "57P01, true", "0A000, false"})
+  void rollbackOnLostConnection_isJudgedByTheFailureBeforeIt(String sqlState, boolean outage) {
+    var rollback = failedRollback();
+    rollback.addSuppressed(translatedByJdbc(sqlState));
+
+    assertThat(DeliveryOutages.isOutage(rollback)).isEqualTo(outage);
+    assertThat(DeliveryOutages.isOutage(nested(rollback))).isEqualTo(outage);
   }
 
   @Test
@@ -163,6 +171,13 @@ class DeliveryOutagesTest {
             instanceof DataAccessException known
         ? known
         : new UncategorizedSQLException("statement", "INSERT", sqlFailure(sqlState));
+  }
+
+  private static JpaSystemException failedRollback() {
+    return new JpaSystemException(
+        new TransactionException(
+            "Unable to rollback against JDBC Connection",
+            new SQLException("Connection is closed")));
   }
 
   private static TransactionException commitFailure(String sqlState) {
