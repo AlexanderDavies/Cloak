@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -33,8 +34,10 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
@@ -86,6 +89,41 @@ class MessageWebSocketHandlerTest {
 
     assertThatThrownBy(() -> handler.handleTextMessage(authenticatedSession(), frame()))
         .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void faultThatMayPass_closesTheSessionWith1013_andIsStillThrown() throws Exception {
+    WebSocketSession session = connected("s1");
+    var outage = new CannotCreateTransactionException("no connection");
+    doThrow(outage).when(useCase).route(any(), any());
+
+    assertThatThrownBy(() -> handler.handleTextMessage(session, frame())).isSameAs(outage);
+
+    verify(session).close(CloseStatus.SERVICE_OVERLOAD);
+    verify(session, never()).sendMessage(any());
+  }
+
+  /** Spring closes with 1011 whatever the handler throws and did not close for. */
+  @Test
+  void faultThatDoesNotPass_isLeftToSpringToCloseFor() throws Exception {
+    WebSocketSession session = connected("s1");
+    doThrow(new DataIntegrityViolationException("constraint")).when(useCase).route(any(), any());
+
+    assertThatThrownBy(() -> handler.handleTextMessage(session, frame()))
+        .isInstanceOf(DataIntegrityViolationException.class);
+
+    verify(session, never()).close(any());
+    verify(session, never()).sendMessage(any());
+  }
+
+  @Test
+  void frameReadAfterTheSessionClosed_isNotLookedAt() throws Exception {
+    WebSocketSession session = connected("s1");
+    when(session.isOpen()).thenReturn(false);
+
+    handler.handleTextMessage(session, frame());
+
+    verifyNoInteractions(useCase);
   }
 
   @Test
@@ -155,6 +193,22 @@ class MessageWebSocketHandlerTest {
         .asString()
         .contains("11111111-1111-1111-1111-111111111111", IOException.class.getName())
         .doesNotContain("alice-sub", "unreachable");
+  }
+
+  /** The session stays open here, as it does while a close is under way. */
+  @Test
+  void receiptThatCannotBeSent_closesTheSession_andNothingLaterIsSentOnIt() throws Exception {
+    WebSocketSession session = connected("s1");
+    doThrow(new IOException("unreachable")).when(session).sendMessage(any());
+    doThrow(new InvalidFrameException("bad frame")).when(useCase).route(any(), any());
+    handler.handleTextMessage(session, frame());
+    verify(session).close(CloseStatus.SESSION_NOT_RELIABLE);
+    doNothing().when(session).sendMessage(any());
+
+    handler.handleTextMessage(session, frame());
+    registry.find("alice-sub", "s1").orElseThrow().sendMessage(new TextMessage("a delivery"));
+
+    verify(session).sendMessage(any()); // the one that failed
   }
 
   @Test
@@ -300,6 +354,7 @@ class MessageWebSocketHandlerTest {
   private WebSocketSession authenticatedSession(String id) {
     WebSocketSession session = mock(WebSocketSession.class);
     when(session.getId()).thenReturn(id);
+    when(session.isOpen()).thenReturn(true);
     Jwt jwt =
         Jwt.withTokenValue("token")
             .header("alg", "none")

@@ -1,5 +1,6 @@
 package com.cloak.server.adapter.input.websocket;
 
+import com.cloak.server.common.config.DeliveryOutages;
 import com.cloak.server.usecase.InvalidFrameException;
 import com.cloak.server.usecase.RouteMessageCommand;
 import com.cloak.server.usecase.RouteMessageUseCase;
@@ -136,8 +137,23 @@ public class MessageWebSocketHandler extends TextWebSocketHandler {
                     SessionFrameSender.loggable(receipt.messageId())));
   }
 
+  /**
+   * Tells the client to keep the message and try later (slice3-message-envelope 1.7). Spring closes
+   * with 1011 for whatever the handler throws, but only a session that is still open.
+   */
+  private void closeForNow(WebSocketSession session, String messageId) {
+    registry
+        .find(sub(session), session.getId())
+        .ifPresent(registered -> sender.close(registered, CloseStatus.SERVICE_OVERLOAD, messageId));
+  }
+
   @Override
   protected void handleTextMessage(WebSocketSession session, TextMessage message) {
+    // Frames read before the close still arrive. They could not be answered, each would wait for
+    // the database again, and one could be stored before the message that failed.
+    if (!session.isOpen()) {
+      return;
+    }
     // Open the message trace at the WS hop so the whole path (route → JDBC → Kafka → delivery)
     // forms one connected trace. Never attach ciphertext or message content (§0.6.4 privacy).
     Observation.createNotStarted("cloak.ws.ingest", observationRegistry)
@@ -164,10 +180,8 @@ public class MessageWebSocketHandler extends TextWebSocketHandler {
                     outcome -> sendReceipt(session, ReceiptFrame.of(env.messageId(), outcome)));
               } catch (InvalidFrameException e) {
                 // Validation rejection only — the frame was never persisted or published, so this
-                // log line is true. Anything else propagates and closes the connection: a message
-                // id that is missing or not a UUID, or the database failing while the message is
-                // checked or stored. Log routing context only, never the sub, ciphertext, or any
-                // message content (§0.6.4 privacy).
+                // log line is true. Anything else propagates and closes the connection. Log routing
+                // context only, never the sub, ciphertext, or any message content (§0.6.4 privacy).
                 log.warn(
                     "Dropped inbound frame {}: {}",
                     SessionFrameSender.loggable(env.messageId()),
@@ -175,6 +189,12 @@ public class MessageWebSocketHandler extends TextWebSocketHandler {
                 if (env.messageId() != null) { // without one there is nothing to answer
                   sendReceipt(session, ReceiptFrame.rejected(env.messageId()));
                 }
+              } catch (RuntimeException e) {
+                // The message could not be checked or stored, or its id is missing or not a UUID.
+                if (DeliveryOutages.isOutage(e)) {
+                  closeForNow(session, env.messageId());
+                }
+                throw e; // logged by Spring and recorded on the observation
               }
             });
   }

@@ -20,17 +20,28 @@ import com.cloak.server.port.output.message.MessageRepositoryPort;
 import com.cloak.server.support.DeadLetterTopic;
 import com.cloak.server.support.IntegrationTestBase;
 import com.cloak.server.support.OutboundTopic;
+import com.cloak.server.support.Tokens;
 import com.github.dockerjava.api.DockerClient;
+import com.zaxxer.hikari.HikariDataSource;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.ServerSocket;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.WebSocket;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
@@ -41,16 +52,19 @@ import org.springframework.boot.jdbc.autoconfigure.JdbcConnectionDetails;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.PostgreSQLContainer;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The database really goes away: it is stopped, or stops answering. This context has a Postgres of
@@ -61,14 +75,17 @@ import org.testcontainers.containers.PostgreSQLContainer;
 @TestPropertySource(
     properties = {
       "spring.kafka.consumer.group-id=" + DatabaseOutageIntegrationTest.GROUP,
-      "cloak.delivery.outage-retry-delay=200ms",
-      "spring.datasource.hikari.connection-timeout=1000"
+      "cloak.delivery.outage-retry-delay=200ms"
     })
 class DatabaseOutageIntegrationTest extends IntegrationTestBase {
 
   static final String GROUP = "database-outage-test";
 
   private static final Duration PATIENCE = Duration.ofSeconds(60);
+
+  /** How long the app waits for a receipt; a close that comes later costs the message a try. */
+  private static final Duration RECEIPT_TIMEOUT = Duration.ofSeconds(10);
+
   private static final PostgreSQLContainer<?> DATABASE = newPostgres();
 
   static {
@@ -83,6 +100,9 @@ class DatabaseOutageIntegrationTest extends IntegrationTestBase {
   @Autowired TransactionTemplate tx;
   @Autowired JdbcTemplate jdbc;
   @Autowired MeterRegistry meters;
+  @Autowired JsonMapper json;
+  @Autowired DataSource pool;
+  @LocalServerPort int port;
 
   private final DockerClient docker = DockerClientFactory.instance().client();
   private final String sender = "sender-" + UUID.randomUUID();
@@ -91,6 +111,8 @@ class DatabaseOutageIntegrationTest extends IntegrationTestBase {
   private final MessageId during = new MessageId(UUID.randomUUID().toString());
   private final List<String> frames = new CopyOnWriteArrayList<>();
   private final WebSocketSession session = mock(WebSocketSession.class);
+  private final HttpClient http = HttpClient.newHttpClient();
+  private final List<WebSocket> sockets = new ArrayList<>();
 
   /** A bean, as the base class's properties win over ours. Flyway follows it. */
   @TestConfiguration
@@ -128,8 +150,10 @@ class DatabaseOutageIntegrationTest extends IntegrationTestBase {
   }
 
   @AfterEach
-  void recipientDisconnects() {
+  void everyoneDisconnects() {
     sessions.remove(recipient, session);
+    sockets.forEach(WebSocket::abort);
+    http.close();
   }
 
   @Test
@@ -189,6 +213,219 @@ class DatabaseOutageIntegrationTest extends IntegrationTestBase {
         docker.unpauseContainerCmd(DATABASE.getContainerId()).exec();
       }
       awaitDatabaseAnswers();
+    }
+  }
+
+  @Test
+  void databaseDown_connectionClosesWith1013_andTheMessageIsAcceptedLater(CapturedOutput output)
+      throws Exception {
+    Alice alice = connectAlice();
+    alice.send(before.value());
+    alice.awaitReceipts(accepted(before));
+    var invalid = UUID.randomUUID().toString();
+
+    docker.stopContainerCmd(DATABASE.getContainerId()).exec();
+    try {
+      alice.sendInvalid(invalid);
+      alice.send(during.value());
+      alice.send(UUID.randomUUID().toString()); // behind the one that fails: not looked at
+
+      assertThat(alice.awaitClose()).isEqualTo(CloseStatus.SERVICE_OVERLOAD.getCode());
+      assertThat(alice.receipts()).containsExactly(accepted(before), invalid + " rejected");
+
+      // The app comes back during the outage, and now the pool has not even a broken connection.
+      pool.unwrap(HikariDataSource.class).getHikariPoolMXBean().softEvictConnections();
+      Alice early = connectAlice();
+      early.send(during.value());
+      assertThat(early.awaitClose()).isEqualTo(CloseStatus.SERVICE_OVERLOAD.getCode());
+      assertThat(early.receipts()).isEmpty();
+    } finally {
+      docker.startContainerCmd(DATABASE.getContainerId()).exec();
+      awaitDatabaseAnswers();
+    }
+
+    // One for each connection, so the frame behind the first was not tried.
+    await().atMost(PATIENCE).untilAsserted(() -> assertThat(failuresLogged(output)).isEqualTo(2));
+    assertThat(messages.find(during)).isEmpty();
+    Alice again = connectAlice();
+    again.send(during.value());
+    again.awaitReceipts(accepted(during));
+    assertThat(messages.find(during)).isPresent();
+  }
+
+  @Test
+  void databaseThatStopsAnswering_connectionClosesWith1013_beforeTheAppGivesUp() throws Exception {
+    Alice alice = connectAlice();
+    try {
+      docker.pauseContainerCmd(DATABASE.getContainerId()).exec();
+      alice.send(during.value());
+
+      assertThat(alice.awaitClose()).isEqualTo(CloseStatus.SERVICE_OVERLOAD.getCode());
+      assertThat(alice.receipts()).isEmpty();
+    } finally {
+      if (isPaused()) {
+        docker.unpauseContainerCmd(DATABASE.getContainerId()).exec();
+      }
+      awaitDatabaseAnswers();
+    }
+  }
+
+  @Test
+  void lockThatIsNotFreeInTime_connectionClosesWith1013() throws Exception {
+    Alice alice = connectAlice();
+    try (var admin = admin()) {
+      lockMessages(admin);
+      alice.send(during.value());
+
+      assertThat(alice.awaitClose()).isEqualTo(CloseStatus.SERVICE_OVERLOAD.getCode());
+    }
+    assertThat(alice.receipts()).isEmpty();
+  }
+
+  /** The rollback then fails as well, and its exception takes the place of the first one. */
+  @Test
+  void connectionLostWhileStoring_connectionClosesWith1013() throws Exception {
+    Alice alice = connectAlice();
+    try (var admin = admin();
+        var statement = admin.createStatement()) {
+      lockMessages(admin);
+      alice.send(during.value());
+      await()
+          .atMost(RECEIPT_TIMEOUT)
+          .pollInterval(Duration.ofMillis(20))
+          .until(
+              () -> {
+                try (var ended =
+                    statement.executeQuery(
+                        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity"
+                            + " WHERE usename = 'cloak_app' AND wait_event_type = 'Lock'"
+                            + " AND query ILIKE 'INSERT INTO encrypted_message%'")) {
+                  return ended.next();
+                }
+              });
+
+      assertThat(alice.awaitClose()).isEqualTo(CloseStatus.SERVICE_OVERLOAD.getCode());
+    }
+    assertThat(alice.receipts()).isEmpty();
+  }
+
+  /** No wait cures this one, so the app has to count it as a failed try. */
+  @Test
+  void missingRight_connectionClosesWith1011() throws Exception {
+    Alice alice = connectAlice();
+    alice.send(before.value());
+    alice.awaitReceipts(accepted(before));
+    try (var admin = admin();
+        var statement = admin.createStatement()) {
+      statement.execute("REVOKE INSERT ON encrypted_message FROM cloak_app");
+      admin.commit();
+      try {
+        alice.send(during.value());
+
+        assertThat(alice.awaitClose()).isEqualTo(CloseStatus.SERVER_ERROR.getCode());
+      } finally {
+        statement.execute("GRANT INSERT ON encrypted_message TO cloak_app");
+        admin.commit();
+      }
+    }
+    assertThat(alice.receipts()).containsExactly(accepted(before));
+    assertThat(messages.find(during)).isEmpty();
+  }
+
+  /** The container's superuser, in a transaction. */
+  private static Connection admin() throws SQLException {
+    Connection admin =
+        DriverManager.getConnection(
+            DATABASE.getJdbcUrl(), DATABASE.getUsername(), DATABASE.getPassword());
+    admin.setAutoCommit(false);
+    return admin;
+  }
+
+  private static void lockMessages(Connection admin) throws SQLException {
+    try (var statement = admin.createStatement()) {
+      statement.execute("LOCK TABLE encrypted_message IN ACCESS EXCLUSIVE MODE");
+    }
+  }
+
+  private static long failuresLogged(CapturedOutput output) {
+    return output
+        .getAll()
+        .lines()
+        .filter(line -> line.contains("Closing session due to exception"))
+        .count();
+  }
+
+  private static String accepted(MessageId id) {
+    return id.value() + " accepted";
+  }
+
+  /** The JDK's client: Tomcat's reports a 1013 it receives as 1002. */
+  private Alice connectAlice() {
+    String token = Tokens.accessToken(issuerUri(), "alice");
+    var receipts = new CopyOnWriteArrayList<String>();
+    var closed = new CompletableFuture<Integer>();
+    var listener =
+        new WebSocket.Listener() {
+          private final StringBuilder text = new StringBuilder();
+
+          @Override
+          public CompletionStage<?> onText(WebSocket socket, CharSequence part, boolean last) {
+            text.append(part);
+            if (last) {
+              var frame = json.readTree(text.toString());
+              receipts.add(
+                  frame.path("messageId").asString() + " " + frame.path("outcome").asString());
+              text.setLength(0);
+            }
+            return WebSocket.Listener.super.onText(socket, part, last);
+          }
+
+          @Override
+          public CompletionStage<?> onClose(WebSocket socket, int code, String reason) {
+            closed.complete(code);
+            return new CompletableFuture<>(); // never done: a test may still be sending
+          }
+        };
+    WebSocket socket =
+        http.newWebSocketBuilder()
+            .header("Authorization", "Bearer " + token)
+            .buildAsync(URI.create("ws://localhost:" + port + "/ws"), listener)
+            .orTimeout(30, TimeUnit.SECONDS)
+            .join();
+    sockets.add(socket);
+    return new Alice(Tokens.subject(token), recipient, socket, receipts, closed);
+  }
+
+  /** A connection of Alice's, with what came back on it: {@code "<messageId> <outcome>"}. */
+  private record Alice(
+      String sub,
+      String recipient,
+      WebSocket socket,
+      List<String> receipts,
+      CompletableFuture<Integer> closed) {
+
+    void send(String id) {
+      sendFrame(id, ConversationId.canonical(sub, recipient));
+    }
+
+    void sendInvalid(String id) {
+      sendFrame(id, "0".repeat(64));
+    }
+
+    private void sendFrame(String id, String conversationId) {
+      String frame =
+          ("{\"messageId\":\"%s\",\"toSub\":\"%s\",\"toDeviceId\":1,\"fromDeviceId\":1,"
+                  + "\"messageType\":3,\"conversationId\":\"%s\",\"ciphertext\":\"AQID\"}")
+              .formatted(id, recipient, conversationId);
+      socket.sendText(frame, true).orTimeout(30, TimeUnit.SECONDS).join();
+    }
+
+    void awaitReceipts(String... expected) {
+      await().atMost(PATIENCE).untilAsserted(() -> assertThat(receipts).containsExactly(expected));
+    }
+
+    int awaitClose() throws Exception {
+      return closed.get(RECEIPT_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
     }
   }
 

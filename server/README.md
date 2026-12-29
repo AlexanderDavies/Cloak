@@ -69,8 +69,10 @@ topic and cause only, and Spring Kafka's DEBUG lines name a record by its topic,
 its producer factory prints whole records there.
 
 A database call ends after 5 s and a wait for a lock after 2 s, by the server's own timeouts in Postgres. When the
-database hangs or the network to it is gone, those never run out, so the driver gives up on an answer after 10 s and closes
-the connection (`socketTimeout`, `DatabaseOutageIntegrationTest`). Flyway's connections have no such limit.
+database hangs or the network to it is gone, those never run out, so the driver gives up on an answer after 7 s and closes
+the connection (`socketTimeout`, `DatabaseOutageIntegrationTest`). Flyway's connections have no such limit. A call waits
+at most 3 s for a free connection (`connection-timeout`), up to 5 s longer if the database hangs. Keep these under the 10 s
+after which the app gives up on a receipt: it has to hear before then that its message cannot be stored for now.
 
 Settings for stored messages and their delivery:
 
@@ -271,6 +273,14 @@ repeated as received. `accepted` is sent once the message is committed and never
 `recipientKeysChanged` when `toIdentityKey` is out of date; `rejected` when the frame fails validation. A frame
 without a `messageId` gets none, and nor does one that closes the connection (a frame that cannot be parsed,
 ciphertext that is not base64, an id that is not a UUID) or one that could not be stored.
+
+**When a message cannot be stored** the connection closes, and the close code says whether trying again helps
+(`DatabaseOutageIntegrationTest`). Frames answered before keep their receipts; frames behind it are not looked at.
+
+| Close code | Why | What the app does |
+|------------|-----|-------------------|
+| 1013 (try again later) | It may pass: the database cannot be reached or drops the connection, no connection is free, a statement or lock timeout, a deadlock or serialization failure (`DeliveryOutages`) | Keeps the message and sends it again later with the same id |
+| 1011 | Anything else: a missing right, a broken constraint, a bug, and also a frame that cannot be read or an id that is not a UUID | Counts a failed try |
 
 Receipts and deliveries share each session through Spring's `ConcurrentWebSocketSessionDecorator` (send limit 10 s,
 buffer 512 KiB). The limits are checked only when a frame is sent while another write is under way; a session found over

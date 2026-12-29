@@ -54,6 +54,21 @@ public class SessionFrameSender {
   }
 
   /**
+   * Closes a session, after which nothing more is sent on it. A failure is logged and never thrown.
+   *
+   * @param session a session the registry returned
+   * @param status why, for the client
+   * @param messageId the message it is closed for, for the log
+   */
+  void close(WebSocketSession session, CloseStatus status, String messageId) {
+    try {
+      session.close(status);
+    } catch (IOException | RuntimeException e) {
+      log.warn("Session not closed, message {}: {}", loggable(messageId), e.getClass().getName());
+    }
+  }
+
+  /**
    * A message id as it may be logged. A client chooses it, so anything but a UUID could forge log
    * lines or carry content.
    */
@@ -75,16 +90,5 @@ public class SessionFrameSender {
       return limit.getStatus();
     }
     return CloseStatus.SESSION_NOT_RELIABLE;
-  }
-
-  private void close(WebSocketSession session, CloseStatus status, String messageId) {
-    try {
-      session.close(status);
-    } catch (IOException | RuntimeException e) {
-      log.warn(
-          "Unreliable session not closed, message {}: {}",
-          loggable(messageId),
-          e.getClass().getName());
-    }
   }
 }

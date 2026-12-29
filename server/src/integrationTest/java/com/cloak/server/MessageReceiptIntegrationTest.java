@@ -141,11 +141,13 @@ class MessageReceiptIntegrationTest extends IntegrationTestBase {
     register(replaced);
     var sent = new ArrayList<Receipt>();
     var deliveries = new ArrayList<String>();
+    var deliveriesToBob = new ArrayList<String>();
 
     for (int round = 0; round < 25; round++) {
       var accepted = UUID.randomUUID().toString();
       alice.send(accepted, bob.sub(), conversation(bob.sub()), null);
       sent.add(new Receipt(accepted, "accepted"));
+      deliveriesToBob.add(accepted);
       var invalid = UUID.randomUUID().toString();
       alice.send(invalid, bob.sub(), "0".repeat(64), null);
       sent.add(new Receipt(invalid, "rejected"));
@@ -163,6 +165,9 @@ class MessageReceiptIntegrationTest extends IntegrationTestBase {
     assertThat(alice.receipts()).containsExactlyElementsOf(sent);
     for (String delivery : deliveries) {
       alice.awaitFrame(delivery);
+    }
+    for (String delivery : deliveriesToBob) { // so that none reaches a later test
+      bob.awaitFrame(delivery);
     }
   }
 

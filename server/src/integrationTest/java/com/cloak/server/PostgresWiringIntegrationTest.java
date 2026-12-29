@@ -82,7 +82,7 @@ class PostgresWiringIntegrationTest extends IntegrationTestBase {
         .containsEntry("tcpKeepAlive", "true");
     try (var server = dataSource.getConnection();
         var migration = flyway.getConfiguration().getDataSource().getConnection()) {
-      assertThat(server.getNetworkTimeout()).isEqualTo(10_000);
+      assertThat(server.getNetworkTimeout()).isEqualTo(7_000);
       assertThat(migration.getNetworkTimeout()).isZero();
     }
   }
